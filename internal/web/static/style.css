@@ -59,6 +59,10 @@ h3 { font-size: 14px; margin: 24px 0 8px; }
 label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; font-weight: 500; }
 .row label { margin-bottom: 0; }
 /* Quellfeld: Eingabe mit aufklappbarer Kartenliste */
+/* Quellzeile genauso breit wie die Kartenbox darunter: Feld wächst, Buttons rechts */
+.source-row { max-width: 720px; flex-wrap: nowrap; }
+.source-row .field { flex: 1; min-width: 0; }
+.source-row .combo input { width: 100%; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label { margin: 0; }
 .combo { position: relative; display: flex; }
