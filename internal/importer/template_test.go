@@ -1,8 +1,10 @@
 package importer
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
 )
@@ -19,8 +21,6 @@ func TestRenderTemplate(t *testing.T) {
 		{DayDate("2024-07-13"), "", filepath.Join("Fujifilm X-T2", "2024", "2024-07-13", "RAW")},
 		{DayDate("2024-07-13"), "Was? Wo:", filepath.Join("Fujifilm X-T2", "2024", "2024-07-13 Was_ Wo", "RAW")},
 		{MonthDate("2024-07-13"), "", filepath.Join("Fujifilm X-T2", "2024", "2024-07", "RAW")},
-		{RangeDate("2024-07-13", "2024-07-20"), "Italien", filepath.Join("Fujifilm X-T2", "2024", "2024-07-13 bis 07-20 Italien", "RAW")},
-		{RangeDate("2024-12-30", "2025-01-02"), "Silvester", filepath.Join("Fujifilm X-T2", "2024", "2024-12-30 bis 2025-01-02 Silvester", "RAW")},
 	}
 	for _, c := range cases {
 		got := RenderTemplate(tpl, "Fujifilm X-T2", c.date, c.event)
@@ -45,8 +45,8 @@ func TestBuildPlanGrouping(t *testing.T) {
 
 	base := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024")
 	want := []string{
-		filepath.Join(base, "2024-07-13 bis 07-15 Italien", "RAW", "a.RAF"),
-		filepath.Join(base, "2024-07-13 bis 07-15 Italien", "RAW", "b.RAF"),
+		filepath.Join(base, "2024-07-13 Italien", "RAW", "a.RAF"),
+		filepath.Join(base, "2024-07-13 Italien", "RAW", "b.RAF"),
 		filepath.Join(base, "2024-07", "RAW", "c.RAF"),
 		filepath.Join(base, "2024-07", "RAW", "d.RAF"),
 	}
@@ -93,5 +93,63 @@ func TestBuildPlanLayout(t *testing.T) {
 		if p.Items[0].Dest != want {
 			t.Errorf("%s: got %q, want %q", c.layout, p.Items[0].Dest, want)
 		}
+	}
+}
+
+// Bestehende Event-Ordner werden erkannt, vorgeschlagen und unverändert weiterverwendet.
+func TestExistingEvents(t *testing.T) {
+	cfg := config.Default()
+	cfg.WorkDir = t.TempDir()
+	base := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024")
+	event := "2024-07-13 Japan - Tokyo"
+
+	// früherer Import: zwei Fotos vom 13. und 15.07., dazu ein späterer Export
+	put := func(rel, date string) {
+		p := filepath.Join(base, event, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tm, _ := time.Parse("2006-01-02 15:04", date+" 12:00")
+		if err := os.Chtimes(p, tm, tm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join("RAW", "DSCF0001.RAF"), "2024-07-13")
+	put(filepath.Join("RAW", "DSCF0002.RAF"), "2024-07-15")
+	put(filepath.Join("Export", "DSCF0001.jpg"), "2024-09-01") // darf den Zeitraum nicht verlängern
+	if err := os.MkdirAll(filepath.Join(base, "2024-07"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	items := []Item{
+		{Name: "DSCF0003.RAF", Model: "X-T2", Date: "2024-07-14"}, // im Zeitraum → Vorschlag
+		{Name: "DSCF0004.RAF", Model: "X-T2", Date: "2024-07-20"}, // danach → kein Vorschlag
+	}
+	p := BuildPlan(items, cfg, nil)
+	if len(p.Existing) != 1 {
+		t.Fatalf("existing: got %+v, want genau den Event-Ordner", p.Existing)
+	}
+	ex := p.Existing[0]
+	if ex.Event != event || ex.First != "2024-07-13" || ex.Last != "2024-07-15" || ex.Files != 2 {
+		t.Errorf("existing: got %+v", ex)
+	}
+	if p.Suggest["2024-07-14"] != event || p.Suggest["2024-07-20"] != "" {
+		t.Errorf("suggest: got %v", p.Suggest)
+	}
+
+	// Tag dem bestehenden Event zuordnen: landet im selben Ordner, Name bleibt.
+	p = BuildPlan(items, cfg, map[string]string{"2024-07-14": event, "2024-07-20": event})
+	for _, it := range p.Items {
+		if want := filepath.Join(base, event, "RAW", it.Name); it.Dest != want || !it.FolderExists {
+			t.Errorf("%s: got %q (exists %v), want %q", it.Name, it.Dest, it.FolderExists, want)
+		}
+	}
+
+	// Bestehendes Event aus 2024 passt nicht zu einem Tag aus 2025.
+	if err := ValidateEvents([]Item{{Date: "2025-01-02"}}, map[string]string{"2025-01-02": event}); err == nil {
+		t.Error("Tag aus anderem Jahr in bestehendem Event sollte abgelehnt werden")
 	}
 }

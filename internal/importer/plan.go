@@ -58,12 +58,24 @@ func ValidateEvents(items []Item, events map[string]string) error {
 			continue
 		}
 		y := it.Date[:4]
+		// Ein bestehender Event-Ordner gehört fest in sein Jahr.
+		if isEventFolderName(name) && name[:4] != y {
+			return fmt.Errorf("Der %s passt nicht in %q – das Event liegt in %s", fmtDate(it.Date), name, name[:4])
+		}
 		if prev, ok := years[name]; ok && prev != y {
 			return fmt.Errorf("Event %q geht über den Jahreswechsel (%s/%s) – bitte pro Jahr ein eigenes Event", name, prev, y)
 		}
 		years[name] = y
 	}
 	return nil
+}
+
+// fmtDate: "2024-07-13" → "13.07.2024" für Fehlermeldungen.
+func fmtDate(d string) string {
+	if len(d) != 10 {
+		return d
+	}
+	return d[8:10] + "." + d[5:7] + "." + d[:4]
 }
 
 // Plan ist das Ergebnis von Scan + Zielberechnung.
@@ -75,6 +87,10 @@ type Plan struct {
 	Root  string `json:"root"`  // Arbeitsordner (Wurzel des Baums)
 	// ExportDirs werden nach dem Import leer angelegt (falls in den Einstellungen aktiviert).
 	ExportDirs []string `json:"exportDirs"`
+	// Existing sind die Event-Ordner, die im Arbeitsordner schon liegen (Ziele im Baum).
+	Existing []ExistingEvent `json:"existing"`
+	// Suggest: Datum → bestehendes Event, in dessen Zeitraum ein Tag ohne Event fällt.
+	Suggest map[string]string `json:"suggest"`
 }
 
 // subDir hängt einen Unterordner an (RAW, Video, Export). Leerer Name = kein Unterordner.
@@ -83,12 +99,6 @@ func subDir(dir, name string) string {
 		return filepath.Join(dir, s)
 	}
 	return dir
-}
-
-// eventTemplate baut die Vorlage für den Event-/Monatsordner aus dem Layout:
-// z. B. "{Kamera}\{Jahr}\{Datum} {Event}".
-func eventTemplate(cfg config.Config) string {
-	return strings.Join(append(cfg.Levels(), "{Datum} {Event}"), `\`)
 }
 
 // Scan liest alle unterstützten Dateien unter source samt Metadaten.
@@ -172,64 +182,80 @@ func mostCommon(m map[string]int) string {
 	return best
 }
 
-// eventRanges ermittelt für jeden Eventnamen den ersten und letzten Tag –
-// aus den Tagen, die auf der Karte tatsächlich vorkommen.
-func eventRanges(items []Item, events map[string]string) map[string][2]string {
-	r := map[string][2]string{}
+// eventStarts ermittelt für jeden Eventnamen den ersten Tag auf der Karte.
+// Nur der Starttag kommt in den Ordnernamen: Er bleibt richtig, auch wenn
+// später noch Fotos dazukommen, und der Ordner muss nie umbenannt werden.
+func eventStarts(items []Item, events map[string]string) map[string]string {
+	r := map[string]string{}
 	for _, it := range items {
 		name := strings.TrimSpace(events[it.Date])
 		if name == "" {
 			continue
 		}
-		cur, ok := r[name]
-		if !ok {
-			cur = [2]string{it.Date, it.Date}
-		}
 		// Datumsstrings im Format YYYY-MM-DD lassen sich direkt als Text vergleichen.
-		if it.Date < cur[0] {
-			cur[0] = it.Date
+		if cur, ok := r[name]; !ok || it.Date < cur {
+			r[name] = it.Date
 		}
-		if it.Date > cur[1] {
-			cur[1] = it.Date
-		}
-		r[name] = cur
 	}
 	return r
 }
 
-// folderDate entscheidet, welches Datum im Ordnernamen landet.
-func folderDate(it Item, event string, ranges map[string][2]string, cfg config.Config) FolderDate {
-	if event != "" {
-		rg := ranges[event]
-		return RangeDate(rg[0], rg[1])
+// parentFolder liefert die Ebenen über dem Event-/Monatsordner, z. B. "Fujifilm X-T2\2024".
+func parentFolder(cfg config.Config, camera, year string) string {
+	return RenderTemplate(strings.Join(cfg.Levels(), `\`), camera, FolderDate{Year: year}, "")
+}
+
+// folderFor entscheidet den Event-/Monatsordner eines Items (relativ zum Arbeitsordner).
+func folderFor(it Item, event string, starts map[string]string, cfg config.Config) string {
+	var year, name string
+	switch {
+	case event == "":
+		fd := MonthDate(it.Date)
+		if cfg.NoEventGrouping == config.GroupByDay {
+			fd = DayDate(it.Date)
+		}
+		year, name = fd.Year, fd.Label
+	case isEventFolderName(event):
+		// bestehender Event-Ordner (oder ein Name, der schon ein Datum trägt): unverändert übernehmen
+		year, name = event[:4], event
+	default:
+		start := starts[event]
+		year, name = DayDate(start).Year, start+" "+event
 	}
-	if cfg.NoEventGrouping == config.GroupByDay {
-		return DayDate(it.Date)
-	}
-	return MonthDate(it.Date)
+	return filepath.Join(parentFolder(cfg, it.Camera, year), sanitize(name))
 }
 
 // BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname.
 // Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
+// Ein Eventname, der schon wie ein Ordner aussieht ("2024-07-13 Japan"), zeigt
+// auf einen bestehenden Event-Ordner – so lassen sich Fotos nachträglich dazulegen.
 func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 	p := Plan{Items: make([]Item, len(items)), Root: cfg.WorkDir}
 	taken := map[string]bool{} // innerhalb dieses Imports vergebene Zielpfade
 	exportDirs := map[string]bool{}
-	ranges := eventRanges(items, events)
+	starts := eventStarts(items, events)
 	folderExists := map[string]bool{} // Cache, damit nicht jede Datei ein os.Stat auslöst
-	eventTpl := eventTemplate(cfg)
+	parentOf := map[string][]string{} // Datum → Elternordner, in denen dieser Tag landen würde
+	var parents []string
 
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
+		if len(it.Date) == 10 {
+			pf := parentFolder(cfg, it.Camera, it.Date[:4])
+			if !contains(parentOf[it.Date], pf) {
+				parentOf[it.Date] = append(parentOf[it.Date], pf)
+			}
+			if !contains(parents, pf) {
+				parents = append(parents, pf)
+			}
+		}
 		event := strings.TrimSpace(events[it.Date])
-		fd := folderDate(it, event, ranges, cfg)
-		// Ebenen aus dem Layout + Event-/Monatsordner, z. B. Fujifilm X-T2\2024\2024-07-13 Italien
-		it.Folder = RenderTemplate(eventTpl, it.Camera, fd, event)
+		it.Folder = folderFor(it, event, starts, cfg)
 		it.Event = event
 		eventDir := filepath.Join(cfg.WorkDir, it.Folder)
 		exists, ok := folderExists[it.Folder]
 		if !ok {
-			_, err := os.Stat(filepath.Join(cfg.WorkDir, it.Folder))
+			_, err := os.Stat(eventDir)
 			exists = err == nil
 			folderExists[it.Folder] = exists
 		}
@@ -271,6 +297,8 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		p.ExportDirs = append(p.ExportDirs, d)
 	}
 	sort.Strings(p.ExportDirs)
+	p.Existing = scanExisting(cfg.WorkDir, parents, cfg.ExportFolder)
+	p.Suggest = suggestEvents(items, parentOf, p.Existing, events)
 	return p
 }
 

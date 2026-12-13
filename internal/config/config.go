@@ -26,7 +26,7 @@ type Config struct {
 	WorkDir string `json:"workDir"`
 	// Layout bestimmt die oberen Ordnerebenen (siehe Layout-Konstanten).
 	// Die unterste Ebene ergibt sich immer aus der Event-Logik:
-	// "2024-07-13 bis 07-15 Italien" für Events, "2024-07" bzw. "2024-07-13" ohne Event.
+	// "2024-07-13 Italien" für Events (nur Starttag), "2024-07" bzw. "2024-07-13" ohne Event.
 	Layout string `json:"layout"`
 	// PhotoFolder: Unterordner im Event-Ordner für Fotos (RAW + JPG). Leer = direkt hinein.
 	PhotoFolder string `json:"photoFolder"`
