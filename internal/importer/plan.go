@@ -29,6 +29,9 @@ const (
 	StatusDuplicate Status = "vorhanden"    // gleicher Name + gleiche Größe am Ziel
 	StatusConflict  Status = "konflikt"     // gleicher Name, andere Größe → bekommt Suffix
 	StatusSkipped   Status = "übersprungen" // Tag bewusst ausgelassen, bleibt nur auf der Karte
+	// StatusDeleted: schon einmal importiert, inzwischen lokal gelöscht (Ausschuss).
+	// Wird nur auf ausdrücklichen Wunsch (Options.Restore) nochmal importiert.
+	StatusDeleted Status = "gelöscht"
 )
 
 // Item ist eine Datei auf der Karte samt geplantem Ziel.
@@ -93,7 +96,9 @@ type Plan struct {
 	Dupes int    `json:"dupes"`
 	Bytes int64  `json:"bytes"` // Bytes, die tatsächlich kopiert werden
 	// Skipped: neue Dateien auf übersprungenen Tagen – sie werden nicht kopiert.
-	Skipped int    `json:"skipped"`
+	Skipped int `json:"skipped"`
+	// Deleted: früher importierte, lokal gelöschte Dateien – werden nicht kopiert.
+	Deleted int    `json:"deleted"`
 	Root    string `json:"root"` // Arbeitsordner (Wurzel des Baums)
 	// ExportDirs werden nach dem Import leer angelegt (falls in den Einstellungen aktiviert).
 	ExportDirs []string `json:"exportDirs"`
@@ -220,8 +225,17 @@ func earliest(items []Item, events map[string]string, skip map[string]bool) map[
 	return r
 }
 
-// BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname,
-// skip: Tage, die diesmal nicht importiert werden (nil = alle).
+// Options sind die Wünsche aus der Oberfläche für einen Plan. Ein Struct statt
+// immer mehr Einzelparametern: Neue Felder brechen keine bestehenden Aufrufe,
+// und der Nullwert (Options{}) bedeutet "alles normal".
+type Options struct {
+	Events  map[string]string // Datum → Eventname
+	Skip    map[string]bool   // Tage, die diesmal nicht importiert werden
+	Restore map[string]bool   // Tage, deren gelöschte Fotos trotzdem importiert werden
+	History *History          // nil = keine Historie, nichts gilt als gelöscht
+}
+
+// BuildPlan berechnet für jedes Item den Zielpfad.
 //
 //   - Schon importierte Fotos werden über Name + Größe + Datum wiedererkannt,
 //     egal in welchem Ordner sie liegen. Sie bleiben, wo sie sind: kein zweites
@@ -231,9 +245,12 @@ func earliest(items []Item, events map[string]string, skip map[string]bool) map[
 //   - Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
 //     Ein Name, der schon wie ein Ordner aussieht ("2024-07-13 Japan"), zeigt
 //     auf einen bestehenden Event-Ordner.
+//   - Früher importierte, lokal gelöschte Fotos (laut Historie) werden nicht
+//     nochmal kopiert – außer ihr Tag steht in Restore.
 //   - Neue Dateien auf übersprungenen Tagen bekommen ihren Ordner wie sonst auch
 //     (damit die Vorschau gleich bleibt), werden aber nicht kopiert.
-func BuildPlan(items []Item, cfg config.Config, events map[string]string, skip map[string]bool) Plan {
+func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
+	events, skip := opt.Events, opt.Skip
 	p := Plan{Items: make([]Item, len(items)), Root: cfg.WorkDir}
 
 	// 1. Kamera und Elternordner jedes Items, damit wir wissen, welche Teile
@@ -323,6 +340,12 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string, skip m
 			folderExists[it.Folder] = exists
 		}
 		it.FolderExists = exists
+		if !opt.Restore[it.Date] && opt.History.Has(it) {
+			it.Status, it.Dest = StatusDeleted, dest
+			p.Deleted++
+			p.Items[i] = it
+			continue
+		}
 		if skip[it.Date] {
 			it.Status, it.Dest = StatusSkipped, dest
 			p.Skipped++
