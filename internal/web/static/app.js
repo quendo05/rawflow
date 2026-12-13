@@ -46,13 +46,13 @@ function renderStructureExample() {
     return lines.map((l) => `    ${l}`);
   };
   const pad = (s, n) => s + ' '.repeat(Math.max(2, n - s.length));
-  const event = '2024-07-13 bis 07-15 Italien\\';
+  const event = '2024-07-13 bis 07-20 Japan - Tokyo\\';
   const other = monthly ? '2024-07\\' : '2024-07-02\\';
   $('#structure-example').textContent = [
     `${root}\\${levels}\\`,
-    `  ${pad(event, 36)}← Event über mehrere Tage`,
+    `  ${pad(event, 40)}← Event über mehrere Tage`,
     ...content('DSCF1234.RAF, DSCF1234.JPG', 'DSCF1240.MOV'),
-    `  ${pad(other, 36)}← ${monthly ? 'alle Tage ohne Event im Juli' : 'ein Tag ohne Event'}`,
+    `  ${pad(other, 40)}← ${monthly ? 'alle Tage ohne Event im Juli' : 'ein Tag ohne Event'}`,
     ...content('DSCF1301.RAF, DSCF1301.JPG', ''),
   ].join('\n');
 }
@@ -311,6 +311,8 @@ function dayRow(day, depth) {
     <span class="meta num">${countText(day.fresh, day.files.length)} · ${fmtBytes(day.bytes)}</span>`);
   el.draggable = true;
   el.dataset.date = day.date;
+  // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
+  el.addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
   el.querySelector('.chev').onclick = (e) => { e.stopPropagation(); toggle(openDays, day.key); };
   // Auswahl wie im Explorer: Klick = nur dieser, Strg = umschalten, Shift = Bereich.
   el.onclick = (e) => {
