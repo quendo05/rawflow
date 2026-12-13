@@ -175,6 +175,16 @@ func (s *Server) getDrives(w http.ResponseWriter, r *http.Request) {
 type planRequest struct {
 	Source string            `json:"source"`
 	Events map[string]string `json:"events"`
+	Skip   []string          `json:"skip"` // Tage, die diesmal nicht importiert werden
+}
+
+// skipSet macht aus der Liste eine Menge (map[string]bool) zum schnellen Nachschlagen.
+func (r planRequest) skipSet() map[string]bool {
+	m := make(map[string]bool, len(r.Skip))
+	for _, d := range r.Skip {
+		m[d] = true
+	}
+	return m
 }
 
 func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +206,7 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	plan := importer.BuildPlan(items, cfg, req.Events)
+	plan := importer.BuildPlan(items, cfg, req.Events, req.skipSet())
 	s.mu.Lock()
 	s.items = items
 	s.scanID++
@@ -218,7 +228,7 @@ func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	plan := importer.BuildPlan(items, s.cfg.Get(), req.Events)
+	plan := importer.BuildPlan(items, s.cfg.Get(), req.Events, req.skipSet())
 	s.mu.Lock()
 	plan.ScanID = s.scanID
 	s.plan = plan
@@ -281,7 +291,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Plan frisch berechnen – zwischen Vorschau und Start kann sich am Ziel etwas geändert haben.
-	plan := importer.BuildPlan(s.items, s.cfg.Get(), req.Events)
+	plan := importer.BuildPlan(s.items, s.cfg.Get(), req.Events, req.skipSet())
 	s.job = importer.Start(plan)
 	writeJSON(w, s.job.Snapshot())
 }

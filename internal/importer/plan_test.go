@@ -45,7 +45,7 @@ func TestBuildPlanGrouping(t *testing.T) {
 		{Name: "d.RAF", Model: "X-T2", Date: "2024-07-28"},
 	}
 	events := map[string]string{"2024-07-13": "Italien", "2024-07-15": "Italien"}
-	p := BuildPlan(items, cfg, events)
+	p := BuildPlan(items, cfg, events, nil)
 
 	base := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024")
 	want := []string{
@@ -61,7 +61,7 @@ func TestBuildPlanGrouping(t *testing.T) {
 	}
 
 	cfg.NoEventGrouping = config.GroupByDay
-	p = BuildPlan(items, cfg, events)
+	p = BuildPlan(items, cfg, events, nil)
 	if w := filepath.Join(base, "2024-07-02", "RAW", "c.RAF"); p.Items[2].Dest != w {
 		t.Errorf("day mode: got %q, want %q", p.Items[2].Dest, w)
 	}
@@ -92,7 +92,7 @@ func TestBuildPlanLayout(t *testing.T) {
 		cfg := config.Default()
 		cfg.WorkDir = t.TempDir()
 		cfg.Layout, cfg.PhotoFolder = c.layout, c.photo
-		p := BuildPlan(items, cfg, map[string]string{"2024-07-13": "Italien"})
+		p := BuildPlan(items, cfg, map[string]string{"2024-07-13": "Italien"}, nil)
 		want := filepath.Join(append([]string{cfg.WorkDir}, append(c.want, "a.RAF")...)...)
 		if p.Items[0].Dest != want {
 			t.Errorf("%s: got %q, want %q", c.layout, p.Items[0].Dest, want)
@@ -132,7 +132,7 @@ func TestExistingEvents(t *testing.T) {
 		{Name: "DSCF0003.RAF", Model: "X-T2", Date: "2024-07-14"}, // im Zeitraum → Vorschlag
 		{Name: "DSCF0004.RAF", Model: "X-T2", Date: "2024-07-20"}, // danach → kein Vorschlag
 	}
-	p := BuildPlan(items, cfg, nil)
+	p := BuildPlan(items, cfg, nil, nil)
 	if len(p.Existing) != 1 {
 		t.Fatalf("existing: got %+v, want genau den Event-Ordner", p.Existing)
 	}
@@ -145,7 +145,7 @@ func TestExistingEvents(t *testing.T) {
 	}
 
 	// Tag dem bestehenden Event zuordnen: landet im selben Ordner, Name bleibt.
-	p = BuildPlan(items, cfg, map[string]string{"2024-07-14": event, "2024-07-20": event})
+	p = BuildPlan(items, cfg, map[string]string{"2024-07-14": event, "2024-07-20": event}, nil)
 	for _, it := range p.Items {
 		if want := filepath.Join(base, event, "RAW", it.Name); it.Dest != want || !it.FolderExists {
 			t.Errorf("%s: got %q (exists %v), want %q", it.Name, it.Dest, it.FolderExists, want)

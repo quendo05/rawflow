@@ -61,6 +61,9 @@ func Start(plan Plan) *Job {
 	// Nur die, bei denen bloß Name + Größe passen, prüft der Import per Hash nach.
 	total, skipped := 0, 0
 	for _, it := range plan.Items {
+		if it.Status == StatusSkipped {
+			continue // übersprungener Tag: zählt weder als kopiert noch als vorhanden
+		}
 		if it.Status == StatusDuplicate && !it.Verify {
 			skipped++
 		} else {
@@ -81,7 +84,7 @@ func (j *Job) update(f func(p *Progress)) {
 func (j *Job) run(ctx context.Context, plan Plan) {
 	defer j.update(func(p *Progress) { p.Running = false; p.Finished = true; p.Current = "" })
 	for _, it := range plan.Items {
-		if it.Status == StatusDuplicate && !it.Verify {
+		if it.Status == StatusSkipped || (it.Status == StatusDuplicate && !it.Verify) {
 			continue
 		}
 		// select mit default: prüft nicht-blockierend, ob abgebrochen wurde.

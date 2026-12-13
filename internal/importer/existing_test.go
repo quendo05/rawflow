@@ -52,7 +52,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 
 	cfg.NoEventGrouping = config.GroupByDay
 	for _, events := range []map[string]string{nil, {"2024-07-13": "Japan"}} {
-		p := BuildPlan(items, cfg, events)
+		p := BuildPlan(items, cfg, events, nil)
 		a, b := p.Items[0], p.Items[1]
 		if a.Status != StatusDuplicate || a.Verify || a.Dest != filepath.Join(month, "a.JPG") {
 			t.Errorf("events %v: a.JPG sollte im Monatsordner erkannt werden, got %+v", events, a)
@@ -70,7 +70,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 	}
 
 	// Import fasst nur die neue Datei an.
-	pr := runJob(t, BuildPlan(items, cfg, nil))
+	pr := runJob(t, BuildPlan(items, cfg, nil, nil))
 	if pr.Total != 1 || pr.Copied != 1 || pr.Skipped != 1 || len(pr.Errors) > 0 {
 		t.Errorf("progress %+v", pr)
 	}
@@ -87,7 +87,7 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 	writeFile(t, filepath.Join(card, "DSCF0001.JPG"), "neu", time.Date(2024, 7, 28, 12, 0, 0, 0, time.Local))
 
 	items, _ := Scan(card, cfg)
-	p := BuildPlan(items, cfg, nil)
+	p := BuildPlan(items, cfg, nil, nil)
 	if it := p.Items[0]; it.Status != StatusDuplicate || !it.Verify {
 		t.Fatalf("sollte als unsicheres Duplikat markiert sein: %+v", it)
 	}
@@ -97,5 +97,51 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(month, "DSCF0001_1.JPG")); err != nil || string(b) != "neu" {
 		t.Errorf("neues Foto sollte als DSCF0001_1.JPG landen: %q, %v", b, err)
+	}
+}
+
+// Übersprungene Tage werden nicht kopiert, und das Event heißt nach dem
+// ersten Tag, der wirklich importiert wird.
+func TestSkipDays(t *testing.T) {
+	cfg := config.Default()
+	cfg.WorkDir = t.TempDir()
+	card := t.TempDir()
+	d13 := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
+	writeFile(t, filepath.Join(card, "a.JPG"), "aaa", d13)
+	writeFile(t, filepath.Join(card, "b.JPG"), "bbb", d13.AddDate(0, 0, 1))
+	writeFile(t, filepath.Join(card, "c.JPG"), "ccc", d13.AddDate(0, 0, 2))
+	items, err := Scan(card, cfg)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("scan: %v, %d items", err, len(items))
+	}
+	events := map[string]string{"2024-07-13": "Urlaub", "2024-07-14": "Urlaub"}
+	skip := map[string]bool{"2024-07-13": true, "2024-07-15": true}
+
+	p := BuildPlan(items, cfg, events, skip)
+	event := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07-14 Urlaub")
+	if a := p.Items[0]; a.Status != StatusSkipped || filepath.Dir(filepath.Dir(a.Dest)) != event {
+		t.Errorf("a.JPG: %s nach %q, erwartet übersprungen in %q", a.Status, a.Dest, event)
+	}
+	if p.New != 1 || p.Skipped != 2 || p.Bytes != 3 {
+		t.Errorf("new %d, skipped %d, bytes %d", p.New, p.Skipped, p.Bytes)
+	}
+	// Der Monatsordner von c.JPG entsteht nicht, also auch kein Export-Ordner darin.
+	if len(p.ExportDirs) != 1 || filepath.Dir(p.ExportDirs[0]) != event {
+		t.Errorf("export dirs %v", p.ExportDirs)
+	}
+
+	pr := runJob(t, p)
+	if pr.Total != 1 || pr.Copied != 1 || pr.Skipped != 0 || len(pr.Errors) > 0 {
+		t.Errorf("progress %+v", pr)
+	}
+	if _, err := os.Stat(p.Items[0].Dest); !os.IsNotExist(err) {
+		t.Errorf("übersprungene Datei wurde trotzdem kopiert: %v", err)
+	}
+
+	// Alle Tage des Events übersprungen: Der Ordner braucht trotzdem einen Namen.
+	cfg.WorkDir = t.TempDir() // frisch, sonst ist b.JPG vom Import oben schon da
+	p = BuildPlan(items, cfg, events, map[string]bool{"2024-07-13": true, "2024-07-14": true})
+	if got := filepath.Base(p.Items[1].Folder); got != "2024-07-13 Urlaub" {
+		t.Errorf("alles übersprungen: Ordner %q", got)
 	}
 }
