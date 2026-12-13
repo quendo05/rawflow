@@ -45,6 +45,13 @@ func cardID(src string) string {
 	if ok, _, _ := procVolumeInfo.Call(uintptr(unsafe.Pointer(rp)), 0, 0, uintptr(unsafe.Pointer(&serial)), 0, 0, 0, 0); ok == 0 {
 		return ""
 	}
+	// Manche Kameras (z. B. die Fujifilm X-T2) schreiben beim Formatieren gar keine
+	// Seriennummer: Jede Karte hat dann 0000-0000. Das unterscheidet keine Karten –
+	// rawflow würde beim Einlesen von Karte A die Einträge von Karte B löschen.
+	// Also lieber "unbekannt": Dann räumt die Historie nur nach Alter auf.
+	if serial == 0 {
+		return ""
+	}
 	rel := strings.TrimRight(strings.ToLower(abs[min(len(r), len(abs)):]), "\\/")
 	return fmt.Sprintf("%04X-%04X:\\%s", serial>>16, serial&0xFFFF, rel)
 }
