@@ -58,6 +58,21 @@ h3 { font-size: 14px; margin: 24px 0 8px; }
 .row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 16px 0; }
 label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; font-weight: 500; }
 .row label { margin-bottom: 0; }
+/* Quellfeld: Eingabe mit aufklappbarer Kartenliste */
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { margin: 0; }
+.combo { position: relative; display: flex; }
+.combo input { min-width: 320px; padding-right: 32px; }
+.combo-btn { position: absolute; right: 1px; top: 1px; height: 30px; width: 30px; padding: 0; border: none; background: none; color: var(--muted); }
+.combo-btn:hover { color: var(--fg); background: none; }
+.combo-list { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; min-width: 100%; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.combo-list li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.combo-list li.active { background: var(--hover); }
+.combo-list li.current .ci-title::after { content: "✓"; color: var(--accent); margin-left: auto; }
+.combo-list li.empty { cursor: default; color: var(--muted); }
+.combo-list .ico { width: 20px; height: 20px; flex: none; color: var(--accent); }
+.combo-list .ci-text { flex: 1; }
+.combo-list .ci-title { width: 100%; }
 /* Kurzinfo zur gefundenen Karte unter dem Quellfeld */
 .card-info { display: flex; align-items: center; gap: 12px; max-width: 720px; margin: -8px 0 8px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .card-info .ico { width: 24px; height: 24px; flex: none; color: var(--accent); }
