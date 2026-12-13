@@ -1,0 +1,132 @@
+// Package config lädt und speichert die Einstellungen von rawflow.
+//
+// Die Datei liegt als JSON neben der ausführbaren Datei (rawflow.config.json)
+// und ist per .gitignore aus dem Repo ausgeschlossen, weil sie persönliche
+// Pfade enthält.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+)
+
+// FileName ist der Name der Konfigurationsdatei.
+const FileName = "rawflow.config.json"
+
+// Config enthält alle Einstellungen. Die `json:"..."`-Tags sagen dem
+// encoding/json-Paket, wie die Felder in der Datei heißen.
+type Config struct {
+	// Source ist das Quelllaufwerk/-verzeichnis, z. B. "F:\" (SD-Karte).
+	Source string `json:"source"`
+	// WorkDir ist der lokale Arbeitsordner, z. B. "E:\Fotos".
+	WorkDir string `json:"workDir"`
+	// Template bestimmt die Ordnerstruktur unterhalb von WorkDir.
+	// Platzhalter: {Kamera} {Jahr} {Monat} {Tag} {Datum} {Event}
+	Template string `json:"template"`
+	// Cameras bildet EXIF-Modellnamen auf schöne Namen ab ("X-T2" → "Fujifilm X-T2").
+	Cameras map[string]string `json:"cameras"`
+	// ArchiveDir ist für v2 vorgesehen (NAS-Freigabe, z. B. \\nas\fotos).
+	ArchiveDir string `json:"archiveDir"`
+}
+
+// Default liefert sinnvolle Startwerte.
+func Default() Config {
+	work := `E:\Fotos`
+	if runtime.GOOS != "windows" {
+		home, _ := os.UserHomeDir()
+		work = filepath.Join(home, "Pictures", "Fotos")
+	}
+	return Config{
+		WorkDir:  work,
+		Template: `{Kamera}\{Jahr}\{Datum} {Event}\RAW`,
+		Cameras: map[string]string{
+			"X-T2":        "Fujifilm X-T2",
+			"DC-G9":       "Panasonic G9",
+			"PEN-F":       "Olympus PEN-F",
+			"Canon EOS R": "Canon EOS R",
+		},
+	}
+}
+
+// Store kapselt Config + Dateipfad und schützt beides mit einem Mutex,
+// weil HTTP-Handler in Go parallel (in eigenen Goroutines) laufen.
+type Store struct {
+	mu   sync.RWMutex
+	path string
+	cfg  Config
+}
+
+// DefaultPath liefert den Pfad neben der .exe.
+func DefaultPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return FileName
+	}
+	return filepath.Join(filepath.Dir(exe), FileName)
+}
+
+// Load liest die Datei; fehlt sie, werden Standardwerte verwendet.
+func Load(path string) (*Store, error) {
+	s := &Store{path: path, cfg: Default()}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &s.cfg); err != nil {
+		return nil, err
+	}
+	if s.cfg.Cameras == nil {
+		s.cfg.Cameras = map[string]string{}
+	}
+	return s, nil
+}
+
+// Get gibt eine Kopie der aktuellen Einstellungen zurück.
+func (s *Store) Get() Config {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	c := s.cfg
+	c.Cameras = make(map[string]string, len(s.cfg.Cameras))
+	for k, v := range s.cfg.Cameras {
+		c.Cameras[k] = v
+	}
+	return c
+}
+
+// Save übernimmt neue Einstellungen und schreibt sie atomar
+// (erst in eine Temp-Datei, dann umbenennen – so bleibt nie eine halbe Datei liegen).
+func (s *Store) Save(c Config) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		return err
+	}
+	s.cfg = c
+	return nil
+}
+
+// CameraName wendet das Mapping an; unbekannte Modelle bleiben unverändert.
+func (c Config) CameraName(model string) string {
+	if model == "" {
+		return "Unbekannt"
+	}
+	if n, ok := c.Cameras[model]; ok && n != "" {
+		return n
+	}
+	return model
+}
