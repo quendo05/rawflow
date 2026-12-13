@@ -2,7 +2,7 @@
 // kopiert die Dateien mit Prüfsummen-Verifikation.
 //
 // Der Ablauf ist bewusst zweistufig: Scan+Plan ist rein lesend und liefert
-// die Vorschau für die UI; erst Run schreibt etwas. So kann der Nutzer
+// die Vorschau für die UI; erst Start schreibt etwas. So kann der Nutzer
 // vorher sehen, was wohin geht.
 package importer
 
@@ -99,14 +99,6 @@ type Plan struct {
 	Suggest map[string]string `json:"suggest"`
 	// ScanID setzt der Server: gehört zu den Vorschaubild-Adressen (/api/thumb?scan=…).
 	ScanID int `json:"scanId"`
-}
-
-// subDir hängt einen Unterordner an (RAW, Video, Export). Leerer Name = kein Unterordner.
-func subDir(dir, name string) string {
-	if s := sanitize(name); s != "" {
-		return filepath.Join(dir, s)
-	}
-	return dir
 }
 
 // Scan liest alle unterstützten Dateien unter source samt Metadaten.
@@ -208,40 +200,6 @@ func eventStarts(items []Item, events map[string]string) map[string]string {
 		}
 	}
 	return r
-}
-
-// parentFolder liefert die Ebenen über dem Event-/Monatsordner, z. B. "Fujifilm X-T2\2024".
-func parentFolder(cfg config.Config, camera, year string) string {
-	return RenderTemplate(strings.Join(cfg.Levels(), `\`), camera, FolderDate{Year: year}, "")
-}
-
-// folderFor entscheidet den Event-/Monatsordner eines Items (relativ zum Arbeitsordner).
-func folderFor(it Item, event string, starts map[string]string, cfg config.Config) string {
-	var year, name string
-	switch {
-	case event == "":
-		fd := MonthDate(it.Date)
-		if cfg.NoEventGrouping == config.GroupByDay {
-			fd = DayDate(it.Date)
-		}
-		year, name = fd.Year, fd.Label
-	case isEventFolderName(event):
-		// bestehender Event-Ordner (oder ein Name, der schon ein Datum trägt): unverändert übernehmen
-		year, name = event[:4], event
-	default:
-		start := starts[event]
-		year, name = DayDate(start).Year, start+" "+event
-	}
-	return filepath.Join(parentFolder(cfg, it.Camera, year), sanitize(name))
-}
-
-// eventOf liefert den Event-Schlüssel eines Ordners ("…\2024-07-13 Japan" → "2024-07-13 Japan"),
-// leer bei Monats-/Tagesordnern.
-func eventOf(folder string) string {
-	if base := filepath.Base(folder); isEventFolderName(base) {
-		return base
-	}
-	return ""
 }
 
 // BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname.

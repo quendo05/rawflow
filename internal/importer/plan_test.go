@@ -10,22 +10,26 @@ import (
 )
 
 // Tabellengetriebene Tests sind in Go üblich: eine Liste von Fällen, eine Schleife.
-func TestRenderTemplate(t *testing.T) {
-	tpl := `{Kamera}\{Jahr}\{Datum} {Event}\RAW`
+func TestFolderFor(t *testing.T) {
+	it := Item{Camera: "Fujifilm X-T2", Date: "2024-07-15"}
+	starts := map[string]string{"Hochzeit": "2024-07-13", "Was? AC/DC:": "2024-07-14"}
 	cases := []struct {
-		date  FolderDate
-		event string
-		want  string
+		event, grouping string
+		want            []string
 	}{
-		{DayDate("2024-07-13"), "Hochzeit", filepath.Join("Fujifilm X-T2", "2024", "2024-07-13 Hochzeit", "RAW")},
-		{DayDate("2024-07-13"), "", filepath.Join("Fujifilm X-T2", "2024", "2024-07-13", "RAW")},
-		{DayDate("2024-07-13"), "Was? Wo:", filepath.Join("Fujifilm X-T2", "2024", "2024-07-13 Was_ Wo", "RAW")},
-		{MonthDate("2024-07-13"), "", filepath.Join("Fujifilm X-T2", "2024", "2024-07", "RAW")},
+		{"", config.GroupByMonth, []string{"2024-07"}},
+		{"", config.GroupByDay, []string{"2024-07-15"}},
+		{"Hochzeit", config.GroupByMonth, []string{"2024-07-13 Hochzeit"}},
+		{"2023-12-30 Silvester", config.GroupByMonth, []string{"2023-12-30 Silvester"}}, // bestehender Ordner, eigenes Jahr
+		{"Was? AC/DC:", config.GroupByMonth, []string{"2024-07-14 Was_ AC_DC"}},         // kein Unterordner durch "/"
 	}
 	for _, c := range cases {
-		got := RenderTemplate(tpl, "Fujifilm X-T2", c.date, c.event)
-		if got != c.want {
-			t.Errorf("%+v %q: got %q, want %q", c.date, c.event, got, c.want)
+		cfg := config.Default()
+		cfg.NoEventGrouping = c.grouping
+		year := c.want[0][:4]
+		want := filepath.Join(append([]string{"Fujifilm X-T2", year}, c.want...)...)
+		if got := folderFor(it, c.event, starts, cfg); got != want {
+			t.Errorf("%q/%s: got %q, want %q", c.event, c.grouping, got, want)
 		}
 	}
 }
