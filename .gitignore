@@ -1,0 +1,15 @@
+# Build-Ausgaben
+/dist/
+*.exe
+
+# Lokale Einstellungen (enthalten persönliche Pfade)
+rawflow.config.json
+
+# Testfotos nie committen
+/testdata/private/
+*.RAF
+*.raf
+*.RW2
+*.CR2
+*.CR3
+*.ORF
