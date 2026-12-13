@@ -16,7 +16,7 @@ func newTestServer(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(store)
+	return New(store, nil)
 }
 
 // httptest.NewRecorder spielt den Browser: kein echter Port, kein Netzwerk.

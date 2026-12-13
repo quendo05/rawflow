@@ -17,3 +17,7 @@ func volumeInfo(root string) (label, fs string, size, free int64) {
 	}
 	return filepath.Base(root), "", size, free
 }
+
+// cardID: Eine Seriennummer wie unter Windows gibt es hier nicht ohne Weiteres.
+// Leer heißt: Die Historie räumt nur nach Alter auf, nicht pro Karte.
+func cardID(src string) string { return "" }
