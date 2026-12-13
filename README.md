@@ -9,9 +9,9 @@ fertige Events später aufs NAS archivieren (geplant für v2).
 E:\Fotos\
 └── Fujifilm X-T2\
     └── 2024\
-        ├── 2024-07\                              ← Tage ohne Event, pro Monat
+        ├── 2024-07\                    ← Tage ohne Event, pro Monat
         │   └── RAW\
-        └── 2024-07-13 bis 07-20 Japan - Tokyo\   ← Event über mehrere Tage
+        └── 2024-07-13 Japan - Tokyo\   ← Event, benannt nach dem Starttag
             ├── RAW\      DSCF1234.RAF, DSCF1234.JPG
             ├── Video\    DSCF1240.MOV
             └── Export\   (leer, für Lightroom-Exporte)
@@ -23,7 +23,8 @@ E:\Fotos\
 - Liest Kameramodell + Aufnahmedatum aus JPG, RAF, CR2, CR3, RW2, ORF, NEF, ARW, DNG, MP4/MOV
   – in reinem Go, **kein exiftool nötig**
 - Vorschau als Ordnerbaum: Aufnahmetage per Drag & Drop oder Tastatur zu Events zusammenfassen
-- Events dürfen über Monate gehen (Ordnername mit Zeitraum), aber nicht über Jahre
+- Events heißen nach ihrem Starttag (`2024-07-13 Japan - Tokyo`), dürfen über Monate gehen, aber nicht über Jahre
+- Bestehende Event-Ordner werden erkannt: Fotos lassen sich nachträglich dazulegen, Tage im Zeitraum eines Events werden automatisch zugeordnet
 - Einstellbar: Ordnerebenen (Kamera \ Jahr, Jahr \ Kamera, Jahr), Tage ohne Event pro Monat
   oder pro Tag, Namen der Unterordner für Fotos, Videos und Exporte
 - Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)

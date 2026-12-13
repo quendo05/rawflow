@@ -122,6 +122,8 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node.day.sel .label { font-weight: 600; }
 .node.file { font-size: 13px; min-height: 24px; }
 .node.done .label, .node.done .ico { opacity: .5; }
+.node.existing .label { font-weight: 400; }
+.node.existing .ico { opacity: .5; }
 .node.drop { border-color: var(--accent); background: var(--accent-soft); }
 
 .badge { margin-left: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; line-height: 20px; color: var(--accent); background: var(--accent-soft); white-space: nowrap; }
