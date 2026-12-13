@@ -471,8 +471,7 @@ function folderRow(node, depth) {
   if (onlyExisting) meta.push(`vorhanden · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const c = countNode(node);
   // Immer dasselbe Muster: "8 Tage · 220 Fotos", dazu der Status. Neue zeigt das grüne Schild.
-  const status = c.fresh ? (c.skip ? ` · ${c.skip} übersprungen` : '') : c.skip ? ' · übersprungen' : ' · bereits importiert';
-  if (!onlyExisting) meta.push(`${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${status}`);
+  if (!onlyExisting) meta.push(summaryLabel(c));
   if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const title = canRename ? 'Doppelklick zum Umbenennen'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
@@ -515,12 +514,21 @@ function countDay(day) {
 }
 
 // Dasselbe für einen Ordner samt Unterordnern.
+// Tage werden als Menge gezählt: Ein Tag, der in zwei Ordnern liegt (z. B. teils im
+// Monat, teils in einem Event), zählt in der Summe nur einmal.
 function countNode(node) {
-  const c = { photos: 0, videos: 0, fresh: 0, skip: 0, files: 0, days: node.days.size };
-  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.skip += x.skip; c.files += x.files; c.days += x.days || 0; };
-  node.days.forEach((d) => add(countDay(d)));
-  node.children.forEach((ch) => add(countNode(ch)));
+  const c = { photos: 0, videos: 0, fresh: 0, skip: 0, files: 0, dates: new Set() };
+  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.skip += x.skip; c.files += x.files; };
+  node.days.forEach((d) => { add(countDay(d)); c.dates.add(d.date); });
+  node.children.forEach((ch) => { const x = countNode(ch); add(x); x.dates.forEach((d) => c.dates.add(d)); });
+  c.days = c.dates.size;
   return c;
+}
+
+// "8 Tage · 220 Fotos · 2 Videos" plus Status – gleiches Muster für Ordner und Kamera.
+function summaryLabel(c) {
+  const status = c.fresh ? (c.skip ? ` · ${c.skip} übersprungen` : '') : c.skip ? ' · übersprungen' : ' · bereits importiert';
+  return `${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${status}`;
 }
 
 // "44 Fotos · 2 Videos"
@@ -668,7 +676,7 @@ function renderSection(root, top, box) {
   head.innerHTML = `<span class="chev">${isOpen ? '▾' : '▸'}</span>
     <span class="crumb mono">${esc(root.name)}</span><span class="sep">\\</span><span class="label">${esc(top.name)}</span>
     ${newBadge(countNode(top))}
-    <span class="meta num">${top.fresh ? countLabel(countNode(top)) : 'bereits importiert'}</span>`;
+    <span class="meta num">${summaryLabel(countNode(top))}</span>`;
   head.onclick = () => toggle(collapsed, top.path);
   box.append(head);
   if (isOpen) renderInner(top, 0, box);
