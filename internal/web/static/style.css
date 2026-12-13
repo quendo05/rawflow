@@ -33,3 +33,15 @@ details { margin: 1rem 0; }
 [hidden] { display: none !important; }
 select, option { background-color: var(--bg); color: var(--fg); }
 pre { font-family: ui-monospace, monospace; font-size: .8rem; color: var(--muted); white-space: pre-wrap; word-break: break-all; margin: 0 0 1rem; }
+.events { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .8rem; margin-bottom: 1.5rem; }
+.event-card { border: 1px solid var(--line); border-radius: 6px; padding: .6rem .7rem; display: flex; flex-direction: column; gap: .4rem; min-height: 5rem; }
+.event-card.none { border-style: dashed; justify-content: center; align-items: center; }
+.event-card.drop { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.event-head { display: flex; gap: .4rem; }
+.event-name { flex: 1; min-width: 0; font-weight: 600; }
+.event-del { padding: .2rem .5rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.chip { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 999px; padding: .1rem .55rem; font-size: .85rem; cursor: grab; }
+#groups tbody tr { cursor: grab; }
+#groups tbody tr.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+#groups select { min-width: 8rem; }

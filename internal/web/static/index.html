@@ -28,10 +28,18 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
-      <h2>Vorschau</h2>
-      <p class="muted">Pro Tag optional einen Eventnamen eintragen – der landet im Ordnernamen.</p>
+      <h2>Events</h2>
+      <form id="new-event" class="row">
+        <input id="new-event-name" placeholder="Neues Event, z. B. Italien">
+        <button type="submit">+ Event</button>
+      </form>
+      <p class="muted">Tage unten per Drag &amp; Drop auf ein Event ziehen (mit Häkchen mehrere auf einmal) oder rechts auswählen.
+        Mehrere Tage in einem Event ergeben einen Ordner mit Zeitraum. Tage ohne Event landen im <span id="no-event-mode">Monatsordner</span>.</p>
+      <div id="events" class="events"></div>
+
+      <h2>Tage</h2>
       <table id="groups">
-        <thead><tr><th>Datum</th><th>Event</th><th>Kamera</th><th>Dateien</th><th>Ziel</th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="select-all" title="Alle auswählen"></th><th>Datum</th><th>Kamera</th><th>Dateien</th><th>Event</th><th>Ziel</th></tr></thead>
         <tbody></tbody>
       </table>
       <details>
@@ -67,6 +75,12 @@
       <label id="template-custom" hidden>Eigene Vorlage
         <input name="template">
         <small>Platzhalter: {Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}</small>
+      </label>
+      <label>Tage ohne Event
+        <select name="noEventGrouping">
+          <option value="month">pro Monat zusammenfassen (z. B. 2024-07)</option>
+          <option value="day">pro Tag (z. B. 2024-07-13)</option>
+        </select>
       </label>
       <div class="row">
         <label>Video-Ordner
