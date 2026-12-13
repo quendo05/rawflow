@@ -95,21 +95,26 @@
         <div class="panel-head"><h2>Ordnerstruktur</h2></div>
         <div class="panel-body">
           <div class="grid-2">
-            <label>Ordnervorlage
-              <select id="template-preset"></select>
+            <label>Ordnerebenen
+              <select name="layout">
+                <option value="camera-year">Kamera \ Jahr</option>
+                <option value="year-camera">Jahr \ Kamera</option>
+                <option value="year">Jahr</option>
+              </select>
+              <small>Darunter folgt immer der Event- oder Monatsordner.</small>
             </label>
             <label>Tage ohne Event
               <select name="noEventGrouping">
                 <option value="month">pro Monat zusammenfassen (2024-07)</option>
                 <option value="day">pro Tag (2024-07-13)</option>
               </select>
+              <small>Events heißen immer „2024-07-13 bis 07-15 Name“.</small>
             </label>
           </div>
-          <label id="template-custom" hidden>Eigene Vorlage
-            <input name="template">
-            <small>Platzhalter: {Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}</small>
-          </label>
-          <div class="grid-2">
+          <div class="grid-3">
+            <label>Foto-Ordner
+              <input name="photoFolder" placeholder="leer = direkt in den Event-Ordner">
+            </label>
             <label>Video-Ordner
               <input name="videoFolder" placeholder="leer = zu den Fotos">
             </label>
@@ -118,8 +123,8 @@
             </label>
           </div>
           <div class="example">
-            <div class="example-title">Beispiel</div>
-            <pre id="template-example"></pre>
+            <div class="example-title">So sieht das aus</div>
+            <pre id="structure-example"></pre>
           </div>
         </div>
       </div>

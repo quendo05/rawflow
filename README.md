@@ -1,7 +1,7 @@
 # rawflow
 
 Kleines lokales Tool, das Fotos und Videos von der SD-Karte in eine saubere
-Ordnerstruktur kopiert – sortiert nach Kamera, Jahr und Tag/Event. Gedacht für
+Ordnerstruktur kopiert – sortiert nach Kamera, Jahr und Event. Gedacht für
 einen Workflow mit Lightroom Classic: importieren → lokal sichten/bearbeiten →
 fertige Events später aufs NAS archivieren (geplant für v2).
 
@@ -9,10 +9,12 @@ fertige Events später aufs NAS archivieren (geplant für v2).
 E:\Fotos\
 └── Fujifilm X-T2\
     └── 2024\
-        └── 2024-07-13 Wanderung\
-            └── RAW\
-                ├── DSCF1234.RAF
-                └── DSCF1234.JPG
+        ├── 2024-07\                        ← Tage ohne Event, pro Monat
+        │   └── RAW\
+        └── 2024-07-13 bis 07-15 Italien\   ← Event über mehrere Tage
+            ├── RAW\      DSCF1234.RAF, DSCF1234.JPG
+            ├── Video\    DSCF1240.MOV
+            └── Export\   (leer, für Lightroom-Exporte)
 ```
 
 ## Features (v1)
@@ -20,8 +22,10 @@ E:\Fotos\
 - Eine einzige Binärdatei, Oberfläche läuft im Browser auf `localhost`
 - Liest Kameramodell + Aufnahmedatum aus JPG, RAF, CR2, CR3, RW2, ORF, NEF, ARW, DNG, MP4/MOV
   – in reinem Go, **kein exiftool nötig**
-- Vorschau, was wohin kopiert wird; Eventname pro Tag
-- Ordnervorlage frei einstellbar: `{Kamera}\{Jahr}\{Datum} {Event}\RAW`
+- Vorschau als Ordnerbaum: Aufnahmetage per Drag & Drop oder Tastatur zu Events zusammenfassen
+- Events dürfen über Monate gehen (Ordnername mit Zeitraum), aber nicht über Jahre
+- Einstellbar: Ordnerebenen (Kamera \ Jahr, Jahr \ Kamera, Jahr), Tage ohne Event pro Monat
+  oder pro Tag, Namen der Unterordner für Fotos, Videos und Exporte
 - Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)
 - Duplikate werden erkannt (Name + Größe, bestätigt per SHA-256) und übersprungen
 - Jede Kopie wird nach dem Schreiben erneut gelesen und per SHA-256 mit dem Original verglichen
@@ -30,7 +34,8 @@ E:\Fotos\
 ## Benutzung
 
 `rawflow.exe` starten – der Browser öffnet sich. Unter *Einstellungen* Arbeitsordner
-und Vorlage setzen, dann unter *Import* die Karte einlesen, Events eintragen, importieren.
+und Ordnerstruktur festlegen, dann unter *Import* die Karte einlesen, Tage zu Events
+zusammenfassen, importieren.
 
 Die Einstellungen landen in `rawflow.config.json` neben der Programmdatei.
 

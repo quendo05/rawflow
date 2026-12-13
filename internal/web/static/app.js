@@ -25,62 +25,38 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   $('#tab-settings').hidden = b.dataset.tab !== 'settings';
 }));
 
-// --- Ordnervorlagen (Presets, angelehnt an Immichs Storage-Template-Auswahl) ---
-const PRESETS = [
-  '{Kamera}\\{Jahr}\\{Datum} {Event}\\RAW',
-  '{Kamera}\\{Jahr}\\{Monat}\\{Datum} {Event}\\RAW',
-  '{Kamera}\\{Datum} {Event}\\RAW',
-  '{Jahr}\\{Datum} {Event}\\RAW',
-  '{Jahr}\\{Datum} {Event}\\{Kamera}\\RAW',
-  '{Jahr}\\{Jahr}-{Monat}\\{Datum} {Event}\\RAW',
-  '{Jahr}\\{MonatName}\\{Datum} {Event}\\RAW',
-  '{Jahr}\\{Monat}\\{Tag}\\RAW',
-];
-const CUSTOM = '__custom__';
-const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-
-// Gleiche Logik wie RenderTemplate in Go – nur für die Vorschau im Browser.
-function renderExample(tpl) {
+// --- Ordnerstruktur-Beispiel ---
+// Zeigt live, welche Ordner mit den aktuellen Einstellungen entstehen.
+function renderStructureExample() {
   const f = $('#settings');
-  const v = { Kamera: 'Fujifilm X-T2', Jahr: '2024', Monat: '07', MonatName: MONTHS[6], Tag: '13', Datum: '2024-07-13', Event: 'Wanderung' };
-  const parts = tpl.split(/[\\/]+/)
-    .map((seg) => seg.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m).replace(/\s+/g, ' ').replace(/^[ \-_.]+|[ \-_.]+$/g, ''))
-    .filter(Boolean);
-  const root = f.workDir.value || 'Arbeitsordner';
-  const photoDir = [root, ...parts].join('\\');
-  const parent = [root, ...parts.slice(0, -1)].join('\\'); // Ordner, in dem Video/Export daneben landen
+  const root = f.workDir.value.trim() || 'Arbeitsordner';
+  const levels = { 'camera-year': 'Fujifilm X-T2\\2024', 'year-camera': '2024\\Fujifilm X-T2', year: '2024' }[f.layout.value];
+  const photo = f.photoFolder.value.trim();
   const video = f.videoFolder.value.trim();
   const exp = f.exportFolder.value.trim();
-  return [
-    `${photoDir}\\DSCF1234.RAF`,
-    `${photoDir}\\DSCF1234.JPG`,
-    `${video ? `${parent}\\${video}` : photoDir}\\DSCF1235.MOV`,
-    exp ? `${parent}\\${exp}\\   (leer, für Lightroom-Exporte)` : null,
-  ].filter(Boolean).join('\n');
-}
+  const monthly = f.noEventGrouping.value !== 'day';
 
-function setupPresets() {
-  const sel = $('#template-preset');
-  sel.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${esc(p)}${i === 0 ? '  (Standard)' : ''}</option>`).join('') +
-    `<option value="${CUSTOM}">Eigene …</option>`;
-  const input = $('#settings').template;
-  const update = () => { $('#template-example').textContent = renderExample(input.value); };
-  sel.onchange = () => {
-    const custom = sel.value === CUSTOM;
-    $('#template-custom').hidden = !custom;
-    if (!custom) input.value = PRESETS[sel.value];
-    update();
+  // Inhalt eines Event-/Monatsordners als eingerückte Zeilen.
+  const content = (files, videos) => {
+    const lines = [];
+    const photoFiles = videos && !video ? `${files}, ${videos}` : files;
+    lines.push(photo ? `${photo}\\  ${photoFiles}` : photoFiles);
+    if (videos && video) lines.push(`${video}\\  ${videos}`);
+    if (exp) lines.push(`${exp}\\  (leer, für Lightroom-Exporte)`);
+    return lines.map((l) => `    ${l}`);
   };
-  input.oninput = update;
-  for (const k of ['workDir', 'videoFolder', 'exportFolder']) $('#settings')[k].addEventListener('input', update);
+  const pad = (s, n) => s + ' '.repeat(Math.max(2, n - s.length));
+  const event = '2024-07-13 bis 07-15 Italien\\';
+  const other = monthly ? '2024-07\\' : '2024-07-02\\';
+  $('#structure-example').textContent = [
+    `${root}\\${levels}\\`,
+    `  ${pad(event, 36)}← Event über mehrere Tage`,
+    ...content('DSCF1234.RAF, DSCF1234.JPG', 'DSCF1240.MOV'),
+    `  ${pad(other, 36)}← ${monthly ? 'alle Tage ohne Event im Juli' : 'ein Tag ohne Event'}`,
+    ...content('DSCF1301.RAF, DSCF1301.JPG', ''),
+  ].join('\n');
 }
-
-function selectPreset(tpl) {
-  const i = PRESETS.indexOf(tpl);
-  $('#template-preset').value = i >= 0 ? String(i) : CUSTOM;
-  $('#template-custom').hidden = i >= 0;
-  $('#template-example').textContent = renderExample(tpl);
-}
+['input', 'change'].forEach((ev) => $('#settings').addEventListener(ev, renderStructureExample));
 
 // --- Einstellungen ---
 let config = {};
@@ -119,9 +95,10 @@ function cameraRow(model = '', name = '') {
 async function loadConfig() {
   config = await api('/api/config');
   const f = $('#settings');
-  for (const k of ['source', 'workDir', 'template', 'videoFolder', 'exportFolder', 'archiveDir']) f[k].value = config[k] || '';
+  for (const k of ['source', 'workDir', 'photoFolder', 'videoFolder', 'exportFolder', 'archiveDir']) f[k].value = config[k] ?? '';
+  f.layout.value = config.layout || 'camera-year';
   f.noEventGrouping.value = config.noEventGrouping || 'month';
-  selectPreset(f.template.value);
+  renderStructureExample();
   $('#cameras tbody').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
   updateCamerasEmpty();
@@ -141,11 +118,13 @@ $('#settings').onsubmit = async (e) => {
   try {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
-      template: f.template.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
+      layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value,
     });
     setSaveState('clean');
+    // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
+    if (lastPlan) applyEvents(() => {});
   } catch (err) { setSaveState('error', `Nicht gespeichert: ${err.message}`); }
 };
 // Strg+S speichert, wie in Desktop-Programmen gewohnt.
@@ -569,5 +548,4 @@ async function poll() {
   $('#errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
 }
 
-setupPresets();
 loadConfig().then(loadDrives);

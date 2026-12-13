@@ -144,7 +144,8 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .panel-body { padding: 16px; }
 .panel-body > :last-child { margin-bottom: 0; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-.grid-2 input, .grid-2 select { min-width: 0; width: 100%; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; }
+.grid-2 input, .grid-2 select, .grid-3 input { min-width: 0; width: 100%; }
 #tab-settings label > input:not(.grid-2 input) { width: 100%; }
 .example { border: 1px solid var(--line); border-radius: 4px; padding: 8px 16px; background: var(--bg); }
 .example-title { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
