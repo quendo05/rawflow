@@ -24,13 +24,15 @@ type Config struct {
 	Source string `json:"source"`
 	// WorkDir ist der lokale Arbeitsordner, z. B. "E:\Fotos".
 	WorkDir string `json:"workDir"`
-	// Template bestimmt die Ordnerstruktur unterhalb von WorkDir.
-	// Platzhalter: {Kamera} {Jahr} {Monat} {Tag} {Datum} {Event}
-	Template string `json:"template"`
-	// VideoFolder: Videos landen in diesem Ordner neben dem Foto-Ordner
-	// (z. B. ...\2024-07-13 Wanderung\Video). Leer = gleicher Ordner wie die Fotos.
+	// Layout bestimmt die oberen Ordnerebenen (siehe Layout-Konstanten).
+	// Die unterste Ebene ergibt sich immer aus der Event-Logik:
+	// "2024-07-13 bis 07-15 Italien" für Events, "2024-07" bzw. "2024-07-13" ohne Event.
+	Layout string `json:"layout"`
+	// PhotoFolder: Unterordner im Event-Ordner für Fotos (RAW + JPG). Leer = direkt hinein.
+	PhotoFolder string `json:"photoFolder"`
+	// VideoFolder: Unterordner für Videos. Leer = zu den Fotos.
 	VideoFolder string `json:"videoFolder"`
-	// ExportFolder wird leer neben dem Foto-Ordner angelegt (Ziel für Lightroom-Exporte).
+	// ExportFolder wird leer im Event-Ordner angelegt (Ziel für Lightroom-Exporte).
 	// Leer = keinen Ordner anlegen.
 	ExportFolder string `json:"exportFolder"`
 	// NoEventGrouping: Tage ohne Event landen pro Monat ("month", Standard) oder pro Tag ("day").
@@ -47,6 +49,25 @@ const (
 	GroupByDay   = "day"
 )
 
+// Werte für Layout: die Ordnerebenen über dem Event-/Monatsordner.
+const (
+	LayoutCameraYear = "camera-year" // Fujifilm X-T2\2024\…
+	LayoutYearCamera = "year-camera" // 2024\Fujifilm X-T2\…
+	LayoutYear       = "year"        // 2024\…
+)
+
+// Levels liefert die Platzhalter der oberen Ebenen für das Layout.
+func (c Config) Levels() []string {
+	switch c.Layout {
+	case LayoutYearCamera:
+		return []string{"{Jahr}", "{Kamera}"}
+	case LayoutYear:
+		return []string{"{Jahr}"}
+	default:
+		return []string{"{Kamera}", "{Jahr}"}
+	}
+}
+
 // Default liefert sinnvolle Startwerte.
 func Default() Config {
 	work := `E:\Fotos`
@@ -56,7 +77,8 @@ func Default() Config {
 	}
 	return Config{
 		WorkDir:         work,
-		Template:        `{Kamera}\{Jahr}\{Datum} {Event}\RAW`,
+		Layout:          LayoutCameraYear,
+		PhotoFolder:     "RAW",
 		VideoFolder:     "Video",
 		ExportFolder:    "Export",
 		NoEventGrouping: GroupByMonth,
