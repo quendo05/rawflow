@@ -139,6 +139,7 @@ func (s *Store) Save(c Config) error {
 		return err
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	s.cfg = c

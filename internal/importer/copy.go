@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -123,6 +124,10 @@ func (j *Job) run(ctx context.Context, plan Plan) {
 	}
 }
 
+// errChecksum: Die Kopie auf der Platte weicht vom Original ab. Der Text steht so
+// in der Oberfläche, deshalb (gegen die Go-Konvention) deutsch und großgeschrieben.
+var errChecksum = errors.New("Prüfsumme stimmt nicht – Kopie verworfen")
+
 // copyVerified kopiert src nach dst und prüft danach per SHA-256, dass die
 // Kopie auf der Platte identisch ist. Ablauf:
 //  1. Quelle lesen, gleichzeitig hashen (io.TeeReader) und in dst.part schreiben
@@ -172,7 +177,7 @@ func copyVerified(src, dst string, onBytes func(int64)) error {
 	}
 	if !bytes.Equal(srcSum, dstSum) {
 		os.Remove(tmp)
-		return fmt.Errorf("Prüfsumme stimmt nicht – Kopie verworfen")
+		return errChecksum
 	}
 	if err := os.Rename(tmp, dst); err != nil {
 		os.Remove(tmp)
