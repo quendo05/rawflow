@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -30,21 +31,23 @@ var staticFS embed.FS
 
 // Server hält den Zustand zwischen den Requests: letzter Scan und laufender Job.
 type Server struct {
-	cfg *config.Store
+	cfg  *config.Store
+	hist *importer.History // was schon einmal importiert wurde (nil = keine Historie)
 
 	mu     sync.Mutex
 	items  []importer.Item // Ergebnis des letzten Scans
 	plan   importer.Plan   // zuletzt berechneter Plan (für Vorschaubilder)
 	scanID int             // zählt Scans hoch, damit der Browser Vorschaubilder cachen kann
+	card   string          // Karte des letzten Scans (siehe cardID)
 	job    *importer.Job
 }
 
-// New baut den HTTP-Handler mit allen Routen.
-func New(cfg *config.Store) http.Handler {
+// New baut den HTTP-Handler mit allen Routen. hist darf nil sein.
+func New(cfg *config.Store, hist *importer.History) http.Handler {
 	// Scan-Nummern starten bei der aktuellen Zeit, nicht bei 0: Sonst hätten nach
 	// einem Neustart andere Fotos dieselbe Vorschau-Adresse wie vorher, und der
 	// Browser würde alte Bilder aus seinem Cache zeigen.
-	s := &Server{cfg: cfg, scanID: int(time.Now().Unix())}
+	s := &Server{cfg: cfg, hist: hist, scanID: int(time.Now().Unix())}
 	mux := http.NewServeMux()
 	// Seit Go 1.22 kann der ServeMux Methoden + Pfade matchen ("GET /api/...").
 	mux.HandleFunc("GET /api/config", s.getConfig)
@@ -154,15 +157,21 @@ func (s *Server) getDrives(w http.ResponseWriter, r *http.Request) {
 }
 
 type planRequest struct {
-	Source string            `json:"source"`
-	Events map[string]string `json:"events"`
-	Skip   []string          `json:"skip"` // Tage, die diesmal nicht importiert werden
+	Source  string            `json:"source"`
+	Events  map[string]string `json:"events"`
+	Skip    []string          `json:"skip"`    // Tage, die diesmal nicht importiert werden
+	Restore []string          `json:"restore"` // Tage, deren gelöschte Fotos trotzdem kommen
 }
 
-// skipSet macht aus der Liste eine Menge (map[string]bool) zum schnellen Nachschlagen.
-func (r planRequest) skipSet() map[string]bool {
-	m := make(map[string]bool, len(r.Skip))
-	for _, d := range r.Skip {
+// options übersetzt die Anfrage in die Plan-Optionen des Importers.
+func (s *Server) options(r planRequest) importer.Options {
+	return importer.Options{Events: r.Events, Skip: toSet(r.Skip), Restore: toSet(r.Restore), History: s.hist}
+}
+
+// toSet macht aus der Liste eine Menge (map[string]bool) zum schnellen Nachschlagen.
+func toSet(list []string) map[string]bool {
+	m := make(map[string]bool, len(list))
+	for _, d := range list {
 		m[d] = true
 	}
 	return m
@@ -187,14 +196,40 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	plan := importer.BuildPlan(items, cfg, req.Events, req.skipSet())
+	plan := importer.BuildPlan(items, cfg, s.options(req))
+	card := cardID(src)
+	s.rememberCard(card, items, plan)
 	s.mu.Lock()
+	s.card = card
 	s.items = items
 	s.scanID++
 	plan.ScanID = s.scanID
 	s.plan = plan
 	s.mu.Unlock()
 	writeJSON(w, plan)
+}
+
+// rememberCard gleicht die Historie mit der eingelesenen Karte ab: Was schon im
+// Arbeitsordner liegt, wird nachgetragen (so ist auch alles drin, was vor der
+// Historie importiert wurde), und Einträge, die von dieser Karte verschwunden
+// sind, fliegen raus.
+func (s *Server) rememberCard(card string, items []importer.Item, plan importer.Plan) {
+	if s.hist == nil {
+		return
+	}
+	now := time.Now()
+	var imported []importer.Item
+	for _, it := range plan.Items {
+		// Nur sichere Treffer – bei bloß gleichem Namen + Größe ist unklar, ob es dasselbe Foto ist.
+		if it.Status == importer.StatusDuplicate && !it.Verify {
+			imported = append(imported, it)
+		}
+	}
+	s.hist.Add(card, now, imported...)
+	s.hist.Sync(card, items, now)
+	if err := s.hist.Save(); err != nil {
+		log.Printf("Import-Historie speichern: %v", err)
+	}
 }
 
 func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +244,7 @@ func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	plan := importer.BuildPlan(items, s.cfg.Get(), req.Events, req.skipSet())
+	plan := importer.BuildPlan(items, s.cfg.Get(), s.options(req))
 	s.mu.Lock()
 	plan.ScanID = s.scanID
 	s.plan = plan
@@ -272,8 +307,8 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Plan frisch berechnen – zwischen Vorschau und Start kann sich am Ziel etwas geändert haben.
-	plan := importer.BuildPlan(s.items, s.cfg.Get(), req.Events, req.skipSet())
-	s.job = importer.Start(plan)
+	plan := importer.BuildPlan(s.items, s.cfg.Get(), s.options(req))
+	s.job = importer.Start(plan, s.hist, s.card)
 	writeJSON(w, s.job.Snapshot())
 }
 

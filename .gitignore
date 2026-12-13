@@ -13,3 +13,7 @@ rawflow.config.json
 *.CR2
 *.CR3
 *.ORF
+
+# Import-Historie (enthält Dateinamen und Aufnahmezeiten)
+rawflow.history.json
+rawflow.history.json.*

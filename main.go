@@ -9,9 +9,11 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/importer"
 	"github.com/quendo05/rawflow/internal/web"
 )
 
@@ -26,6 +28,13 @@ func main() {
 		log.Fatalf("Konfiguration %s: %v", *cfgPath, err)
 	}
 
+	// Die Import-Historie liegt immer neben der Config – zieht die Config um
+	// (z. B. später nach %APPDATA%), zieht die Historie automatisch mit.
+	hist, err := importer.LoadHistory(filepath.Join(filepath.Dir(*cfgPath), importer.HistoryFile))
+	if err != nil {
+		log.Printf("Warnung: %v", err) // läuft trotzdem weiter, nur ohne die alte Historie
+	}
+
 	// Nur an 127.0.0.1 binden: die App ist so von außen (Netzwerk) nicht erreichbar.
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -37,7 +46,7 @@ func main() {
 	if !*noBrowser {
 		openBrowser(url)
 	}
-	log.Fatal(http.Serve(ln, web.New(store)))
+	log.Fatal(http.Serve(ln, web.New(store, hist)))
 }
 
 func openBrowser(url string) {
