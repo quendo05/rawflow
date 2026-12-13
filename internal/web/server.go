@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
@@ -36,7 +37,10 @@ type Server struct {
 
 // New baut den HTTP-Handler mit allen Routen.
 func New(cfg *config.Store) http.Handler {
-	s := &Server{cfg: cfg}
+	// Scan-Nummern starten bei der aktuellen Zeit, nicht bei 0: Sonst hätten nach
+	// einem Neustart andere Fotos dieselbe Vorschau-Adresse wie vorher, und der
+	// Browser würde alte Bilder aus seinem Cache zeigen.
+	s := &Server{cfg: cfg, scanID: int(time.Now().Unix())}
 	mux := http.NewServeMux()
 	// Seit Go 1.22 kann der ServeMux Methoden + Pfade matchen ("GET /api/...").
 	mux.HandleFunc("GET /api/config", s.getConfig)
