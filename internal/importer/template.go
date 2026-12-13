@@ -32,7 +32,8 @@ func RenderTemplate(tpl, camera, date, event string) string {
 	r := strings.NewReplacer(
 		"{Kamera}", camera,
 		"{Jahr}", year,
-		"{MonatName}", monthName(month),		"{Monat}", month,
+		"{MonatName}", monthName(month),
+		"{Monat}", month,
 		"{Tag}", day,
 		"{Datum}", date,
 		"{Event}", strings.TrimSpace(event),
