@@ -62,9 +62,13 @@
         <input name="workDir" placeholder="E:\Fotos">
       </label>
       <label>Ordnervorlage
-        <input name="template">
-        <small>Platzhalter: {Kamera} {Jahr} {Monat} {Tag} {Datum} {Event}</small>
+        <select id="template-preset"></select>
       </label>
+      <label id="template-custom" hidden>Eigene Vorlage
+        <input name="template">
+        <small>Platzhalter: {Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}</small>
+      </label>
+      <p class="muted">Beispiel: <code id="template-example"></code></p>
       <label>Archiv (NAS, für später)
         <input name="archiveDir" placeholder="\\nas\fotos">
       </label>
