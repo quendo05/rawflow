@@ -1,0 +1,74 @@
+# rawflow
+
+Kleines lokales Tool, das Fotos und Videos von der SD-Karte in eine saubere
+Ordnerstruktur kopiert – sortiert nach Kamera, Jahr und Tag/Event. Gedacht für
+einen Workflow mit Lightroom Classic: importieren → lokal sichten/bearbeiten →
+fertige Events später aufs NAS archivieren (geplant für v2).
+
+```
+E:\Fotos\
+└── Fujifilm X-T2\
+    └── 2024\
+        └── 2024-07-13 Wanderung\
+            └── RAW\
+                ├── DSCF1234.RAF
+                └── DSCF1234.JPG
+```
+
+## Features (v1)
+
+- Eine einzige Binärdatei, Oberfläche läuft im Browser auf `localhost`
+- Liest Kameramodell + Aufnahmedatum aus JPG, RAF, CR2, CR3, RW2, ORF, NEF, ARW, DNG, MP4/MOV
+  – in reinem Go, **kein exiftool nötig**
+- Vorschau, was wohin kopiert wird; Eventname pro Tag
+- Ordnervorlage frei einstellbar: `{Kamera}\{Jahr}\{Datum} {Event}\RAW`
+- Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)
+- Duplikate werden erkannt (Name + Größe, bestätigt per SHA-256) und übersprungen
+- Jede Kopie wird nach dem Schreiben erneut gelesen und per SHA-256 mit dem Original verglichen
+- Die SD-Karte wird nie verändert
+
+## Benutzung
+
+`rawflow.exe` starten – der Browser öffnet sich. Unter *Einstellungen* Arbeitsordner
+und Vorlage setzen, dann unter *Import* die Karte einlesen, Events eintragen, importieren.
+
+Die Einstellungen landen in `rawflow.config.json` neben der Programmdatei.
+
+Optionen: `-addr 127.0.0.1:8080` (fester Port), `-no-browser`, `-config <pfad>`.
+
+## Bauen
+
+Voraussetzung: [Go](https://go.dev/dl/) ≥ 1.23.
+
+```powershell
+go test ./...
+go run .
+```
+
+Releases für Windows und macOS (Cross-Compile von Windows aus):
+
+```powershell
+./build.ps1
+```
+
+Die Dateien landen in `dist/`. Hinweis macOS: Die Binärdatei ist nicht signiert –
+beim ersten Start per Rechtsklick → *Öffnen* bestätigen.
+
+## Aufbau
+
+| Paket | Aufgabe |
+|---|---|
+| `internal/meta` | EXIF-/Video-Metadaten lesen (eigener minimaler TIFF-Parser) |
+| `internal/importer` | Scannen, Zielpfade planen, verifiziert kopieren |
+| `internal/config` | Einstellungen laden/speichern |
+| `internal/web` | HTTP-API + eingebettete Oberfläche (`go:embed`) |
+
+## Roadmap
+
+- **v2 – Archivieren:** fertige Event-Ordner (`RAW\` + `Export\`) auf eine
+  NAS-Freigabe verschieben: kopieren, verifizieren, dann lokal löschen
+- Screenshots
+
+## Lizenz
+
+MIT
