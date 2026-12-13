@@ -41,11 +41,22 @@ const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 
 // Gleiche Logik wie RenderTemplate in Go – nur für die Vorschau im Browser.
 function renderExample(tpl) {
+  const f = $('#settings');
   const v = { Kamera: 'Fujifilm X-T2', Jahr: '2024', Monat: '07', MonatName: MONTHS[6], Tag: '13', Datum: '2024-07-13', Event: 'Wanderung' };
-  const path = tpl.split(/[\\/]+/)
+  const parts = tpl.split(/[\\/]+/)
     .map((seg) => seg.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m).replace(/\s+/g, ' ').replace(/^[ \-_.]+|[ \-_.]+$/g, ''))
-    .filter(Boolean).join('\\');
-  return `${$('#settings').workDir.value || 'Arbeitsordner'}\\${path}\\DSCF1234.RAF`;
+    .filter(Boolean);
+  const root = f.workDir.value || 'Arbeitsordner';
+  const photoDir = [root, ...parts].join('\\');
+  const parent = [root, ...parts.slice(0, -1)].join('\\'); // Ordner, in dem Video/Export daneben landen
+  const video = f.videoFolder.value.trim();
+  const exp = f.exportFolder.value.trim();
+  return [
+    `${photoDir}\\DSCF1234.RAF`,
+    `${photoDir}\\DSCF1234.JPG`,
+    `${video ? `${parent}\\${video}` : photoDir}\\DSCF1235.MOV`,
+    exp ? `${parent}\\${exp}\\   (leer, für Lightroom-Exporte)` : null,
+  ].filter(Boolean).join('\n');
 }
 
 function setupPresets() {
@@ -61,7 +72,7 @@ function setupPresets() {
     update();
   };
   input.oninput = update;
-  $('#settings').workDir.addEventListener('input', update);
+  for (const k of ['workDir', 'videoFolder', 'exportFolder']) $('#settings')[k].addEventListener('input', update);
 }
 
 function selectPreset(tpl) {
@@ -84,7 +95,7 @@ function cameraRow(model = '', name = '') {
 async function loadConfig() {
   config = await api('/api/config');
   const f = $('#settings');
-  for (const k of ['source', 'workDir', 'template', 'archiveDir']) f[k].value = config[k] || '';
+  for (const k of ['source', 'workDir', 'template', 'videoFolder', 'exportFolder', 'archiveDir']) f[k].value = config[k] || '';
   selectPreset(f.template.value);
   $('#cameras tbody').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
@@ -103,6 +114,7 @@ $('#settings').onsubmit = async (e) => {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
       template: f.template.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
+      videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
     });
     $('#saved').textContent = 'Gespeichert.';
   } catch (err) { $('#saved').textContent = err.message; }

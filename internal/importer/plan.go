@@ -58,6 +58,13 @@ type Plan struct {
 	New    int     `json:"new"`
 	Dupes  int     `json:"dupes"`
 	Bytes  int64   `json:"bytes"` // Bytes, die tatsächlich kopiert werden
+	// ExportDirs werden nach dem Import leer angelegt (falls in den Einstellungen aktiviert).
+	ExportDirs []string `json:"exportDirs"`
+}
+
+// siblingDir liefert einen Ordner neben dir, z. B. ...\Event\RAW → ...\Event\Video.
+func siblingDir(dir, name string) string {
+	return filepath.Join(filepath.Dir(dir), name)
 }
 
 // Scan liest alle unterstützten Dateien unter source samt Metadaten.
@@ -146,10 +153,18 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 	p := Plan{Items: make([]Item, len(items))}
 	groups := map[string]*Group{}
 	taken := map[string]bool{} // innerhalb dieses Imports vergebene Zielpfade
+	exportDirs := map[string]bool{}
 
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
-		dir := filepath.Join(cfg.WorkDir, RenderTemplate(cfg.Template, it.Camera, it.Date, events[it.Date]))
+		photoDir := filepath.Join(cfg.WorkDir, RenderTemplate(cfg.Template, it.Camera, it.Date, events[it.Date]))
+		dir := photoDir
+		if it.Kind == meta.KindVideo && cfg.VideoFolder != "" {
+			dir = siblingDir(photoDir, sanitize(cfg.VideoFolder))
+		}
+		if cfg.ExportFolder != "" {
+			exportDirs[siblingDir(photoDir, sanitize(cfg.ExportFolder))] = true
+		}
 		dest := filepath.Join(dir, it.Name)
 		it.Status = StatusNew
 
@@ -170,7 +185,7 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 
 		g := groups[it.Date]
 		if g == nil {
-			g = &Group{Date: it.Date, Event: events[it.Date], Folder: dir}
+			g = &Group{Date: it.Date, Event: events[it.Date], Folder: photoDir}
 			groups[it.Date] = g
 		}
 		g.Count++
@@ -190,6 +205,10 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		p.Groups = append(p.Groups, *g)
 	}
 	sort.Slice(p.Groups, func(i, j int) bool { return p.Groups[i].Date < p.Groups[j].Date })
+	for d := range exportDirs {
+		p.ExportDirs = append(p.ExportDirs, d)
+	}
+	sort.Strings(p.ExportDirs)
 	return p
 }
 

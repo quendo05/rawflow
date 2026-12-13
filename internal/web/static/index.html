@@ -68,7 +68,16 @@
         <input name="template">
         <small>Platzhalter: {Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}</small>
       </label>
-      <p class="muted">Beispiel: <code id="template-example"></code></p>
+      <div class="row">
+        <label>Video-Ordner
+          <input name="videoFolder" placeholder="leer = zu den Fotos">
+        </label>
+        <label>Export-Ordner (leer anlegen)
+          <input name="exportFolder" placeholder="leer = nicht anlegen">
+        </label>
+      </div>
+      <p class="muted">Beispiel:</p>
+      <pre id="template-example"></pre>
       <label>Archiv (NAS, für später)
         <input name="archiveDir" placeholder="\\nas\fotos">
       </label>
