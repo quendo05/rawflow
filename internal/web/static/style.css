@@ -122,9 +122,9 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 /* Hinweise brechen bei schmalem Fenster in eine zweite Zeile um statt abgeschnitten zu werden */
 .sel-hint { display: flex; flex-wrap: wrap; gap: 8px 24px; color: var(--muted); font-size: 13px; min-width: 0; }
 .sel-hint > * { white-space: nowrap; }
-.sel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; width: 100%; min-width: 0; }
+.sel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-width: 0; }
 .sel-actions #sel-count { font-weight: 600; margin-right: 8px; white-space: nowrap; }
-.sel-actions input { flex: 1 1 240px; min-width: 120px; max-width: 320px; }
+.sel-actions input { flex: 1 1 200px; min-width: 160px; max-width: 320px; }
 .selbar .error { position: absolute; left: 0; right: 0; top: 100%; z-index: 2; margin: 0; padding: 8px 16px; font-size: 13px; background: var(--surface); border-bottom: 1px solid var(--error); }
 
 .tree { max-height: 64vh; overflow: auto; padding-bottom: 8px; user-select: none; }
@@ -187,7 +187,9 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .tile-badge + .tile-badge { top: 24px; }
 .node.done .label, .node.done .ico { opacity: .5; }
 /* Übersprungene Tage: zurückgenommen, aber weiter anklickbar (zum Wieder-Aufnehmen). */
-.node.skipped .label, .node.skipped .ico, .node.skipped .meta { opacity: .5; }
+.node.skipped .label, .node.skipped .ico, .node.skipped .meta,
+.node.gone .label, .node.gone .ico, .node.gone .meta { opacity: .5; }
+.node.day.fresh.gone .ico { color: inherit; }
 .node.day.fresh.skipped .ico { color: inherit; }
 .node.existing .label { font-weight: 400; }
 .node.existing .ico { opacity: .5; }

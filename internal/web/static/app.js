@@ -4,7 +4,10 @@ const events = {}; // Datum → Eventname
 // Tage, die diesmal nicht importiert werden. Wird bei jedem Einlesen geleert:
 // Übersprungenes taucht beim nächsten Mal einfach wieder als „neu“ auf.
 const skipped = new Set();
-const planBody = (extra) => ({ ...extra, events, skip: [...skipped] });
+// Tage, deren früher importierte und lokal gelöschte Fotos trotzdem nochmal kommen sollen.
+// Auch das gilt nur bis zum nächsten Einlesen.
+const restored = new Set();
+const planBody = (extra) => ({ ...extra, events, skip: [...skipped], restore: [...restored] });
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -344,7 +347,8 @@ function buildTree(plan) {
   const root = mk(plan.root, '');
   (plan.items || []).forEach((it, idx) => {
     it.idx = idx; // Nummer der Datei im Scan, für die Vorschaubild-Adresse
-    const isNew = it.status !== 'vorhanden';
+    // gelöscht = schon einmal importiert, zählt also nicht als neu
+    const isNew = it.status !== 'vorhanden' && it.status !== 'gelöscht';
     let node = root;
     for (const part of it.folder.split(/[\\/]/).filter((p) => p && p !== '.')) {
       if (!node.children.has(part)) node.children.set(part, mk(part, `${node.path}\\${part}`));
@@ -355,11 +359,11 @@ function buildTree(plan) {
     node.leaf = true;
     node.event = it.event || '';
     node.exists = it.folderExists;
-    if (!node.days.has(it.date)) node.days.set(it.date, { date: it.date, key: `${node.path}|${it.date}`, files: [], fresh: 0, bytes: 0, parent: node });
+    if (!node.days.has(it.date)) node.days.set(it.date, { date: it.date, key: `${node.path}|${it.date}`, files: [], fresh: 0, gone: 0, bytes: 0, parent: node });
     const day = node.days.get(it.date);
     day.files.push(it);
-    day.bytes += it.size;
-    if (isNew) day.fresh++;
+    if (isNew) { day.fresh++; day.bytes += it.size; }
+    if (it.status === 'gelöscht') day.gone++;
   });
   // Event-Ordner, die schon im Arbeitsordner liegen: auch ohne neue Dateien zeigen,
   // damit man Tage hineinziehen kann.
@@ -386,7 +390,8 @@ function fmtRange(a, b) {
 // ohne übersprungene (außer es sind alle übersprungen).
 function eventRange(node) {
   const all = [...node.days.keys()];
-  const kept = all.filter((d) => !skipped.has(d));
+  // Tage, deren Fotos alle gelöscht sind, gehören diesmal nicht zum Zeitraum.
+  const kept = all.filter((d) => !skipped.has(d) && node.days.get(d).files.some((f) => f.status !== gelöscht));
   const dates = kept.length ? kept : all;
   if (node.existing?.first) dates.push(node.existing.first, node.existing.last);
   if (!dates.length) return '';
@@ -475,7 +480,7 @@ function folderRow(node, depth) {
   if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const title = canRename ? 'Doppelklick zum Umbenennen'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
-  const allSkipped = !c.fresh && c.skip > 0; // Ordner entsteht diesmal nicht
+  const allSkipped = !c.fresh && (c.skip > 0 || c.gone > 0); // Ordner entsteht diesmal nicht
   const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${allSkipped ? ' skipped' : ''}${onlyExisting ? ' existing' : ''}`, depth, `
     <span class="chev">${hasContent ? (isOpen ? '▾' : '▸') : ''}</span>${ICON_FOLDER}
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
@@ -510,15 +515,16 @@ function countDay(day) {
   const videos = groups.filter((g) => g.files[0].kind === 'video').length;
   const fresh = groups.filter((g) => g.files.some(willCopy)).length;
   const skip = groups.filter((g) => g.files.some((f) => f.status === 'übersprungen')).length;
-  return { photos: groups.length - videos, videos, fresh, skip, files: day.files.length };
+  const gone = groups.filter((g) => g.files.some((f) => f.status === 'gelöscht')).length;
+  return { photos: groups.length - videos, videos, fresh, skip, gone, files: day.files.length };
 }
 
 // Dasselbe für einen Ordner samt Unterordnern.
 // Tage werden als Menge gezählt: Ein Tag, der in zwei Ordnern liegt (z. B. teils im
 // Monat, teils in einem Event), zählt in der Summe nur einmal.
 function countNode(node) {
-  const c = { photos: 0, videos: 0, fresh: 0, skip: 0, files: 0, dates: new Set() };
-  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.skip += x.skip; c.files += x.files; };
+  const c = { photos: 0, videos: 0, fresh: 0, skip: 0, gone: 0, files: 0, dates: new Set() };
+  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.skip += x.skip; c.gone += x.gone; c.files += x.files; };
   node.days.forEach((d) => { add(countDay(d)); c.dates.add(d.date); });
   node.children.forEach((ch) => { const x = countNode(ch); add(x); x.dates.forEach((d) => c.dates.add(d)); });
   c.days = c.dates.size;
@@ -527,7 +533,8 @@ function countNode(node) {
 
 // "8 Tage · 220 Fotos · 2 Videos" plus Status – gleiches Muster für Ordner und Kamera.
 function summaryLabel(c) {
-  const status = c.fresh ? (c.skip ? ` · ${c.skip} übersprungen` : '') : c.skip ? ' · übersprungen' : ' · bereits importiert';
+  let status = c.fresh ? (c.skip ? ` · ${c.skip} übersprungen` : '') : c.skip ? ' · übersprungen' : ' · bereits importiert';
+  if (c.gone) status += ` · ${c.gone} gelöscht`;
   return `${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${status}`;
 }
 
@@ -551,7 +558,7 @@ function dayRow(day, depth) {
   // Schon komplett importierte Tage sind nur zur Orientierung da: nicht
   // auswählbar, nicht aufklappbar, kein Ziel. Umsortieren geht nur in Lightroom
   // (sonst findet der Katalog die Fotos nicht mehr).
-  if (!day.fresh) {
+  if (!day.fresh && !day.gone) {
     // Ansehen ja, anfassen nein: Nur der Pfeil reagiert (Vorschaubilder zeigen).
     const el = row('day done locked', depth, `
       <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
@@ -563,11 +570,16 @@ function dayRow(day, depth) {
   visibleDays.push(day.date);
   const c = countDay(day);
   const skip = skipped.has(day.date);
-  const el = row(`day fresh${skip ? ' skipped' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
+  const allGone = !c.fresh && c.gone > 0; // nur gelöschte Fotos: wirkt wie importiert, bleibt aber wählbar
+  const badges = skip ? '<span class="badge skip" title="Wird diesmal nicht importiert und bleibt auf der Karte">übersprungen</span>'
+    : (restored.has(day.date) ? '<span class="badge outline" title="Früher gelöschte Fotos dieses Tages werden nochmal importiert">zurückgeholt</span>' : '')
+      + newBadge(c)
+      + (c.gone ? `<span class="badge skip" title="Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert">${c.gone} gelöscht</span>` : '');
+  const el = row(`day fresh${skip ? ' skipped' : ''}${allGone ? ' gone' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
-    ${skip ? '<span class="badge skip" title="Wird diesmal nicht importiert und bleibt auf der Karte">übersprungen</span>' : newBadge(c)}
-    <span class="meta num">${countLabel(c)} · ${fmtBytes(day.bytes)}</span>`);
+    ${badges}
+    <span class="meta num">${countLabel(c)}${day.bytes ? ` · ${fmtBytes(day.bytes)}` : ''}</span>`);
   el.draggable = true;
   el.dataset.date = day.date;
   // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
@@ -629,6 +641,7 @@ function tile(g, showStatus) {
   const src = g.files.find((f) => f.kind === 'jpeg') || g.files[0];
   const done = !g.files.some(willCopy); // schon importiert oder übersprungen
   const conflict = g.files.some((f) => f.status === 'konflikt');
+  const gone = g.files.some((f) => f.status === 'gelöscht');
   const estimated = g.files.some((f) => f.dateFromFile);
   const el = document.createElement('figure');
   el.className = `tile${showStatus ? (done ? ' old' : ' new') : ''}`;
@@ -637,6 +650,7 @@ function tile(g, showStatus) {
     <div class="thumb">${isVideo ? ICON_VIDEO : `<img loading="lazy" decoding="async" alt=""${[3, 6, 8].includes(src.orientation) ? ` class="rot${src.orientation}"` : ''} src="/api/thumb?scan=${lastPlan.scanId}&i=${src.idx}">`}</div>
     <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${exts.join('+')}</span></figcaption>
     ${showStatus && !done ? '<span class="tile-badge new">neu</span>' : ''}
+    ${gone ? '<span class="tile-badge" title="Schon einmal importiert und lokal gelöscht">gelöscht</span>' : ''}
     ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
     ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`;
   // Kein Vorschaubild in der Datei → neutrales Feld statt kaputtem Bild.
@@ -649,7 +663,7 @@ function thumbsRow(day, depth) {
   box.className = 'thumbs';
   box.style.paddingLeft = `${depth * 24 + 8 + 20}px`;
   // In gemischten Tagen markieren, was schon da ist; bei alten Tagen ist eh alles vorhanden.
-  const mixed = day.fresh > 0 && day.fresh < day.files.length;
+  const mixed = (day.fresh > 0 && day.fresh < day.files.length) || day.gone > 0;
   for (const g of photoGroups(day.files)) box.append(tile(g, mixed));
   return box;
 }
@@ -690,6 +704,10 @@ function updateSelbar() {
   $('#sel-count').textContent = plural(n, 'Tag', 'Tage'); // "ausgewählt" ergibt sich aus der Leiste
   $('#remove-event').disabled = ![...selected].some((d) => events[d]);
   $('#toggle-skip').textContent = [...selected].every((d) => skipped.has(d)) ? 'Wieder aufnehmen' : 'Überspringen';
+  // Zurückholen gibt es nur, wenn bei den ausgewählten Tagen etwas Gelöschtes dabei ist.
+  const goneDays = [...selected].filter((d) => restored.has(d) || lastPlan.items.some((i) => i.date === d && i.status === 'gelöscht'));
+  $('#toggle-restore').hidden = goneDays.length === 0;
+  $('#toggle-restore').textContent = goneDays.length && goneDays.every((d) => restored.has(d)) ? 'Gelöschte nicht zurückholen' : 'Gelöschte zurückholen';
   // Gehören alle ausgewählten Tage schon zum selben Event, den Namen vorschlagen.
   const names = new Set([...selected].map((d) => events[d] || ''));
   const input = $('#event-name');
@@ -708,6 +726,14 @@ $('#remove-event').onclick = () => assign([...selected], '');
 $('#toggle-skip').onclick = () => {
   const back = [...selected].every((d) => skipped.has(d));
   for (const d of selected) if (back) skipped.delete(d); else skipped.add(d);
+  selected.clear();
+  applyEvents(() => {});
+};
+// Zurückholen schaltet ebenso um – für alle ausgewählten Tage mit gelöschten Fotos.
+$('#toggle-restore').onclick = () => {
+  const days = [...selected].filter((d) => restored.has(d) || lastPlan.items.some((i) => i.date === d && i.status === 'gelöscht'));
+  const back = days.every((d) => restored.has(d));
+  for (const d of days) if (back) restored.delete(d); else restored.add(d);
   selected.clear();
   applyEvents(() => {});
 };
@@ -763,10 +789,13 @@ function updateSummary(plan) {
   const nothing = plan.new === 0;
   $('#sum-new').textContent = nothing ? '' : plan.new.toLocaleString('de-DE');
   $('#sum-label').textContent = nothing
-    ? (plan.skipped ? 'Nichts zu importieren – alle neuen Tage sind übersprungen.' : 'Nichts zu importieren – alle Dateien sind schon vorhanden.')
+    ? (plan.skipped ? 'Nichts zu importieren – alle neuen Tage sind übersprungen.'
+      : plan.deleted ? 'Nichts zu importieren – alles wurde schon einmal importiert.'
+      : 'Nichts zu importieren – alle Dateien sind schon vorhanden.')
     : `${plan.new === 1 ? 'Datei wird' : 'Dateien werden'} importiert · ${fmtBytes(plan.bytes)}`;
   const parts = [`nach ${plan.root}`];
   if (plan.dupes) parts.push(`${plan.dupes.toLocaleString('de-DE')} bereits vorhanden`);
+  if (plan.deleted) parts.push(`${plural(plan.deleted, 'Datei', 'Dateien')} früher importiert und gelöscht`);
   if (plan.skipped) parts.push(`${plural(plan.skipped, 'Datei', 'Dateien')} übersprungen, bleiben auf der Karte`);
   $('#sum-detail').textContent = parts.join(' · ');
   $('#start').disabled = nothing;
@@ -799,6 +828,7 @@ $('#scan').onclick = async () => {
   $('#progress').hidden = true;
   showError('#sum-error', '');
   skipped.clear();
+  restored.clear();
   try {
     const t0 = performance.now();
     const plan = await api('/api/scan', planBody({ source: $('#source').value.trim() }));
