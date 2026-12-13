@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rawflow</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>rawflow</h1>
+  <nav>
+    <button data-tab="import" class="active">Import</button>
+    <button data-tab="settings">Einstellungen</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-import">
+    <div class="row">
+      <label>Quelle
+        <input id="source" placeholder="z. B. F:\">
+      </label>
+      <select id="drives" title="Gefundene Karten"></select>
+      <button id="scan" class="primary">Karte einlesen</button>
+    </div>
+    <p id="scan-info" class="muted"></p>
+
+    <div id="preview" hidden>
+      <h2>Vorschau</h2>
+      <p class="muted">Pro Tag optional einen Eventnamen eintragen – der landet im Ordnernamen.</p>
+      <table id="groups">
+        <thead><tr><th>Datum</th><th>Event</th><th>Kamera</th><th>Dateien</th><th>Ziel</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <details>
+        <summary>Alle Dateien anzeigen</summary>
+        <table id="files"><thead><tr><th>Datei</th><th>Status</th><th>Ziel</th></tr></thead><tbody></tbody></table>
+      </details>
+      <div class="row">
+        <button id="start" class="primary">Importieren</button>
+        <span id="summary" class="muted"></span>
+      </div>
+    </div>
+
+    <div id="progress" hidden>
+      <h2>Import</h2>
+      <progress id="bar" max="1" value="0"></progress>
+      <p id="progress-text"></p>
+      <button id="cancel">Abbrechen</button>
+      <ul id="errors" class="errors"></ul>
+    </div>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <form id="settings">
+      <label>Standard-Quelle (SD-Karte)
+        <input name="source" placeholder="F:\">
+      </label>
+      <label>Arbeitsordner
+        <input name="workDir" placeholder="E:\Fotos">
+      </label>
+      <label>Ordnervorlage
+        <input name="template">
+        <small>Platzhalter: {Kamera} {Jahr} {Monat} {Tag} {Datum} {Event}</small>
+      </label>
+      <label>Archiv (NAS, für später)
+        <input name="archiveDir" placeholder="\\nas\fotos">
+      </label>
+      <h3>Kameranamen</h3>
+      <p class="muted">EXIF-Modell (wie es in der Datei steht) → Ordnername.</p>
+      <table id="cameras"><thead><tr><th>EXIF-Modell</th><th>Name</th><th></th></tr></thead><tbody></tbody></table>
+      <button type="button" id="add-camera">+ Kamera</button>
+      <div class="row">
+        <button type="submit" class="primary">Speichern</button>
+        <span id="saved" class="muted"></span>
+      </div>
+    </form>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
