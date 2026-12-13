@@ -118,6 +118,8 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node.event .label { font-weight: 600; }
 .node .label input { min-width: 288px; height: 24px; }
 .node .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+/* Ordnerzahlen eine Stufe kräftiger als die Tage darunter – gibt der Liste Struktur. */
+.node.folder .meta, .section-head .meta { color: color-mix(in srgb, var(--fg) 55%, var(--muted)); }
 .node.day { cursor: default; }
 .node.day.fresh .ico { color: var(--accent); }
 .node.day.locked { pointer-events: none; }
