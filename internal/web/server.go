@@ -4,6 +4,8 @@ package web
 import (
 	"embed"
 	"encoding/json"
+	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -69,6 +71,16 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
+// readJSON liest den Request-Body in v. Ein leerer Body ist erlaubt (v bleibt dann
+// leer), kaputtes JSON nicht: Das ist die Grenze, an der fremde Daten hereinkommen.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "Ungültige Anfrage: "+err.Error())
+		return false
+	}
+	return true
+}
+
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.cfg.Get())
 }
@@ -118,7 +130,9 @@ type planRequest struct {
 
 func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 	var req planRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if !readJSON(w, r, &req) {
+		return
+	}
 	cfg := s.cfg.Get()
 	src := req.Source
 	if src == "" {
@@ -145,7 +159,9 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
 	var req planRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if !readJSON(w, r, &req) {
+		return
+	}
 	s.mu.Lock()
 	items := s.items
 	s.mu.Unlock()
@@ -198,7 +214,9 @@ func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	var req planRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if !readJSON(w, r, &req) {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.job != nil && s.job.Snapshot().Running {
