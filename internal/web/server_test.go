@@ -22,22 +22,48 @@ func newTestServer(t *testing.T) http.Handler {
 // httptest.NewRecorder spielt den Browser: kein echter Port, kein Netzwerk.
 func TestRequests(t *testing.T) {
 	h := newTestServer(t)
+	const local = "127.0.0.1:8080"
 	cases := []struct {
 		name, method, url, body string
+		host, origin, ctype     string // leer = Standard: lokal, kein Origin, JSON bei POST
 		code                    int
 		errPart                 string // erwarteter Teil der Fehlermeldung
 	}{
-		{"kaputtes JSON", "POST", "/api/scan", "{kaputt", http.StatusBadRequest, "Ungültige Anfrage"},
-		{"leerer Body ist ok", "POST", "/api/scan", "", http.StatusBadRequest, "Quelle nicht gefunden"},
-		{"Import ohne Scan", "POST", "/api/import", "{}", http.StatusBadRequest, "Erst scannen"},
+		{name: "kaputtes JSON", method: "POST", url: "/api/scan", body: "{kaputt", code: 400, errPart: "Ungültige Anfrage"},
+		{name: "leerer Body ist ok", method: "POST", url: "/api/scan", code: 400, errPart: "Quelle nicht gefunden"},
+		{name: "Import ohne Scan", method: "POST", url: "/api/import", body: "{}", code: 400, errPart: "Erst scannen"},
+		{name: "eigene Seite", method: "POST", url: "/api/import", body: "{}", origin: "http://" + local, code: 400, errPart: "Erst scannen"},
+		{name: "localhost per Name", method: "GET", url: "/api/config", host: "localhost:8080", code: 200},
+		{name: "IPv6-Loopback", method: "GET", url: "/api/config", host: "[::1]:8080", code: 200},
+
+		// Schutz vor fremden Webseiten
+		{name: "fremder Host (DNS-Rebinding)", method: "GET", url: "/api/config", host: "boese.example:8080", code: 403},
+		{name: "fremde Seite", method: "POST", url: "/api/import", body: "{}", origin: "https://boese.example", code: 403},
+		{name: "Sandbox-Seite", method: "POST", url: "/api/import", body: "{}", origin: "null", code: 403},
+		{name: "Formular statt JSON", method: "POST", url: "/api/config", body: "{}", ctype: "text/plain", code: 415},
+
 		// Vorschaubilder gibt es nur per Scan-Nummer, nie per Pfad.
-		{"Vorschau ohne Scan", "GET", "/api/thumb?scan=1&i=0", "", http.StatusNotFound, ""},
-		{"Vorschau per Pfad", "GET", "/api/thumb?path=C:/Windows/win.ini", "", http.StatusNotFound, ""},
+		{name: "Vorschau ohne Scan", method: "GET", url: "/api/thumb?scan=1&i=0", code: 404},
+		{name: "Vorschau per Pfad", method: "GET", url: "/api/thumb?path=C:/Windows/win.ini", code: 404},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequest(c.method, c.url, strings.NewReader(c.body))
+			req.Host = local
+			if c.host != "" {
+				req.Host = c.host
+			}
+			if c.origin != "" {
+				req.Header.Set("Origin", c.origin)
+			}
+			if c.method == "POST" {
+				req.Header.Set("Content-Type", "application/json; charset=utf-8")
+				if c.ctype != "" {
+					req.Header.Set("Content-Type", c.ctype)
+				}
+			}
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(c.method, c.url, strings.NewReader(c.body)))
+			h.ServeHTTP(rec, req)
 			if rec.Code != c.code {
 				t.Fatalf("Status %d, erwartet %d (%s)", rec.Code, c.code, rec.Body)
 			}

@@ -7,11 +7,15 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"mime"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,7 +61,52 @@ func New(cfg *config.Store) http.Handler {
 
 	sub, _ := fs.Sub(staticFS, "static")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
-	return mux
+	return guard(mux)
+}
+
+// guard schützt den lokalen Server vor fremden Webseiten, die im selben Browser offen sind.
+// Ohne ihn könnte jede Seite per Formular oder fetch Anfragen an 127.0.0.1 schicken –
+// etwa Einstellungen ändern oder einen Import starten. Drei Regeln:
+//
+//  1. Host muss localhost/127.0.0.1 sein. Das verhindert "DNS-Rebinding": Eine fremde
+//     Domain zeigt plötzlich auf 127.0.0.1, der Browser hielte sie dann für dieselbe Seite.
+//  2. Kommt die Anfrage von einer Webseite (Origin-Header), muss die auch lokal sein.
+//  3. POST nur mit Content-Type application/json. Fremde Seiten dürfen so etwas nicht
+//     einfach schicken – der Browser fragt erst nach (CORS), und darauf antworten wir nie.
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLocalHost(r.Host) {
+			writeErr(w, http.StatusForbidden, "rawflow ist nur über localhost erreichbar")
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" {
+			u, err := url.Parse(o)
+			if err != nil || !isLocalHost(u.Host) {
+				writeErr(w, http.StatusForbidden, "Anfrage von fremder Seite abgelehnt")
+				return
+			}
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+				writeErr(w, http.StatusUnsupportedMediaType, "Anfrage muss JSON sein")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLocalHost: "127.0.0.1:8080", "localhost:8080", "[::1]:8080" (Port optional).
+func isLocalHost(hostport string) bool {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = strings.Trim(hostport, "[]") // ohne Port
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
