@@ -2,12 +2,25 @@ package importer
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
+var monthNames = [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni",
+	"Juli", "August", "September", "Oktober", "November", "Dezember"}
+
+// monthName macht aus "07" "Juli".
+func monthName(mm string) string {
+	n, err := strconv.Atoi(mm)
+	if err != nil || n < 1 || n > 12 {
+		return ""
+	}
+	return monthNames[n-1]
+}
+
 // RenderTemplate setzt die Platzhalter ein und liefert einen relativen Pfad.
 //
-//	{Kamera} {Jahr} {Monat} {Tag} {Datum} {Event}
+//	{Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}
 //
 // Ohne Event wird z. B. aus "{Datum} {Event}" einfach "2024-07-13".
 // Als Trenner sind \ und / erlaubt, damit dieselbe Vorlage auf Windows und macOS geht.
@@ -19,7 +32,7 @@ func RenderTemplate(tpl, camera, date, event string) string {
 	r := strings.NewReplacer(
 		"{Kamera}", camera,
 		"{Jahr}", year,
-		"{Monat}", month,
+		"{MonatName}", monthName(month),		"{Monat}", month,
 		"{Tag}", day,
 		"{Datum}", date,
 		"{Event}", strings.TrimSpace(event),

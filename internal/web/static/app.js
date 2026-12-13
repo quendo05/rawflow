@@ -25,6 +25,52 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   $('#tab-settings').hidden = b.dataset.tab !== 'settings';
 }));
 
+// --- Ordnervorlagen (Presets, angelehnt an Immichs Storage-Template-Auswahl) ---
+const PRESETS = [
+  '{Kamera}\\{Jahr}\\{Datum} {Event}\\RAW',
+  '{Kamera}\\{Jahr}\\{Monat}\\{Datum} {Event}\\RAW',
+  '{Kamera}\\{Datum} {Event}\\RAW',
+  '{Jahr}\\{Datum} {Event}\\RAW',
+  '{Jahr}\\{Datum} {Event}\\{Kamera}\\RAW',
+  '{Jahr}\\{Jahr}-{Monat}\\{Datum} {Event}\\RAW',
+  '{Jahr}\\{MonatName}\\{Datum} {Event}\\RAW',
+  '{Jahr}\\{Monat}\\{Tag}\\RAW',
+];
+const CUSTOM = '__custom__';
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+// Gleiche Logik wie RenderTemplate in Go – nur für die Vorschau im Browser.
+function renderExample(tpl) {
+  const v = { Kamera: 'Fujifilm X-T2', Jahr: '2024', Monat: '07', MonatName: MONTHS[6], Tag: '13', Datum: '2024-07-13', Event: 'Wanderung' };
+  const path = tpl.split(/[\\/]+/)
+    .map((seg) => seg.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m).replace(/\s+/g, ' ').replace(/^[ \-_.]+|[ \-_.]+$/g, ''))
+    .filter(Boolean).join('\\');
+  return `${$('#settings').workDir.value || 'Arbeitsordner'}\\${path}\\DSCF1234.RAF`;
+}
+
+function setupPresets() {
+  const sel = $('#template-preset');
+  sel.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${esc(p)}${i === 0 ? '  (Standard)' : ''}</option>`).join('') +
+    `<option value="${CUSTOM}">Eigene …</option>`;
+  const input = $('#settings').template;
+  const update = () => { $('#template-example').textContent = renderExample(input.value); };
+  sel.onchange = () => {
+    const custom = sel.value === CUSTOM;
+    $('#template-custom').hidden = !custom;
+    if (!custom) input.value = PRESETS[sel.value];
+    update();
+  };
+  input.oninput = update;
+  $('#settings').workDir.addEventListener('input', update);
+}
+
+function selectPreset(tpl) {
+  const i = PRESETS.indexOf(tpl);
+  $('#template-preset').value = i >= 0 ? String(i) : CUSTOM;
+  $('#template-custom').hidden = i >= 0;
+  $('#template-example').textContent = renderExample(tpl);
+}
+
 // --- Einstellungen ---
 let config = {};
 function cameraRow(model = '', name = '') {
@@ -39,6 +85,7 @@ async function loadConfig() {
   config = await api('/api/config');
   const f = $('#settings');
   for (const k of ['source', 'workDir', 'template', 'archiveDir']) f[k].value = config[k] || '';
+  selectPreset(f.template.value);
   $('#cameras tbody').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
   if (!$('#source').value) $('#source').value = config.source || '';
@@ -149,4 +196,5 @@ async function poll() {
   $('#errors').innerHTML = (p.errors || []).map((e) => `<li>${esc(e)}</li>`).join('');
 }
 
+setupPresets();
 loadConfig().then(loadDrives);

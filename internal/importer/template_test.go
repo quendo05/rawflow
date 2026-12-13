@@ -23,3 +23,11 @@ func TestRenderTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderTemplateMonthName(t *testing.T) {
+	got := RenderTemplate(`{Jahr}\{MonatName}\{Datum} {Event}`, "X", "2024-03-02", "")
+	want := filepath.Join("2024", "März", "2024-03-02")
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
