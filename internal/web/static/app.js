@@ -323,9 +323,9 @@ function folderRow(node, depth) {
   if (node.event) meta.push(eventRange(node));
   if (onlyExisting) meta.push(`vorhanden · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const c = countNode(node);
-  if (startsClosed(node)) meta.push(`${plural(node.days.size, 'Tag', 'Tage')} · bereits importiert`);
-  else if (!onlyExisting) meta.push(countLabel(c));
-  if (node.existing && !onlyExisting) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
+  // Immer dasselbe Muster: "8 Tage · 220 Fotos", dazu der Status. Neue zeigt das grüne Schild.
+  if (!onlyExisting) meta.push(`${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${c.fresh ? '' : ' · bereits importiert'}`);
+  if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const title = canRename ? 'Doppelklick zum Umbenennen'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
   const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${onlyExisting ? ' existing' : ''}`, depth, `
@@ -363,8 +363,8 @@ function countDay(day) {
 
 // Dasselbe für einen Ordner samt Unterordnern.
 function countNode(node) {
-  const c = { photos: 0, videos: 0, fresh: 0, files: 0 };
-  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.files += x.files; };
+  const c = { photos: 0, videos: 0, fresh: 0, files: 0, days: node.days.size };
+  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.files += x.files; c.days += x.days || 0; };
   node.days.forEach((d) => add(countDay(d)));
   node.children.forEach((ch) => add(countNode(ch)));
   return c;
