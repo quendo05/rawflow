@@ -119,6 +119,7 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node .label input { min-width: 288px; height: 24px; }
 .node .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .node.day { cursor: default; }
+.node.day.fresh .ico { color: var(--accent); }
 .node.day.locked { pointer-events: none; }
 .node.day.locked .chev { pointer-events: auto; }
 .node.day.locked .ico { opacity: .5; }
@@ -143,6 +144,9 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .tile figcaption .ext { color: var(--muted); margin-left: auto; }
 .tile-badge { position: absolute; top: 4px; left: 4px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--fg); background: var(--surface); opacity: .9; }
 .tile-badge.warn { color: var(--warn); }
+.tile-badge.new { color: var(--bg); background: var(--accent); font-weight: 600; opacity: 1; }
+.tile.new .thumb { box-shadow: 0 0 0 2px var(--accent); }
+.tile.old { opacity: .45; }
 .tile-badge + .tile-badge { top: 24px; }
 .node.done .label, .node.done .ico { opacity: .5; }
 .node.existing .label { font-weight: 400; }
@@ -150,6 +154,8 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node.drop { border-color: var(--accent); background: var(--accent-soft); }
 
 .badge { margin-left: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; line-height: 20px; color: var(--accent); background: var(--accent-soft); white-space: nowrap; }
+.badge.new { color: var(--bg); background: var(--accent); font-weight: 600; }
+.badge.outline { background: none; border: 1px solid currentColor; line-height: 18px; }
 .badge.warn { color: var(--warn); background: none; border: 1px solid currentColor; line-height: 18px; }
 
 /* Fortschritt */
