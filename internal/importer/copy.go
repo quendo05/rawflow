@@ -98,6 +98,12 @@ func (j *Job) run(ctx context.Context, plan Plan) {
 			}
 		})
 	}
+	// Leere Export-Ordner für Lightroom anlegen (MkdirAll ist ok, wenn es sie schon gibt).
+	for _, d := range plan.ExportDirs {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			j.update(func(p *Progress) { p.Errors = append(p.Errors, fmt.Sprintf("%s: %v", d, err)) })
+		}
+	}
 }
 
 // copyVerified kopiert src nach dst und prüft danach per SHA-256, dass die

@@ -32,3 +32,4 @@ details { margin: 1rem 0; }
 #source { min-width: 24rem; }
 [hidden] { display: none !important; }
 select, option { background-color: var(--bg); color: var(--fg); }
+pre { font-family: ui-monospace, monospace; font-size: .8rem; color: var(--muted); white-space: pre-wrap; word-break: break-all; margin: 0 0 1rem; }

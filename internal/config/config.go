@@ -27,6 +27,12 @@ type Config struct {
 	// Template bestimmt die Ordnerstruktur unterhalb von WorkDir.
 	// Platzhalter: {Kamera} {Jahr} {Monat} {Tag} {Datum} {Event}
 	Template string `json:"template"`
+	// VideoFolder: Videos landen in diesem Ordner neben dem Foto-Ordner
+	// (z. B. ...\2024-07-13 Wanderung\Video). Leer = gleicher Ordner wie die Fotos.
+	VideoFolder string `json:"videoFolder"`
+	// ExportFolder wird leer neben dem Foto-Ordner angelegt (Ziel für Lightroom-Exporte).
+	// Leer = keinen Ordner anlegen.
+	ExportFolder string `json:"exportFolder"`
 	// Cameras bildet EXIF-Modellnamen auf schöne Namen ab ("X-T2" → "Fujifilm X-T2").
 	Cameras map[string]string `json:"cameras"`
 	// ArchiveDir ist für v2 vorgesehen (NAS-Freigabe, z. B. \\nas\fotos).
@@ -41,8 +47,10 @@ func Default() Config {
 		work = filepath.Join(home, "Pictures", "Fotos")
 	}
 	return Config{
-		WorkDir:  work,
-		Template: `{Kamera}\{Jahr}\{Datum} {Event}\RAW`,
+		WorkDir:      work,
+		Template:     `{Kamera}\{Jahr}\{Datum} {Event}\RAW`,
+		VideoFolder:  "Video",
+		ExportFolder: "Export",
 		Cameras: map[string]string{
 			"X-T2":        "Fujifilm X-T2",
 			"DC-G9":       "Panasonic G9",

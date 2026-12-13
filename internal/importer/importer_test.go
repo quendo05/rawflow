@@ -25,7 +25,7 @@ func TestImportAndDuplicates(t *testing.T) {
 		t.Fatalf("scan: %v, %d items", err, len(items))
 	}
 	plan := BuildPlan(items, cfg, map[string]string{"2024-07-13": "Test"})
-	want := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07-13 Test", "RAW", "DSCF0001.MOV")
+	want := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07-13 Test", "Video", "DSCF0001.MOV")
 	if plan.Items[0].Dest != want {
 		t.Fatalf("dest %q, want %q", plan.Items[0].Dest, want)
 	}
@@ -39,6 +39,10 @@ func TestImportAndDuplicates(t *testing.T) {
 	}
 	if _, err := os.Stat(want); err != nil {
 		t.Fatal(err)
+	}
+
+	if st, err := os.Stat(filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07-13 Test", "Export")); err != nil || !st.IsDir() {
+		t.Fatalf("Export-Ordner fehlt: %v", err)
 	}
 
 	again := BuildPlan(items, cfg, map[string]string{"2024-07-13": "Test"})
