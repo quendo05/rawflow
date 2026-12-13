@@ -43,7 +43,8 @@ body { margin: 0; font: 14px/1.5 var(--font); background: var(--bg); color: var(
 
 /* Kopfzeile */
 header { display: flex; align-items: center; gap: 32px; padding: 8px 24px; border-bottom: 1px solid var(--line); background: var(--surface); }
-h1 { font-size: 16px; margin: 0; }
+h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
+h1 .logo { width: 24px; height: 24px; display: block; }
 nav { display: flex; gap: 8px; }
 nav button { border: none; border-radius: 0; background: none; color: var(--muted); padding: 8px; border-bottom: 2px solid transparent; }
 nav button:hover { color: var(--fg); background: none; }
