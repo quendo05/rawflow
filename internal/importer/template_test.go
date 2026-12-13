@@ -70,3 +70,13 @@ func TestBuildPlanGrouping(t *testing.T) {
 		t.Errorf("day mode: got %q, want %q", p.Items[2].Dest, w)
 	}
 }
+
+func TestValidateEvents(t *testing.T) {
+	items := []Item{{Date: "2024-12-30"}, {Date: "2025-01-02"}, {Date: "2024-11-03"}}
+	if err := ValidateEvents(items, map[string]string{"2024-11-03": "Herbst", "2024-12-30": "Herbst"}); err != nil {
+		t.Errorf("monatsübergreifend sollte erlaubt sein: %v", err)
+	}
+	if err := ValidateEvents(items, map[string]string{"2024-12-30": "Silvester", "2025-01-02": "Silvester"}); err == nil {
+		t.Error("jahresübergreifend sollte abgelehnt werden")
+	}
+}

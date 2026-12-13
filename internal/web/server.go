@@ -136,6 +136,10 @@ func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	items := s.items
 	s.mu.Unlock()
+	if err := importer.ValidateEvents(items, req.Events); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, importer.BuildPlan(items, s.cfg.Get(), req.Events))
 }
 
@@ -150,6 +154,10 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(s.items) == 0 {
 		writeErr(w, http.StatusBadRequest, "Erst scannen")
+		return
+	}
+	if err := importer.ValidateEvents(s.items, req.Events); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	// Plan frisch berechnen – zwischen Vorschau und Start kann sich am Ziel etwas geändert haben.

@@ -7,6 +7,7 @@
 package importer
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,8 +43,27 @@ type Item struct {
 	// Folder ist der Event-/Monatsordner relativ zum Arbeitsordner, also der
 	// Ordner über RAW/Video/Export (z. B. "Fujifilm X-T2\2024\2024-07-13 Italien").
 	// Die UI baut daraus den Explorer-Baum.
-	Folder string `json:"folder"`
-	Event  string `json:"event"`
+	Folder       string `json:"folder"`
+	FolderExists bool   `json:"folderExists"` // Ordner gibt es schon am Ziel
+	Event        string `json:"event"`
+}
+
+// ValidateEvents prüft, dass kein Event über eine Jahresgrenze geht –
+// sonst wäre unklar, in welchen Jahresordner es gehört.
+func ValidateEvents(items []Item, events map[string]string) error {
+	years := map[string]string{} // Event → Jahr
+	for _, it := range items {
+		name := strings.TrimSpace(events[it.Date])
+		if name == "" || len(it.Date) < 4 {
+			continue
+		}
+		y := it.Date[:4]
+		if prev, ok := years[name]; ok && prev != y {
+			return fmt.Errorf("Event %q geht über den Jahreswechsel (%s/%s) – bitte pro Jahr ein eigenes Event", name, prev, y)
+		}
+		years[name] = y
+	}
+	return nil
 }
 
 // Group fasst Items eines Tages zusammen (für die Event-Eingabe in der UI).
@@ -199,6 +219,7 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 	taken := map[string]bool{} // innerhalb dieses Imports vergebene Zielpfade
 	exportDirs := map[string]bool{}
 	ranges := eventRanges(items, events)
+	folderExists := map[string]bool{} // Cache, damit nicht jede Datei ein os.Stat auslöst
 
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
@@ -208,6 +229,13 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		photoDir := filepath.Join(cfg.WorkDir, rel)
 		it.Folder = filepath.Dir(rel)
 		it.Event = event
+		exists, ok := folderExists[it.Folder]
+		if !ok {
+			_, err := os.Stat(filepath.Join(cfg.WorkDir, it.Folder))
+			exists = err == nil
+			folderExists[it.Folder] = exists
+		}
+		it.FolderExists = exists
 		dir := photoDir
 		if it.Kind == meta.KindVideo && cfg.VideoFolder != "" {
 			dir = siblingDir(photoDir, sanitize(cfg.VideoFolder))
