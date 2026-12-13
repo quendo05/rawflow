@@ -101,7 +101,8 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .empty { padding: 32px 16px; text-align: center; color: var(--muted); }
 
 .section-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); cursor: pointer; position: sticky; top: 0; z-index: 1; }
-.section-head:hover { background: var(--hover); }
+/* Kopfzeile klebt beim Scrollen oben: Hover-Ton (halbtransparent) über die deckende Grundfarbe legen, sonst scheint der Baum durch. */
+.section-head:hover { background: linear-gradient(var(--hover), var(--hover)), var(--bg); }
 .section-head .chev { width: 16px; color: var(--muted); text-align: center; }
 .section-head .crumb { color: var(--muted); font-size: 12px; }
 .section-head .sep { color: var(--muted); }
