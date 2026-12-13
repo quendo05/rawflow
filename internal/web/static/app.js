@@ -391,7 +391,7 @@ function fmtRange(a, b) {
 function eventRange(node) {
   const all = [...node.days.keys()];
   // Tage, deren Fotos alle gelöscht sind, gehören diesmal nicht zum Zeitraum.
-  const kept = all.filter((d) => !skipped.has(d) && node.days.get(d).files.some((f) => f.status !== gelöscht));
+  const kept = all.filter((d) => !skipped.has(d) && node.days.get(d).files.some((f) => f.status !== 'gelöscht'));
   const dates = kept.length ? kept : all;
   if (node.existing?.first) dates.push(node.existing.first, node.existing.last);
   if (!dates.length) return '';
