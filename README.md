@@ -9,9 +9,9 @@ fertige Events später aufs NAS archivieren (geplant für v2).
 E:\Fotos\
 └── Fujifilm X-T2\
     └── 2024\
-        ├── 2024-07\                        ← Tage ohne Event, pro Monat
+        ├── 2024-07\                              ← Tage ohne Event, pro Monat
         │   └── RAW\
-        └── 2024-07-13 bis 07-15 Italien\   ← Event über mehrere Tage
+        └── 2024-07-13 bis 07-20 Japan - Tokyo\   ← Event über mehrere Tage
             ├── RAW\      DSCF1234.RAF, DSCF1234.JPG
             ├── Video\    DSCF1240.MOV
             └── Export\   (leer, für Lightroom-Exporte)

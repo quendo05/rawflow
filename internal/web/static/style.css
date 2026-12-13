@@ -88,13 +88,14 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .summary button { height: 40px; padding: 0 24px; }
 
 /* Explorer */
-.explorer { margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); overflow: hidden; }
-.selbar { padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 48px; display: flex; flex-direction: column; justify-content: center; }
-.sel-hint { display: flex; flex-wrap: wrap; gap: 8px 24px; color: var(--muted); font-size: 13px; }
-.sel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sel-actions #sel-count { font-weight: 600; margin-right: 8px; }
-.sel-actions input { min-width: 256px; }
-.selbar .error { margin: 8px 0 0; font-size: 13px; }
+/* Auswahlleiste: feste Höhe, damit der Baum beim Auswählen nie verrutscht. */
+.explorer { position: relative; margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); overflow: hidden; }
+.selbar { position: relative; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; }
+.sel-hint { display: flex; gap: 24px; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; min-width: 0; }
+.sel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; width: 100%; min-width: 0; }
+.sel-actions #sel-count { font-weight: 600; margin-right: 8px; white-space: nowrap; }
+.sel-actions input { flex: 1 1 240px; min-width: 120px; max-width: 320px; }
+.selbar .error { position: absolute; left: 0; right: 0; top: 100%; z-index: 2; margin: 0; padding: 8px 16px; font-size: 13px; background: var(--surface); border-bottom: 1px solid var(--error); }
 
 .tree { max-height: 64vh; overflow: auto; padding-bottom: 8px; user-select: none; }
 .empty { padding: 32px 16px; text-align: center; color: var(--muted); }
