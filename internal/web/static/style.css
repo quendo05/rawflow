@@ -153,6 +153,11 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node.done .label, .node.done .ico { opacity: .5; }
 .node.existing .label { font-weight: 400; }
 .node.existing .ico { opacity: .5; }
+/* Beim Ziehen: erlaubte Ziele leicht aufhellen, alles andere deutlich zurücknehmen. */
+#tree.dragging .node.drop-no, #tree.dragging .node.locked, #tree.dragging .thumbs { opacity: .3; }
+#tree.dragging .node.drop-ok { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+#tree.dragging .node.drop-ok .label, #tree.dragging .node.drop-ok .ico { color: var(--fg); opacity: 1; }
+#tree.dragging .node.drop-ok .ico { color: var(--accent); }
 .node.drop { border-color: var(--accent); background: var(--accent-soft); }
 
 .badge { margin-left: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; line-height: 20px; color: var(--accent); background: var(--accent-soft); white-space: nowrap; }

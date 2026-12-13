@@ -296,16 +296,54 @@ function row(cls, depth, html) {
   return el;
 }
 
+// Wohin dürfen die gezogenen Tage? Ein Tag kann in jedes Event seines Jahres,
+// aber nicht in einen fremden Monats- oder Tagesordner – dort landet er nie.
+//   Event-Ordner            → gleiches Jahr
+//   Monatsordner "2024-07"  → nur Tage aus diesem Monat, die gerade in einem Event stecken
+//   Tagesordner             → nur genau dieser Tag
+function canDrop(node, dates) {
+  if (!node?.leaf || !dates.length) return false;
+  const name = node.name;
+  if (node.event) return dates.every((d) => d.slice(0, 4) === name.slice(0, 4));
+  // Zurück in den eigenen Monat/Tag ergibt nur Sinn, wenn ein Tag gerade in einem Event steckt.
+  const back = dates.some((d) => events[d]);
+  if (/^\d{4}-\d{2}$/.test(name)) return back && dates.every((d) => d.startsWith(name));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(name)) return back && dates.every((d) => d === name);
+  return false;
+}
+
+// Während des Ziehens: erlaubte Ziele hervorheben, alle anderen ausgrauen.
+let dragDates = [];
+function markDropTargets(dates) {
+  dragDates = dates;
+  $('#tree').classList.add('dragging');
+  for (const el of $('#tree').querySelectorAll('.node.folder, .node.day')) {
+    if (!el.dropNode) continue;
+    el.classList.toggle('drop-ok', el.classList.contains('folder') && canDrop(el.dropNode, dates));
+    el.classList.toggle('drop-no', !canDrop(el.dropNode, dates));
+  }
+}
+function clearDropTargets() {
+  dragDates = [];
+  $('#tree').classList.remove('dragging');
+  for (const el of $('#tree').querySelectorAll('.drop-ok, .drop-no, .drop')) el.classList.remove('drop-ok', 'drop-no', 'drop');
+}
+
 // Ablage auf einem Ordner (oder einem Tag darin) verschiebt die gezogenen Tage dorthin.
-// Event-Ordner → Tage bekommen dieses Event. Monats-/Jahresordner → Tage verlieren ihr Event.
+// Event-Ordner → Tage bekommen dieses Event. Eigener Monatsordner → Tage verlieren ihr Event.
 function dropTarget(el, node) {
-  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop'); });
+  el.dropNode = node;
+  el.addEventListener('dragover', (e) => {
+    if (!canDrop(node, dragDates)) return; // ohne preventDefault zeigt der Browser "nicht erlaubt"
+    e.preventDefault();
+    el.classList.add('drop');
+  });
   el.addEventListener('dragleave', () => el.classList.remove('drop'));
   el.addEventListener('drop', (e) => {
     e.preventDefault();
-    el.classList.remove('drop');
     const dates = JSON.parse(e.dataTransfer.getData('text/plain') || '[]');
-    if (dates.length) assign(dates, node.leaf ? node.event : '');
+    clearDropTargets();
+    if (canDrop(node, dates)) assign(dates, node.event || '');
   });
 }
 
@@ -436,7 +474,10 @@ function dayRow(day, depth) {
     if (!selected.has(day.date)) { selected.clear(); selected.add(day.date); anchor = day.date; }
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', JSON.stringify([...selected]));
+    // erst im nächsten Frame markieren, sonst übernimmt das Drag-Bild die Ausgrauung
+    requestAnimationFrame(() => markDropTargets([...selected]));
   });
+  el.addEventListener('dragend', clearDropTargets);
   dropTarget(el, day.parent);
   return el;
 }
