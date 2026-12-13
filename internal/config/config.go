@@ -56,18 +56,6 @@ const (
 	LayoutYear       = "year"        // 2024\…
 )
 
-// Levels liefert die Platzhalter der oberen Ebenen für das Layout.
-func (c Config) Levels() []string {
-	switch c.Layout {
-	case LayoutYearCamera:
-		return []string{"{Jahr}", "{Kamera}"}
-	case LayoutYear:
-		return []string{"{Jahr}"}
-	default:
-		return []string{"{Kamera}", "{Jahr}"}
-	}
-}
-
 // Default liefert sinnvolle Startwerte.
 func Default() Config {
 	work := `E:\Fotos`
