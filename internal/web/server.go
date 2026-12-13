@@ -1,0 +1,180 @@
+// Package web stellt die HTTP-API und die eingebettete Oberfläche bereit.
+package web
+
+import (
+	"embed"
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+
+	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/importer"
+)
+
+// //go:embed packt den Ordner static zur Compile-Zeit in die Binärdatei.
+// Deshalb ist rawflow eine einzige .exe ohne Zusatzdateien.
+//
+//go:embed static
+var staticFS embed.FS
+
+// Server hält den Zustand zwischen den Requests: letzter Scan und laufender Job.
+type Server struct {
+	cfg *config.Store
+
+	mu    sync.Mutex
+	items []importer.Item // Ergebnis des letzten Scans
+	job   *importer.Job
+}
+
+// New baut den HTTP-Handler mit allen Routen.
+func New(cfg *config.Store) http.Handler {
+	s := &Server{cfg: cfg}
+	mux := http.NewServeMux()
+	// Seit Go 1.22 kann der ServeMux Methoden + Pfade matchen ("GET /api/...").
+	mux.HandleFunc("GET /api/config", s.getConfig)
+	mux.HandleFunc("POST /api/config", s.postConfig)
+	mux.HandleFunc("GET /api/drives", s.getDrives)
+	mux.HandleFunc("POST /api/scan", s.postScan)
+	mux.HandleFunc("POST /api/plan", s.postPlan)
+	mux.HandleFunc("POST /api/import", s.postImport)
+	mux.HandleFunc("GET /api/import/status", s.getStatus)
+	mux.HandleFunc("POST /api/import/cancel", s.postCancel)
+
+	sub, _ := fs.Sub(staticFS, "static")
+	mux.Handle("/", http.FileServer(http.FS(sub)))
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.cfg.Get())
+}
+
+func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
+	var c config.Config
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+		writeErr(w, http.StatusBadRequest, "Ungültige Einstellungen: "+err.Error())
+		return
+	}
+	if c.Cameras == nil {
+		c.Cameras = map[string]string{}
+	}
+	if err := s.cfg.Save(c); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, c)
+}
+
+// getDrives schlägt mögliche Quellen vor: Laufwerke/Volumes mit DCIM-Ordner.
+func (s *Server) getDrives(w http.ResponseWriter, r *http.Request) {
+	var roots []string
+	if runtime.GOOS == "windows" {
+		for c := 'A'; c <= 'Z'; c++ {
+			roots = append(roots, string(c)+`:\`)
+		}
+	} else {
+		entries, _ := os.ReadDir("/Volumes")
+		for _, e := range entries {
+			roots = append(roots, filepath.Join("/Volumes", e.Name()))
+		}
+	}
+	drives := []string{}
+	for _, root := range roots {
+		if st, err := os.Stat(filepath.Join(root, "DCIM")); err == nil && st.IsDir() {
+			drives = append(drives, root)
+		}
+	}
+	writeJSON(w, drives)
+}
+
+type planRequest struct {
+	Source string            `json:"source"`
+	Events map[string]string `json:"events"`
+}
+
+func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
+	var req planRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	cfg := s.cfg.Get()
+	src := req.Source
+	if src == "" {
+		src = cfg.Source
+	}
+	if st, err := os.Stat(src); err != nil || !st.IsDir() {
+		writeErr(w, http.StatusBadRequest, "Quelle nicht gefunden: "+src)
+		return
+	}
+	items, err := importer.Scan(src, cfg)
+	if err != nil && len(items) == 0 {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.mu.Lock()
+	s.items = items
+	s.mu.Unlock()
+	writeJSON(w, importer.BuildPlan(items, cfg, req.Events))
+}
+
+func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
+	var req planRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	s.mu.Lock()
+	items := s.items
+	s.mu.Unlock()
+	writeJSON(w, importer.BuildPlan(items, s.cfg.Get(), req.Events))
+}
+
+func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
+	var req planRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.job != nil && s.job.Snapshot().Running {
+		writeErr(w, http.StatusConflict, "Es läuft bereits ein Import")
+		return
+	}
+	if len(s.items) == 0 {
+		writeErr(w, http.StatusBadRequest, "Erst scannen")
+		return
+	}
+	// Plan frisch berechnen – zwischen Vorschau und Start kann sich am Ziel etwas geändert haben.
+	plan := importer.BuildPlan(s.items, s.cfg.Get(), req.Events)
+	s.job = importer.Start(plan)
+	writeJSON(w, s.job.Snapshot())
+}
+
+func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	job := s.job
+	s.mu.Unlock()
+	if job == nil {
+		writeJSON(w, importer.Progress{})
+		return
+	}
+	writeJSON(w, job.Snapshot())
+}
+
+func (s *Server) postCancel(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	job := s.job
+	s.mu.Unlock()
+	if job != nil {
+		job.Cancel()
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
