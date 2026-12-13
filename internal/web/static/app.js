@@ -236,7 +236,8 @@ function buildTree(plan) {
     return node;
   };
   const root = mk(plan.root, '');
-  for (const it of plan.items || []) {
+  (plan.items || []).forEach((it, idx) => {
+    it.idx = idx; // Nummer der Datei im Scan, für die Vorschaubild-Adresse
     const isNew = it.status !== 'vorhanden';
     let node = root;
     for (const part of it.folder.split(/[\\/]/).filter((p) => p && p !== '.')) {
@@ -253,7 +254,7 @@ function buildTree(plan) {
     day.files.push(it);
     day.bytes += it.size;
     if (isNew) day.fresh++;
-  }
+  });
   // Event-Ordner, die schon im Arbeitsordner liegen: auch ohne neue Dateien zeigen,
   // damit man Tage hineinziehen kann.
   for (const ex of plan.existing || []) {
@@ -363,14 +364,17 @@ function dayRow(day, depth) {
   // auswählbar, nicht aufklappbar, kein Ziel. Umsortieren geht nur in Lightroom
   // (sonst findet der Katalog die Fotos nicht mehr).
   if (!day.fresh) {
-    return row('day done locked', depth, `
-      <span class="chev"></span>${ICON_DAY}
+    // Ansehen ja, anfassen nein: Nur der Pfeil reagiert (Vorschaubilder zeigen).
+    const el = row('day done locked', depth, `
+      <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
       <span class="label">${fmtDay(day.date)}</span>
       <span class="meta num">bereits importiert</span>`);
+    el.querySelector('.chev').onclick = () => toggle(openDays, day.key);
+    return el;
   }
   visibleDays.push(day.date);
   const el = row(`day${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
-    <span class="chev" title="Dateien anzeigen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
+    <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
     <span class="meta num">${countText(day.fresh, day.files.length)} · ${fmtBytes(day.bytes)}</span>`);
   el.draggable = true;
@@ -408,11 +412,52 @@ function dayRow(day, depth) {
   return el;
 }
 
-function fileRow(f, depth) {
-  return row(`file${f.status === 'vorhanden' ? ' done' : ''}`, depth, `
-    <span class="chev"></span><span class="label mono">${esc(f.name)}</span>
-    ${f.dateFromFile ? '<span class="badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}
-    <span class="meta num">${f.status === 'neu' ? fmtBytes(f.size) : f.status === 'vorhanden' ? 'bereits vorhanden' : 'Namenskonflikt – bekommt Suffix'}</span>`);
+// --- Vorschau-Kacheln eines aufgeklappten Tages ---
+// RAW + JPG mit gleichem Namen sind dasselbe Foto → eine Kachel ("DSCF1234 · RAF+JPG").
+function photoGroups(files) {
+  const groups = new Map();
+  for (const f of files) {
+    const dot = f.name.lastIndexOf('.');
+    const base = dot > 0 ? f.name.slice(0, dot) : f.name;
+    const key = `${base.toUpperCase()}|${f.kind === 'video' ? 'v' : 'p'}`;
+    if (!groups.has(key)) groups.set(key, { base, files: [] });
+    groups.get(key).files.push(f);
+  }
+  return [...groups.values()].sort((a, b) => a.base.localeCompare(b.base));
+}
+
+const ICON_VIDEO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16 10.5l5-3v9l-5-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+function tile(g, showStatus) {
+  const exts = g.files.map((f) => f.name.slice(f.name.lastIndexOf('.') + 1).toUpperCase());
+  const isVideo = g.files[0].kind === 'video';
+  // JPG zuerst: dessen Vorschau ist am schnellsten gelesen.
+  const src = g.files.find((f) => f.kind === 'jpeg') || g.files[0];
+  const done = g.files.every((f) => f.status === 'vorhanden');
+  const conflict = g.files.some((f) => f.status === 'konflikt');
+  const estimated = g.files.some((f) => f.dateFromFile);
+  const el = document.createElement('figure');
+  el.className = 'tile';
+  el.title = g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n');
+  el.innerHTML = `
+    <div class="thumb">${isVideo ? ICON_VIDEO : `<img loading="lazy" decoding="async" alt=""${[3, 6, 8].includes(src.orientation) ? ` class="rot${src.orientation}"` : ''} src="/api/thumb?scan=${lastPlan.scanId}&i=${src.idx}">`}</div>
+    <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${exts.join('+')}</span></figcaption>
+    ${showStatus && done ? '<span class="tile-badge">vorhanden</span>' : ''}
+    ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
+    ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`;
+  // Kein Vorschaubild in der Datei → neutrales Feld statt kaputtem Bild.
+  el.querySelector('img')?.addEventListener('error', (e) => { e.target.remove(); el.querySelector('.thumb').classList.add('empty'); });
+  return el;
+}
+
+function thumbsRow(day, depth) {
+  const box = document.createElement('div');
+  box.className = 'thumbs';
+  box.style.paddingLeft = `${depth * 24 + 8 + 20}px`;
+  // In gemischten Tagen markieren, was schon da ist; bei alten Tagen ist eh alles vorhanden.
+  const mixed = day.fresh > 0 && day.fresh < day.files.length;
+  for (const g of photoGroups(day.files)) box.append(tile(g, mixed));
+  return box;
 }
 
 function renderNode(node, depth, box) {
@@ -425,7 +470,7 @@ function renderInner(node, depth, box) {
   for (const child of [...node.children.values()].sort(byName)) renderNode(child, depth, box);
   for (const day of [...node.days.values()].sort(byDate)) {
     box.append(dayRow(day, depth));
-    if (openDays.has(day.key)) day.files.forEach((f) => box.append(fileRow(f, depth + 1)));
+    if (openDays.has(day.key)) box.append(thumbsRow(day, depth));
   }
 }
 

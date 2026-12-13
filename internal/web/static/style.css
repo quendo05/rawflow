@@ -119,10 +119,30 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .node.day { cursor: default; }
 .node.day.locked { pointer-events: none; }
+.node.day.locked .chev { pointer-events: auto; }
 .node.day.locked .ico { opacity: .5; }
 .node.day.sel { background: var(--accent-soft); }
 .node.day.sel .label { font-weight: 600; }
-.node.file { font-size: 13px; min-height: 24px; }
+/* Vorschau-Kacheln eines aufgeklappten Tages */
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; padding-top: 8px; padding-right: 16px; padding-bottom: 16px; }
+.tile { position: relative; margin: 0; min-width: 0; }
+.tile .thumb { aspect-ratio: 3 / 2; border-radius: 4px; overflow: hidden; background: var(--hover); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.tile .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile .thumb { position: relative; }
+/* Hochformat: Vorschaubild ist quer gespeichert → drehen und ganz zeigen (nicht beschneiden).
+   Vor dem Drehen ist die Fläche so hoch wie die Kachel breit ist und umgekehrt. */
+.tile .thumb img.rot6, .tile .thumb img.rot8 { position: absolute; left: 50%; top: 50%; width: 66.667%; height: 150%; object-fit: contain; }
+.tile .thumb img.rot6 { transform: translate(-50%, -50%) rotate(90deg); }
+.tile .thumb img.rot8 { transform: translate(-50%, -50%) rotate(-90deg); }
+.tile .thumb img.rot3 { transform: rotate(180deg); }
+.tile .thumb svg { width: 32px; height: 32px; }
+.tile .thumb.empty::after { content: "keine Vorschau"; font-size: 12px; }
+.tile figcaption { display: flex; gap: 4px; margin-top: 4px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.tile figcaption .mono { overflow: hidden; text-overflow: ellipsis; }
+.tile figcaption .ext { color: var(--muted); margin-left: auto; }
+.tile-badge { position: absolute; top: 4px; left: 4px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--fg); background: var(--surface); opacity: .9; }
+.tile-badge.warn { color: var(--warn); }
+.tile-badge + .tile-badge { top: 24px; }
 .node.done .label, .node.done .ico { opacity: .5; }
 .node.existing .label { font-weight: 400; }
 .node.existing .ico { opacity: .5; }
