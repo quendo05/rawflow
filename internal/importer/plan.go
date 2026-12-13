@@ -34,6 +34,13 @@ const (
 	StatusDeleted Status = "gelöscht"
 )
 
+// copied meldet, ob der Import eine Datei mit diesem Status anfasst. Übersprungene
+// und gelöschte bleiben nur auf der Karte. An einer Stelle, damit ein neuer Status
+// nicht an einer Stelle vergessen wird und dann doch kopiert wird.
+func (s Status) copied() bool {
+	return s != StatusSkipped && s != StatusDeleted
+}
+
 // Item ist eine Datei auf der Karte samt geplantem Ziel.
 type Item struct {
 	Src          string    `json:"src"`
