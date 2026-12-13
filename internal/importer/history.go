@@ -1,0 +1,205 @@
+package importer
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// HistoryFile ist der Dateiname der Import-Historie. Sie liegt immer neben der
+// Config und ist wie diese per .gitignore aus dem Repo ausgeschlossen.
+const HistoryFile = "rawflow.history.json"
+
+// historyMaxAge: Ein Eintrag, der so lange auf keiner eingelesenen Karte mehr
+// gesehen wurde, fliegt raus – z. B. weil die Karte formatiert wurde und
+// rawflow ihre neue Seriennummer nicht mit der alten verbinden kann.
+const historyMaxAge = 183 * 24 * time.Hour // ~6 Monate
+
+// HistoryEntry ist eine Datei, die rawflow schon einmal importiert hat.
+// Gespeichert wird nur das Nötigste zum Wiedererkennen – keine Pfade oder Eventnamen.
+type HistoryEntry struct {
+	Name string    `json:"name"`
+	Size int64     `json:"size"`
+	Time time.Time `json:"time"` // Änderungsdatum auf der Karte
+	// Card: Seriennummer + Pfad der Quelle, von der die Datei zuletzt kam (leer = unbekannt).
+	Card string    `json:"card,omitempty"`
+	Seen time.Time `json:"seen"` // zuletzt auf einer eingelesenen Karte gesehen
+}
+
+// History merkt sich alle importierten Dateien. Damit erkennt rawflow Fotos, die
+// lokal gelöscht wurden (Ausschuss), aber noch auf der Karte liegen – sie würden
+// sonst beim nächsten Einlesen wieder als neu gelten.
+//
+// Der Mutex schützt die Liste, weil der Import (Goroutine) einträgt, während
+// HTTP-Handler lesen.
+type History struct {
+	mu      sync.Mutex
+	saveMu  sync.Mutex // nur ein Save zur Zeit, sonst schreiben zwei in dieselbe Temp-Datei
+	path    string
+	entries map[string][]HistoryEntry // fileKey → Einträge (Name + Größe können mehrfach vorkommen)
+}
+
+// LoadHistory liest die Historie. Fehlt die Datei, startet sie leer. Ist sie
+// kaputt, wird sie zur Seite gelegt (*.kaputt) statt überschrieben, und es gibt
+// einen Fehler zum Anzeigen – rawflow läuft trotzdem mit leerer Historie weiter.
+func LoadHistory(path string) (*History, error) {
+	h := &History{path: path, entries: map[string][]HistoryEntry{}}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return h, nil
+	}
+	if err != nil {
+		return h, err
+	}
+	var list []HistoryEntry
+	if err := json.Unmarshal(data, &list); err != nil {
+		bad := path + ".kaputt"
+		_ = os.Rename(path, bad)
+		return h, fmt.Errorf("Import-Historie war beschädigt, beiseitegelegt als %s: %w", bad, err)
+	}
+	for _, e := range list {
+		k := fileKey(e.Name, e.Size)
+		h.entries[k] = append(h.entries[k], e)
+	}
+	return h, nil
+}
+
+// find liefert den Index des passenden Eintrags oder -1.
+// Passt, wenn Name + Größe gleich sind und die Zeit auf 2 s stimmt (FAT-Genauigkeit).
+func (h *History) find(k string, t time.Time) int {
+	for i, e := range h.entries[k] {
+		if e.Time.Sub(t).Abs() < 2*time.Second {
+			return i
+		}
+	}
+	return -1
+}
+
+// Has meldet, ob die Datei schon einmal importiert wurde. Eine nil-History ist leer.
+func (h *History) Has(it Item) bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.find(fileKey(it.Name, it.Size), it.ModTime) >= 0
+}
+
+// Add trägt Dateien ein (oder frischt sie auf), die gerade auf der Karte card liegen.
+func (h *History) Add(card string, now time.Time, items ...Item) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, it := range items {
+		k := fileKey(it.Name, it.Size)
+		if i := h.find(k, it.ModTime); i >= 0 {
+			h.entries[k][i].Card, h.entries[k][i].Seen = card, now
+			continue
+		}
+		h.entries[k] = append(h.entries[k], HistoryEntry{Name: it.Name, Size: it.Size, Time: it.ModTime.UTC(), Card: card, Seen: now})
+	}
+}
+
+// Sync gleicht die Historie mit dem Inhalt der eingelesenen Karte ab:
+//   - Einträge, die auf der Karte liegen, gelten als gesehen (die 6 Monate starten neu).
+//   - Einträge von genau dieser Karte, die nicht mehr drauf sind, fliegen sofort raus:
+//     Die Fotos wurden in der Kamera gelöscht, es gibt nichts mehr zu verhindern.
+//     Einträge anderer Karten bleiben unberührt.
+//   - Einträge, die seit historyMaxAge nirgends gesehen wurden, fliegen auch raus.
+//
+// Ist card leer (unbekannte Karte, z. B. unter macOS), entfällt die zweite Regel.
+func (h *History) Sync(card string, onCard []Item, now time.Time) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	present := map[string][]time.Time{}
+	for _, it := range onCard {
+		k := fileKey(it.Name, it.Size)
+		present[k] = append(present[k], it.ModTime)
+	}
+	onThisCard := func(k string, e HistoryEntry) bool {
+		for _, t := range present[k] {
+			if e.Time.Sub(t).Abs() < 2*time.Second {
+				return true
+			}
+		}
+		return false
+	}
+	for k, list := range h.entries {
+		list = slices.DeleteFunc(list, func(e HistoryEntry) bool {
+			if onThisCard(k, e) {
+				return false
+			}
+			return (card != "" && e.Card == card) || now.Sub(e.Seen) > historyMaxAge
+		})
+		for i := range list {
+			if onThisCard(k, list[i]) {
+				list[i].Card, list[i].Seen = card, now
+			}
+		}
+		if len(list) == 0 {
+			delete(h.entries, k)
+		} else {
+			h.entries[k] = list
+		}
+	}
+}
+
+// Len liefert die Anzahl der Einträge.
+func (h *History) Len() int {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, l := range h.entries {
+		n += len(l)
+	}
+	return n
+}
+
+// Save schreibt die Historie sicher: erst in eine Temp-Datei, dann umbenennen.
+// Bricht das Schreiben mittendrin ab, bleibt die alte Datei heil.
+func (h *History) Save() error {
+	if h == nil || h.path == "" {
+		return nil
+	}
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
+	h.mu.Lock()
+	list := make([]HistoryEntry, 0, len(h.entries))
+	for _, l := range h.entries {
+		list = append(list, l...)
+	}
+	h.mu.Unlock()
+	// Sortiert speichern, damit die Datei stabil bleibt und sich gut vergleichen lässt.
+	slices.SortFunc(list, func(a, b HistoryEntry) int {
+		if c := a.Time.Compare(b.Time); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	data, err := json.MarshalIndent(list, "", " ")
+	if err != nil {
+		return err
+	}
+	tmp := h.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, h.path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}

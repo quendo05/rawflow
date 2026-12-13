@@ -25,7 +25,7 @@ func writeFile(t *testing.T, path, content string, mod time.Time) {
 
 func runJob(t *testing.T, plan Plan) Progress {
 	t.Helper()
-	job := Start(plan)
+	job := Start(plan, nil, "")
 	for job.Snapshot().Running {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -52,7 +52,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 
 	cfg.NoEventGrouping = config.GroupByDay
 	for _, events := range []map[string]string{nil, {"2024-07-13": "Japan"}} {
-		p := BuildPlan(items, cfg, events, nil)
+		p := BuildPlan(items, cfg, Options{Events: events})
 		a, b := p.Items[0], p.Items[1]
 		if a.Status != StatusDuplicate || a.Verify || a.Dest != filepath.Join(month, "a.JPG") {
 			t.Errorf("events %v: a.JPG sollte im Monatsordner erkannt werden, got %+v", events, a)
@@ -70,7 +70,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 	}
 
 	// Import fasst nur die neue Datei an.
-	pr := runJob(t, BuildPlan(items, cfg, nil, nil))
+	pr := runJob(t, BuildPlan(items, cfg, Options{}))
 	if pr.Total != 1 || pr.Copied != 1 || pr.Skipped != 1 || len(pr.Errors) > 0 {
 		t.Errorf("progress %+v", pr)
 	}
@@ -87,7 +87,7 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 	writeFile(t, filepath.Join(card, "DSCF0001.JPG"), "neu", time.Date(2024, 7, 28, 12, 0, 0, 0, time.Local))
 
 	items, _ := Scan(card, cfg)
-	p := BuildPlan(items, cfg, nil, nil)
+	p := BuildPlan(items, cfg, Options{})
 	if it := p.Items[0]; it.Status != StatusDuplicate || !it.Verify {
 		t.Fatalf("sollte als unsicheres Duplikat markiert sein: %+v", it)
 	}
@@ -117,7 +117,7 @@ func TestSkipDays(t *testing.T) {
 	events := map[string]string{"2024-07-13": "Urlaub", "2024-07-14": "Urlaub"}
 	skip := map[string]bool{"2024-07-13": true, "2024-07-15": true}
 
-	p := BuildPlan(items, cfg, events, skip)
+	p := BuildPlan(items, cfg, Options{Events: events, Skip: skip})
 	event := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07-14 Urlaub")
 	if a := p.Items[0]; a.Status != StatusSkipped || filepath.Dir(filepath.Dir(a.Dest)) != event {
 		t.Errorf("a.JPG: %s nach %q, erwartet übersprungen in %q", a.Status, a.Dest, event)
@@ -140,7 +140,7 @@ func TestSkipDays(t *testing.T) {
 
 	// Alle Tage des Events übersprungen: Der Ordner braucht trotzdem einen Namen.
 	cfg.WorkDir = t.TempDir() // frisch, sonst ist b.JPG vom Import oben schon da
-	p = BuildPlan(items, cfg, events, map[string]bool{"2024-07-13": true, "2024-07-14": true})
+	p = BuildPlan(items, cfg, Options{Events: events, Skip: map[string]bool{"2024-07-13": true, "2024-07-14": true}})
 	if got := filepath.Base(p.Items[1].Folder); got != "2024-07-13 Urlaub" {
 		t.Errorf("alles übersprungen: Ordner %q", got)
 	}

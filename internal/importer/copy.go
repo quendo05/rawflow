@@ -54,7 +54,9 @@ func (j *Job) Cancel() {
 
 // Start startet den Import in einer eigenen Goroutine und kehrt sofort zurück.
 // "go f()" startet f nebenläufig – das ist Gos leichtgewichtige Thread-Variante.
-func Start(plan Plan) *Job {
+// Jede erfolgreich kopierte Datei kommt in die Historie h (nil = keine), card ist
+// die Karte, von der importiert wird.
+func Start(plan Plan, h *History, card string) *Job {
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &Job{cancel: cancel}
 	// Schon importierte Dateien zählen gar nicht erst mit – sie werden nicht angefasst.
@@ -71,7 +73,7 @@ func Start(plan Plan) *Job {
 		}
 	}
 	j.p = Progress{Running: true, Total: total, Skipped: skipped, TotalBytes: plan.Bytes}
-	go j.run(ctx, plan)
+	go j.run(ctx, plan, h, card)
 	return j
 }
 
@@ -81,8 +83,15 @@ func (j *Job) update(f func(p *Progress)) {
 	j.mu.Unlock()
 }
 
-func (j *Job) run(ctx context.Context, plan Plan) {
+func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 	defer j.update(func(p *Progress) { p.Running = false; p.Finished = true; p.Current = "" })
+	// Die Historie am Ende speichern – auch nach Abbruch. defer läuft in umgekehrter
+	// Reihenfolge, also vor dem "Finished" oben: Die UI sieht erst danach "fertig".
+	defer func() {
+		if err := h.Save(); err != nil {
+			j.update(func(p *Progress) { p.Errors = append(p.Errors, "Import-Historie: "+err.Error()) })
+		}
+	}()
 	for _, it := range plan.Items {
 		if it.Status == StatusSkipped || (it.Status == StatusDuplicate && !it.Verify) {
 			continue
@@ -100,6 +109,7 @@ func (j *Job) run(ctx context.Context, plan Plan) {
 			// Name + Größe passen, das Datum nicht – per Hash klären.
 			same, err := sameContent(it.Src, it.Dest)
 			if err == nil && same {
+				h.Add(card, time.Now(), it)
 				j.update(func(p *Progress) { p.Done++; p.Skipped++ })
 				continue
 			}
@@ -110,6 +120,9 @@ func (j *Job) run(ctx context.Context, plan Plan) {
 		err := copyVerified(it.Src, it.Dest, func(n int64) {
 			j.update(func(p *Progress) { p.Bytes += n })
 		})
+		if err == nil {
+			h.Add(card, time.Now(), it)
+		}
 		j.update(func(p *Progress) {
 			p.Done++
 			if err == nil {
