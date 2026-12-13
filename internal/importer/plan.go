@@ -66,31 +66,29 @@ func ValidateEvents(items []Item, events map[string]string) error {
 	return nil
 }
 
-// Group fasst Items eines Tages zusammen (für die Event-Eingabe in der UI).
-type Group struct {
-	Date    string   `json:"date"`
-	Event   string   `json:"event"`
-	Cameras []string `json:"cameras"`
-	Count   int      `json:"count"`
-	Bytes   int64    `json:"bytes"`
-	Folder  string   `json:"folder"` // Beispiel-Zielordner
-}
-
 // Plan ist das Ergebnis von Scan + Zielberechnung.
 type Plan struct {
-	Items  []Item  `json:"items"`
-	Groups []Group `json:"groups"`
-	New    int     `json:"new"`
-	Dupes  int     `json:"dupes"`
-	Bytes  int64   `json:"bytes"` // Bytes, die tatsächlich kopiert werden
-	Root   string  `json:"root"`  // Arbeitsordner (Wurzel des Baums)
+	Items []Item `json:"items"`
+	New   int    `json:"new"`
+	Dupes int    `json:"dupes"`
+	Bytes int64  `json:"bytes"` // Bytes, die tatsächlich kopiert werden
+	Root  string `json:"root"`  // Arbeitsordner (Wurzel des Baums)
 	// ExportDirs werden nach dem Import leer angelegt (falls in den Einstellungen aktiviert).
 	ExportDirs []string `json:"exportDirs"`
 }
 
-// siblingDir liefert einen Ordner neben dir, z. B. ...\Event\RAW → ...\Event\Video.
-func siblingDir(dir, name string) string {
-	return filepath.Join(filepath.Dir(dir), name)
+// subDir hängt einen Unterordner an (RAW, Video, Export). Leerer Name = kein Unterordner.
+func subDir(dir, name string) string {
+	if s := sanitize(name); s != "" {
+		return filepath.Join(dir, s)
+	}
+	return dir
+}
+
+// eventTemplate baut die Vorlage für den Event-/Monatsordner aus dem Layout:
+// z. B. "{Kamera}\{Jahr}\{Datum} {Event}".
+func eventTemplate(cfg config.Config) string {
+	return strings.Join(append(cfg.Levels(), "{Datum} {Event}"), `\`)
 }
 
 // Scan liest alle unterstützten Dateien unter source samt Metadaten.
@@ -215,20 +213,20 @@ func folderDate(it Item, event string, ranges map[string][2]string, cfg config.C
 // Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
 func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 	p := Plan{Items: make([]Item, len(items)), Root: cfg.WorkDir}
-	groups := map[string]*Group{}
 	taken := map[string]bool{} // innerhalb dieses Imports vergebene Zielpfade
 	exportDirs := map[string]bool{}
 	ranges := eventRanges(items, events)
 	folderExists := map[string]bool{} // Cache, damit nicht jede Datei ein os.Stat auslöst
+	eventTpl := eventTemplate(cfg)
 
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
 		event := strings.TrimSpace(events[it.Date])
 		fd := folderDate(it, event, ranges, cfg)
-		rel := RenderTemplate(cfg.Template, it.Camera, fd, event)
-		photoDir := filepath.Join(cfg.WorkDir, rel)
-		it.Folder = filepath.Dir(rel)
+		// Ebenen aus dem Layout + Event-/Monatsordner, z. B. Fujifilm X-T2\2024\2024-07-13 Italien
+		it.Folder = RenderTemplate(eventTpl, it.Camera, fd, event)
 		it.Event = event
+		eventDir := filepath.Join(cfg.WorkDir, it.Folder)
 		exists, ok := folderExists[it.Folder]
 		if !ok {
 			_, err := os.Stat(filepath.Join(cfg.WorkDir, it.Folder))
@@ -236,12 +234,12 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 			folderExists[it.Folder] = exists
 		}
 		it.FolderExists = exists
-		dir := photoDir
+		dir := subDir(eventDir, cfg.PhotoFolder)
 		if it.Kind == meta.KindVideo && cfg.VideoFolder != "" {
-			dir = siblingDir(photoDir, sanitize(cfg.VideoFolder))
+			dir = subDir(eventDir, cfg.VideoFolder)
 		}
 		if cfg.ExportFolder != "" {
-			exportDirs[siblingDir(photoDir, sanitize(cfg.ExportFolder))] = true
+			exportDirs[subDir(eventDir, cfg.ExportFolder)] = true
 		}
 		dest := filepath.Join(dir, it.Name)
 		it.Status = StatusNew
@@ -261,16 +259,6 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		taken[dest] = true
 		it.Dest = dest
 
-		g := groups[it.Date]
-		if g == nil {
-			g = &Group{Date: it.Date, Event: events[it.Date], Folder: photoDir}
-			groups[it.Date] = g
-		}
-		g.Count++
-		g.Bytes += it.Size
-		if !contains(g.Cameras, it.Camera) {
-			g.Cameras = append(g.Cameras, it.Camera)
-		}
 		if it.Status == StatusDuplicate {
 			p.Dupes++
 		} else {
@@ -279,24 +267,11 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		}
 		p.Items[i] = it
 	}
-	for _, g := range groups {
-		p.Groups = append(p.Groups, *g)
-	}
-	sort.Slice(p.Groups, func(i, j int) bool { return p.Groups[i].Date < p.Groups[j].Date })
 	for d := range exportDirs {
 		p.ExportDirs = append(p.ExportDirs, d)
 	}
 	sort.Strings(p.ExportDirs)
 	return p
-}
-
-func contains(s []string, v string) bool {
-	for _, x := range s {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 // uniqueName hängt _1, _2, … an, bis der Name weder existiert noch vergeben ist.

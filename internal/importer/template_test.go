@@ -30,14 +30,6 @@ func TestRenderTemplate(t *testing.T) {
 	}
 }
 
-func TestRenderTemplateMonthName(t *testing.T) {
-	got := RenderTemplate(`{Jahr}\{MonatName}\{Datum} {Event}`, "X", DayDate("2024-03-02"), "")
-	want := filepath.Join("2024", "März", "2024-03-02")
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 // Mehrere Tage mit gleichem Event → ein Ordner; Tage ohne Event → Monatsordner.
 func TestBuildPlanGrouping(t *testing.T) {
 	cfg := config.Default()
@@ -78,5 +70,28 @@ func TestValidateEvents(t *testing.T) {
 	}
 	if err := ValidateEvents(items, map[string]string{"2024-12-30": "Silvester", "2025-01-02": "Silvester"}); err == nil {
 		t.Error("jahresübergreifend sollte abgelehnt werden")
+	}
+}
+
+// Layout bestimmt die oberen Ebenen, Unterordner sind einzeln abschaltbar.
+func TestBuildPlanLayout(t *testing.T) {
+	items := []Item{{Name: "a.RAF", Model: "X-T2", Date: "2024-07-13", Kind: "raw"}}
+	cases := []struct {
+		layout, photo string
+		want          []string
+	}{
+		{config.LayoutCameraYear, "RAW", []string{"Fujifilm X-T2", "2024", "2024-07-13 Italien", "RAW"}},
+		{config.LayoutYearCamera, "RAW", []string{"2024", "Fujifilm X-T2", "2024-07-13 Italien", "RAW"}},
+		{config.LayoutYear, "", []string{"2024", "2024-07-13 Italien"}},
+	}
+	for _, c := range cases {
+		cfg := config.Default()
+		cfg.WorkDir = t.TempDir()
+		cfg.Layout, cfg.PhotoFolder = c.layout, c.photo
+		p := BuildPlan(items, cfg, map[string]string{"2024-07-13": "Italien"})
+		want := filepath.Join(append([]string{cfg.WorkDir}, append(c.want, "a.RAF")...)...)
+		if p.Items[0].Dest != want {
+			t.Errorf("%s: got %q, want %q", c.layout, p.Items[0].Dest, want)
+		}
 	}
 }

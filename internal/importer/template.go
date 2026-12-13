@@ -2,21 +2,8 @@ package importer
 
 import (
 	"path/filepath"
-	"strconv"
 	"strings"
 )
-
-var monthNames = [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni",
-	"Juli", "August", "September", "Oktober", "November", "Dezember"}
-
-// monthName macht aus "07" "Juli".
-func monthName(mm string) string {
-	n, err := strconv.Atoi(mm)
-	if err != nil || n < 1 || n > 12 {
-		return ""
-	}
-	return monthNames[n-1]
-}
 
 // FolderDate beschreibt, welches Datum im Ordnernamen steht. Das ist nicht
 // immer der Aufnahmetag: Ein mehrtägiges Event hat einen Zeitraum, und Tage
@@ -61,7 +48,7 @@ func RangeDate(start, end string) FolderDate {
 
 // RenderTemplate setzt die Platzhalter ein und liefert einen relativen Pfad.
 //
-//	{Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}
+//	{Kamera} {Jahr} {Monat} {Tag} {Datum} {Event}
 //
 // Ohne Event wird z. B. aus "{Datum} {Event}" einfach "2024-07-13".
 // Als Trenner sind \ und / erlaubt, damit dieselbe Vorlage auf Windows und macOS geht.
@@ -69,7 +56,6 @@ func RenderTemplate(tpl, camera string, d FolderDate, event string) string {
 	r := strings.NewReplacer(
 		"{Kamera}", camera,
 		"{Jahr}", d.Year,
-		"{MonatName}", monthName(d.Month),
 		"{Monat}", d.Month,
 		"{Tag}", d.Day,
 		"{Datum}", d.Label,
