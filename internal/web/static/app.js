@@ -142,20 +142,60 @@ document.addEventListener('keydown', (e) => {
 // --- Laufwerke ---
 // Gefundene Karten (Laufwerke mit DCIM-Ordner) werden als Vorschläge im
 // Quellfeld angezeigt (<datalist>). Freie Eingabe bleibt möglich.
+// --- Kamerakarten ---
+let drives = []; // gefundene Karten mit Kurzinfo (Größe, Kamera, Anzahl, Zeitraum)
+
+const cardTitle = (d) => d.camera || d.label || 'Kamerakarte';
+// Kartengrößen in "Hersteller-GB" (1 GB = 10⁹ Byte): So steht es auf der Karte – 128 GB statt 119,2.
+const fmtGB = (n, digits = 1) => (n >= 1e12
+  ? `${(n / 1e12).toLocaleString('de-DE', { maximumFractionDigits: digits })} TB`
+  : `${(n / 1e9).toLocaleString('de-DE', { maximumFractionDigits: digits })} GB`);
+// "13.07.2024", "25.10.–06.12.2026" oder "28.12.2025–03.01.2026"
+function fmtSpan(a, b) {
+  const de = (d) => d.split('-').reverse().join('.');
+  if (a === b) return de(a);
+  if (a.slice(0, 4) === b.slice(0, 4)) return `${de(a).slice(0, 6)}–${de(b)}`;
+  return `${de(a)}–${de(b)}`;
+}
+
 async function loadDrives() {
-  const drives = await api('/api/drives');
-  $('#drives').innerHTML = drives.map((d) => `<option value="${esc(d)}">Kamerakarte</option>`).join('');
+  drives = await api('/api/drives');
+  $('#drives').innerHTML = drives.map((d) => `<option value="${esc(d.path)}">${esc(cardTitle(d))}${d.size ? ` · ${fmtGB(d.size, 0)}` : ''}</option>`).join('');
   const src = $('#source');
   // Genau eine Karte gefunden und Feld leer oder mit einem nicht mehr vorhandenen Laufwerk → automatisch eintragen.
   if (drives.length === 1 && (!src.value || src.dataset.auto === '1')) {
-    src.value = drives[0];
+    src.value = drives[0].path;
     src.dataset.auto = '1';
   }
-  $('#scan-info').textContent = drives.length
-    ? `${drives.length} Karte${drives.length > 1 ? 'n' : ''} gefunden.`
-    : 'Keine Karte gefunden – Pfad eingeben oder Karte einstecken und ↻ drücken.';
+  $('#scan-info').classList.remove('error');
+  $('#scan-info').textContent = drives.length > 1
+    ? `${drives.length} Karten gefunden – im Feld auswählen.`
+    : drives.length ? '' : 'Keine Karte gefunden – Pfad eingeben oder Karte einstecken und ↻ drücken.';
+  renderCardInfo();
 }
-$('#source').oninput = (e) => { delete e.target.dataset.auto; };
+
+// Kurzinfo zur Karte, die gerade im Quellfeld steht. Bei einem eigenen Pfad: nichts.
+function renderCardInfo() {
+  const norm = (p) => p.trim().toLowerCase().replace(/[\\/]+$/, '');
+  const d = drives.find((x) => norm(x.path) === norm($('#source').value));
+  const box = $('#card-info');
+  box.hidden = !d;
+  if (!d) return;
+  const used = d.size - d.free;
+  const parts = [d.files
+    ? `${plural(d.files, 'Datei', 'Dateien')} vom ${fmtSpan(d.first, d.last)}`
+    : 'Keine Fotos oder Videos auf der Karte'];
+  if (d.size) parts.push(`${fmtGB(used)} von ${fmtGB(d.size, 0)} belegt`);
+  if (d.fs) parts.push(d.fs);
+  const pct = d.size ? Math.round((used / d.size) * 100) : 0;
+  box.innerHTML = `${ICON_CARD}
+    <div class="ci-text">
+      <div class="ci-title">${esc(cardTitle(d))}${d.label && d.camera ? ` <span class="muted">„${esc(d.label)}“</span>` : ''}<span class="mono muted">${esc(d.path)}</span></div>
+      <div class="muted num">${parts.join(' · ')}</div>
+    </div>
+    ${d.size ? `<div class="ci-bar" title="${pct} % belegt"><span style="width:${Math.max(2, pct)}%"></span></div>` : ''}`;
+}
+$('#source').oninput = (e) => { delete e.target.dataset.auto; renderCardInfo(); };
 $('#refresh-drives').onclick = loadDrives;
 
 // --- Vorschau als Explorer-Baum ---
@@ -185,6 +225,7 @@ function fmtDay(d) {
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+const ICON_CARD = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5h5l3 3v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-linejoin="round"/><path d="M5.5 3.5v2M7.5 3.5v2M9.5 3.5v2" stroke="currentColor" stroke-linecap="round"/></svg>';
 const ICON_FOLDER = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.2l1.5 1.6h7.3v7.4h-13z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-linejoin="round"/></svg>';
 const ICON_DAY = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5" fill="none" stroke="currentColor"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" stroke="currentColor"/></svg>';
 

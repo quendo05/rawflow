@@ -58,6 +58,15 @@ h3 { font-size: 14px; margin: 24px 0 8px; }
 .row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 16px 0; }
 label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; font-weight: 500; }
 .row label { margin-bottom: 0; }
+/* Kurzinfo zur gefundenen Karte unter dem Quellfeld */
+.card-info { display: flex; align-items: center; gap: 12px; max-width: 720px; margin: -8px 0 8px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.card-info .ico { width: 24px; height: 24px; flex: none; color: var(--accent); }
+.ci-text { min-width: 0; }
+.ci-title { font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.ci-title .mono { font-weight: normal; font-size: 13px; }
+.ci-text .muted { font-size: 13px; }
+.ci-bar { flex: none; width: 96px; height: 6px; margin-left: auto; border-radius: 3px; background: var(--line); overflow: hidden; }
+.ci-bar span { display: block; height: 100%; background: var(--accent); }
 input, select { font: inherit; padding: 4px 8px; height: 32px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); min-width: 224px; }
 input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 option { background: var(--surface); color: var(--fg); }
