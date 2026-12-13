@@ -39,6 +39,7 @@ type Item struct {
 	Camera       string    `json:"camera"`
 	Date         string    `json:"date"` // YYYY-MM-DD, Gruppierungsschlüssel
 	DateFromFile bool      `json:"dateFromFile"`
+	Orientation  int       `json:"orientation,omitempty"` // EXIF-Drehung für die Vorschau
 	Dest         string    `json:"dest"`
 	Status       Status    `json:"status"`
 	// Folder ist der Event-/Monatsordner relativ zum Arbeitsordner, also der
@@ -96,6 +97,8 @@ type Plan struct {
 	Existing []ExistingEvent `json:"existing"`
 	// Suggest: Datum → bestehendes Event, in dessen Zeitraum ein Tag ohne Event fällt.
 	Suggest map[string]string `json:"suggest"`
+	// ScanID setzt der Server: gehört zu den Vorschaubild-Adressen (/api/thumb?scan=…).
+	ScanID int `json:"scanId"`
 }
 
 // subDir hängt einen Unterordner an (RAW, Video, Export). Leerer Name = kein Unterordner.
@@ -144,6 +147,7 @@ func Scan(source string, cfg config.Config) ([]Item, error) {
 			Date:         m.Taken.Format("2006-01-02"),
 			DateFromFile: m.DateFromFile,
 			ModTime:      fi.ModTime(),
+			Orientation:  m.Orientation,
 		})
 		return nil
 	})

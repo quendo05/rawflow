@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
+	"github.com/quendo05/rawflow/internal/meta"
 )
 
 // //go:embed packt den Ordner static zur Compile-Zeit in die Binärdatei.
@@ -25,9 +27,11 @@ var staticFS embed.FS
 type Server struct {
 	cfg *config.Store
 
-	mu    sync.Mutex
-	items []importer.Item // Ergebnis des letzten Scans
-	job   *importer.Job
+	mu     sync.Mutex
+	items  []importer.Item // Ergebnis des letzten Scans
+	plan   importer.Plan   // zuletzt berechneter Plan (für Vorschaubilder)
+	scanID int             // zählt Scans hoch, damit der Browser Vorschaubilder cachen kann
+	job    *importer.Job
 }
 
 // New baut den HTTP-Handler mit allen Routen.
@@ -43,6 +47,7 @@ func New(cfg *config.Store) http.Handler {
 	mux.HandleFunc("POST /api/import", s.postImport)
 	mux.HandleFunc("GET /api/import/status", s.getStatus)
 	mux.HandleFunc("POST /api/import/cancel", s.postCancel)
+	mux.HandleFunc("GET /api/thumb", s.getThumb)
 
 	sub, _ := fs.Sub(staticFS, "static")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
@@ -124,10 +129,14 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	plan := importer.BuildPlan(items, cfg, req.Events)
 	s.mu.Lock()
 	s.items = items
+	s.scanID++
+	plan.ScanID = s.scanID
+	s.plan = plan
 	s.mu.Unlock()
-	writeJSON(w, importer.BuildPlan(items, cfg, req.Events))
+	writeJSON(w, plan)
 }
 
 func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +149,47 @@ func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, importer.BuildPlan(items, s.cfg.Get(), req.Events))
+	plan := importer.BuildPlan(items, s.cfg.Get(), req.Events)
+	s.mu.Lock()
+	plan.ScanID = s.scanID
+	s.plan = plan
+	s.mu.Unlock()
+	writeJSON(w, plan)
+}
+
+// getThumb liefert das eingebettete Vorschaubild einer Datei aus dem letzten Scan.
+// Absichtlich nur per Nummer (?scan=…&i=…) und nie per Pfad: Sonst könnte jede
+// Webseite über diesen lokalen Server beliebige Dateien vom PC lesen.
+func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
+	scan, err1 := strconv.Atoi(r.URL.Query().Get("scan"))
+	i, err2 := strconv.Atoi(r.URL.Query().Get("i"))
+	s.mu.Lock()
+	ok := err1 == nil && err2 == nil && scan == s.scanID && i >= 0 && i < len(s.plan.Items)
+	var it importer.Item
+	if ok {
+		it = s.plan.Items[i]
+	}
+	s.mu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	// Schon importiert? Dann von der Platte lesen – schneller als von der Karte.
+	path := it.Src
+	if it.Status == importer.StatusDuplicate {
+		if _, err := os.Stat(it.Dest); err == nil {
+			path = it.Dest
+		}
+	}
+	b, err := meta.Thumbnail(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	// Gleiche Scan-Nummer + Index = gleiche Datei, der Browser darf also cachen.
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	_, _ = w.Write(b)
 }
 
 func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
