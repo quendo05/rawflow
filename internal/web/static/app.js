@@ -160,7 +160,16 @@ $('#refresh-drives').onclick = loadDrives;
 // der an den Server geht; der Server rechnet daraus die Ordner, wir zeichnen sie nur.
 let lastPlan = null;
 const selected = new Set();   // ausgewählte Tage (YYYY-MM-DD)
-const collapsed = new Set();  // eingeklappte Ordner (Pfad)
+const collapsed = new Set();  // von Hand eingeklappte Ordner (Pfad)
+const expanded = new Set();   // von Hand aufgeklappte, komplett importierte Ordner
+
+// Komplett importierte Event-/Monatsordner sind standardmäßig zu – so sieht man
+// auf einen Blick, was neu ist. Jahres- und Kameraordner bleiben offen.
+const startsClosed = (node) => node.leaf && node.files > 0 && node.fresh === 0;
+const isOpenNode = (node) => (startsClosed(node) ? expanded.has(node.path) : !collapsed.has(node.path));
+function toggleNode(node) {
+  if (startsClosed(node)) toggle(expanded, node.path); else toggle(collapsed, node.path);
+}
 const openDays = new Set();   // aufgeklappte Tage (Dateiliste sichtbar)
 let visibleDays = [];         // Reihenfolge der Tage im Baum, für Shift-Klick
 let anchor = null;            // letzter angeklickter Tag, für Shift-Klick
@@ -312,14 +321,15 @@ function toggle(set, key) {
 }
 
 function folderRow(node, depth) {
-  const isOpen = !collapsed.has(node.path);
+  const isOpen = isOpenNode(node);
   const hasContent = node.children.size > 0 || node.days.size > 0;
   const onlyExisting = node.existing && node.files === 0; // bestehendes Event ohne neue Dateien
   const canRename = node.event && !node.exists; // bestehende Ordner werden nie umbenannt (Lightroom!)
   const meta = [];
   if (node.event) meta.push(eventRange(node));
   if (onlyExisting) meta.push(`vorhanden · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
-  else if (node.existing) meta.push(node.fresh ? `${node.fresh} neu` : 'bereits importiert', `bisher ${node.existing.files}`);
+  else if (startsClosed(node)) meta.push(`${plural(node.days.size, 'Tag', 'Tage')} · bereits importiert`);
+  else if (node.existing) meta.push(`${node.fresh} neu`, `bisher ${node.existing.files}`);
   else meta.push(countText(node.fresh, node.files));
   const title = canRename ? 'Doppelklick zum Umbenennen'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
@@ -328,7 +338,7 @@ function folderRow(node, depth) {
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
     ${node.leaf && !node.exists ? '<span class="badge">neuer Ordner</span>' : ''}
     <span class="meta num">${meta.filter(Boolean).join(' · ')}</span>`);
-  if (hasContent) el.querySelector('.chev').onclick = () => toggle(collapsed, node.path);
+  if (hasContent) el.querySelector('.chev').onclick = () => toggleNode(node);
   if (canRename) {
     el.querySelector('.label').ondblclick = () => {
       const label = el.querySelector('.label');
@@ -407,7 +417,7 @@ function fileRow(f, depth) {
 
 function renderNode(node, depth, box) {
   box.append(folderRow(node, depth));
-  if (collapsed.has(node.path)) return;
+  if (!isOpenNode(node)) return;
   renderInner(node, depth + 1, box);
 }
 
