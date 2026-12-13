@@ -28,8 +28,9 @@ E:\Fotos\
 - Einzelne Tage lassen sich überspringen: Sie bleiben auf der Karte und erscheinen beim nächsten Einlesen wieder als neu
 - Import-Historie: Lokal gelöschte Fotos (Ausschuss) gelten beim nächsten Einlesen nicht wieder als neu,
   sondern als „gelöscht“ – zurückholen nur auf Wunsch. Die Historie (`rawflow.history.json` neben der
-  Config) räumt sich selbst auf: Was von einer Karte verschwindet, fliegt raus; formatierte Karten
-  erkennt rawflow an der neuen Seriennummer, deren alte Einträge verschwinden nach 6 Monaten
+  Config) räumt sich selbst auf: Was von einer Karte verschwindet, fliegt raus (Karten erkennt rawflow
+  an der Seriennummer – manche Kameras wie die X-T2 vergeben keine, dann gilt nur die nächste Regel);
+  Einträge, die 6 Monate auf keiner Karte mehr gesehen wurden, verschwinden ebenfalls
 - Einstellbar: Ordnerebenen (Kamera \ Jahr, Jahr \ Kamera, Jahr), Tage ohne Event pro Monat
   oder pro Tag, Namen der Unterordner für Fotos, Videos und Exporte
 - Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)
