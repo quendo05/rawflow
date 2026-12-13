@@ -45,6 +45,7 @@
             <span><kbd>Klick</kbd> Tag auswählen</span>
             <span><kbd>Strg</kbd> + <kbd>Klick</kbd> mehrere</span>
             <span><kbd>Shift</kbd> + <kbd>Klick</kbd> Bereich</span>
+            <span><kbd>↑</kbd> <kbd>↓</kbd> mit Tastatur</span>
             <span>Tage auf einen Ordner ziehen</span>
           </div>
           <form id="sel-actions" class="sel-actions" hidden>
@@ -56,60 +57,97 @@
           </form>
           <p id="sel-error" class="error" hidden></p>
         </div>
-        <div id="tree" class="tree"></div>
+        <div id="tree" class="tree" tabindex="0" aria-label="Zielordner und Aufnahmetage"></div>
       </div>
     </div>
 
-    <div id="progress" hidden>
-      <h2>Import</h2>
-      <progress id="bar" max="1" value="0"></progress>
-      <p id="progress-text"></p>
-      <button id="cancel">Abbrechen</button>
-      <ul id="errors" class="errors"></ul>
+
+    <div id="progress" class="panel" hidden>
+      <div class="panel-head">
+        <h2 id="progress-title">Import läuft</h2>
+        <button id="cancel">Abbrechen</button>
+      </div>
+      <div class="panel-body">
+        <progress id="bar" max="1" value="0"></progress>
+        <p id="progress-text" class="num"></p>
+        <ul id="errors" class="errors"></ul>
+      </div>
     </div>
   </section>
 
   <section id="tab-settings" hidden>
     <form id="settings">
-      <label>Standard-Quelle (SD-Karte)
-        <input name="source" placeholder="F:\">
-      </label>
-      <label>Arbeitsordner
-        <input name="workDir" placeholder="E:\Fotos">
-      </label>
-      <label>Ordnervorlage
-        <select id="template-preset"></select>
-      </label>
-      <label id="template-custom" hidden>Eigene Vorlage
-        <input name="template">
-        <small>Platzhalter: {Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}</small>
-      </label>
-      <label>Tage ohne Event
-        <select name="noEventGrouping">
-          <option value="month">pro Monat zusammenfassen (z. B. 2024-07)</option>
-          <option value="day">pro Tag (z. B. 2024-07-13)</option>
-        </select>
-      </label>
-      <div class="row">
-        <label>Video-Ordner
-          <input name="videoFolder" placeholder="leer = zu den Fotos">
-        </label>
-        <label>Export-Ordner (leer anlegen)
-          <input name="exportFolder" placeholder="leer = nicht anlegen">
-        </label>
+      <div class="panel">
+        <div class="panel-head"><h2>Quelle und Ziel</h2></div>
+        <div class="panel-body grid-2">
+          <label>Standard-Quelle (SD-Karte)
+            <input name="source" placeholder="F:\">
+            <small>Leer lassen, wenn die Karte automatisch erkannt werden soll.</small>
+          </label>
+          <label>Arbeitsordner
+            <input name="workDir" placeholder="E:\Fotos">
+            <small>Hierhin wird importiert.</small>
+          </label>
+        </div>
       </div>
-      <p class="muted">Beispiel:</p>
-      <pre id="template-example"></pre>
-      <label>Archiv (NAS, für später)
-        <input name="archiveDir" placeholder="\\nas\fotos">
-      </label>
-      <h3>Kameranamen</h3>
-      <p class="muted">EXIF-Modell (wie es in der Datei steht) → Ordnername.</p>
-      <table id="cameras"><thead><tr><th>EXIF-Modell</th><th>Name</th><th></th></tr></thead><tbody></tbody></table>
-      <button type="button" id="add-camera">+ Kamera</button>
-      <div class="row">
-        <button type="submit" class="primary">Speichern</button>
-        <span id="saved" class="muted"></span>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Ordnerstruktur</h2></div>
+        <div class="panel-body">
+          <div class="grid-2">
+            <label>Ordnervorlage
+              <select id="template-preset"></select>
+            </label>
+            <label>Tage ohne Event
+              <select name="noEventGrouping">
+                <option value="month">pro Monat zusammenfassen (2024-07)</option>
+                <option value="day">pro Tag (2024-07-13)</option>
+              </select>
+            </label>
+          </div>
+          <label id="template-custom" hidden>Eigene Vorlage
+            <input name="template">
+            <small>Platzhalter: {Kamera} {Jahr} {Monat} {MonatName} {Tag} {Datum} {Event}</small>
+          </label>
+          <div class="grid-2">
+            <label>Video-Ordner
+              <input name="videoFolder" placeholder="leer = zu den Fotos">
+            </label>
+            <label>Export-Ordner (wird leer angelegt)
+              <input name="exportFolder" placeholder="leer = nicht anlegen">
+            </label>
+          </div>
+          <div class="example">
+            <div class="example-title">Beispiel</div>
+            <pre id="template-example"></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Kameranamen</h2>
+          <button type="button" id="add-camera">Kamera hinzufügen</button>
+        </div>
+        <div class="panel-body">
+          <p class="muted">EXIF-Modell, wie es in der Datei steht, und der Ordnername, den rawflow dafür verwendet.</p>
+          <table id="cameras"><thead><tr><th>EXIF-Modell</th><th>Ordnername</th><th></th></tr></thead><tbody></tbody></table>
+          <p id="cameras-empty" class="empty" hidden>Keine Zuordnungen – Ordner heißen dann wie das EXIF-Modell.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Archiv <span class="muted">(kommt in v2)</span></h2></div>
+        <div class="panel-body">
+          <label>NAS-Freigabe
+            <input name="archiveDir" placeholder="\\nas\fotos">
+          </label>
+        </div>
+      </div>
+
+      <div class="savebar">
+        <span id="saved" class="muted">Alle Änderungen gespeichert.</span>
+        <button type="submit" id="save" class="primary" disabled>Speichern</button>
       </div>
     </form>
   </section>

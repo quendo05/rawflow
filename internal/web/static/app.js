@@ -84,13 +84,37 @@ function selectPreset(tpl) {
 
 // --- Einstellungen ---
 let config = {};
+
+// Speicherzustand: Der Button ist nur aktiv, wenn es ungespeicherte Änderungen gibt.
+function setSaveState(state, msg) {
+  const label = $('#saved');
+  label.classList.toggle('error', state === 'error');
+  label.classList.toggle('dirty', state === 'dirty');
+  label.textContent = msg || {
+    clean: 'Alle Änderungen gespeichert.',
+    dirty: 'Ungespeicherte Änderungen',
+    saving: 'Speichere …',
+  }[state];
+  $('#save').disabled = state !== 'dirty' && state !== 'error';
+}
+const markDirty = () => setSaveState('dirty');
+$('#settings').addEventListener('input', markDirty);
+$('#settings').addEventListener('change', markDirty);
+
+function updateCamerasEmpty() {
+  const empty = !$('#cameras tbody').children.length;
+  $('#cameras').hidden = empty;
+  $('#cameras-empty').hidden = !empty;
+}
 function cameraRow(model = '', name = '') {
   const tr = document.createElement('tr');
-  tr.innerHTML = `<td><input class="cam-model" value="${esc(model)}"></td>
-    <td><input class="cam-name" value="${esc(name)}"></td>
-    <td><button type="button">✕</button></td>`;
-  tr.querySelector('button').onclick = () => tr.remove();
+  tr.innerHTML = `<td><input class="cam-model" value="${esc(model)}" placeholder="z. B. X-T2"></td>
+    <td><input class="cam-name" value="${esc(name)}" placeholder="z. B. Fujifilm X-T2"></td>
+    <td class="actions"><button type="button" class="ghost" title="Zuordnung entfernen">Entfernen</button></td>`;
+  tr.querySelector('button').onclick = () => { tr.remove(); updateCamerasEmpty(); markDirty(); };
   $('#cameras tbody').append(tr);
+  updateCamerasEmpty();
+  return tr;
 }
 async function loadConfig() {
   config = await api('/api/config');
@@ -100,9 +124,11 @@ async function loadConfig() {
   selectPreset(f.template.value);
   $('#cameras tbody').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
+  updateCamerasEmpty();
   if (!$('#source').value) $('#source').value = config.source || '';
+  setSaveState('clean');
 }
-$('#add-camera').onclick = () => cameraRow();
+$('#add-camera').onclick = () => { cameraRow().querySelector('input').focus(); markDirty(); };
 $('#settings').onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
@@ -111,6 +137,7 @@ $('#settings').onsubmit = async (e) => {
     const m = tr.querySelector('.cam-model').value.trim();
     if (m) cameras[m] = tr.querySelector('.cam-name').value.trim();
   });
+  setSaveState('saving');
   try {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
@@ -118,10 +145,16 @@ $('#settings').onsubmit = async (e) => {
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value,
     });
-    $('#saved').textContent = 'Gespeichert.';
-  } catch (err) { $('#saved').textContent = err.message; }
-  setTimeout(() => ($('#saved').textContent = ''), 3000);
+    setSaveState('clean');
+  } catch (err) { setSaveState('error', `Nicht gespeichert: ${err.message}`); }
 };
+// Strg+S speichert, wie in Desktop-Programmen gewohnt.
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && !$('#tab-settings').hidden) {
+    e.preventDefault();
+    if (!$('#save').disabled) $('#settings').requestSubmit();
+  }
+});
 
 // --- Laufwerke ---
 // Gefundene Karten (Laufwerke mit DCIM-Ordner) werden als Vorschläge im
@@ -293,14 +326,16 @@ function folderRow(node, depth) {
 function dayRow(day, depth) {
   visibleDays.push(day.date);
   const isOpen = openDays.has(day.key);
-  const el = row(`day${selected.has(day.date) ? ' sel' : ''}${day.fresh ? '' : ' done'}`, depth, `
+  const el = row(`day${selected.has(day.date) ? ' sel' : ''}${day.fresh ? '' : ' done'}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Dateien anzeigen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
     <span class="meta num">${countText(day.fresh, day.files.length)} · ${fmtBytes(day.bytes)}</span>`);
   el.draggable = true;
+  el.dataset.date = day.date;
   el.querySelector('.chev').onclick = (e) => { e.stopPropagation(); toggle(openDays, day.key); };
   // Auswahl wie im Explorer: Klick = nur dieser, Strg = umschalten, Shift = Bereich.
   el.onclick = (e) => {
+    cursor = day.date;
     if (e.shiftKey && anchor) {
       const a = visibleDays.indexOf(anchor);
       const b = visibleDays.indexOf(day.date);
@@ -391,6 +426,46 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// Tastatur im Baum (wenn er den Fokus hat):
+// ↑/↓ = Tag wechseln, Shift+↑/↓ = Auswahl erweitern, Leertaste = Tag an/abwählen,
+// Strg+A = alle Tage, Enter = Eventname eingeben.
+let cursor = null;
+$('#tree').addEventListener('keydown', (e) => {
+  if (e.target !== $('#tree') || !visibleDays.length) return;
+  const i = visibleDays.indexOf(cursor);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const next = visibleDays[Math.max(0, Math.min(visibleDays.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    cursor = next;
+    if (e.shiftKey) {
+      anchor ||= next;
+      const a = visibleDays.indexOf(anchor);
+      const b = visibleDays.indexOf(next);
+      selected.clear();
+      visibleDays.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((d) => selected.add(d));
+    } else {
+      selected.clear();
+      selected.add(next);
+      anchor = next;
+    }
+  } else if (e.key === ' ' && cursor) {
+    e.preventDefault();
+    if (selected.has(cursor)) selected.delete(cursor); else selected.add(cursor);
+    anchor = cursor;
+  } else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    visibleDays.forEach((d) => selected.add(d));
+  } else if (e.key === 'Enter' && selected.size) {
+    e.preventDefault();
+    $('#event-name').focus();
+    return;
+  } else {
+    return;
+  }
+  renderPlan(lastPlan);
+  $('#tree .node.cursor')?.scrollIntoView({ block: 'nearest' });
+});
+
 function updateSummary(plan) {
   const nothing = plan.new === 0;
   $('#sum-new').textContent = nothing ? '' : plan.new.toLocaleString('de-DE');
@@ -445,32 +520,53 @@ $('#scan').onclick = async () => {
 // --- Import ---
 let timer;
 $('#start').onclick = async () => {
+  const btn = $('#start');
+  btn.disabled = true;
   try {
     await api('/api/import', { events });
     $('#preview').hidden = true;
     $('#progress').hidden = false;
+    $('#progress').className = 'panel';
+    $('#progress-title').textContent = 'Import läuft';
     $('#cancel').hidden = false;
+    $('#cancel').disabled = false;
     timer = setInterval(poll, 500);
     poll();
-  } catch (err) { showError('#sum-error', err.message); }
+  } catch (err) {
+    showError('#sum-error', err.message);
+    btn.disabled = false;
+  }
 };
-$('#cancel').onclick = () => api('/api/import/cancel', {});
+$('#cancel').onclick = () => {
+  $('#cancel').disabled = true;
+  $('#cancel').textContent = 'Wird abgebrochen …';
+  api('/api/import/cancel', {});
+};
 
 async function poll() {
   const p = await api('/api/import/status');
+  const errors = p.errors || [];
   $('#bar').value = p.totalBytes ? p.bytes / p.totalBytes : (p.total ? p.done / p.total : 0);
-  let text = `${p.done} / ${p.total} Dateien · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
+  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} Dateien · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
   if (p.current) text += ` · ${p.current}`;
   if (p.finished) {
     clearInterval(timer);
     $('#cancel').hidden = true;
-    $('#bar').value = p.cancelled ? $('#bar').value : 1;
-    const ok = p.done - p.skipped - (p.errors || []).length;
-    text = p.cancelled ? 'Abgebrochen. ' : 'Fertig – alle Kopien per SHA-256 geprüft. ';
-    text += `${ok} kopiert, ${p.skipped} übersprungen (identisch vorhanden), ${(p.errors || []).length} Fehler.`;
+    $('#cancel').textContent = 'Abbrechen';
+    if (!p.cancelled) $('#bar').value = 1;
+    const ok = p.done - p.skipped - errors.length;
+    const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
+    $('#progress').className = `panel ${state}`;
+    $('#progress-title').textContent = {
+      done: 'Import abgeschlossen',
+      failed: `Import mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
+      cancelled: 'Import abgebrochen',
+    }[state];
+    text = `${ok.toLocaleString('de-DE')} kopiert und per SHA-256 geprüft · ${p.skipped.toLocaleString('de-DE')} übersprungen (identisch vorhanden)`;
+    $('#start').disabled = false;
   }
   $('#progress-text').textContent = text;
-  $('#errors').innerHTML = (p.errors || []).map((e) => `<li>${esc(e)}</li>`).join('');
+  $('#errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
 }
 
 setupPresets();
