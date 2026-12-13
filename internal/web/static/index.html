@@ -28,23 +28,35 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
+      <!-- Was passiert beim Import? Immer sichtbar über dem Baum. -->
+      <div class="summary">
+        <div class="summary-text">
+          <div><strong id="sum-new" class="num"></strong> <span id="sum-label"></span></div>
+          <div id="sum-detail" class="muted"></div>
+        </div>
+        <button id="start" class="primary">Importieren</button>
+      </div>
+      <p id="sum-error" class="error" hidden></p>
+
       <div class="explorer">
-        <div class="toolbar">
-          <button id="new-folder" disabled>Neuer Ordner</button>
-          <button id="remove-folder" disabled>Aus Ordner nehmen</button>
-          <form id="new-folder-form" hidden>
-            <input id="new-folder-name" placeholder="Name, z. B. Italien">
-            <button type="submit" class="primary">Anlegen</button>
-            <button type="button" id="new-folder-cancel">Abbrechen</button>
+        <!-- Auswahlleiste: ohne Auswahl Bedienhinweis, mit Auswahl die Aktionen -->
+        <div class="selbar">
+          <div id="sel-hint" class="sel-hint">
+            <span><kbd>Klick</kbd> Tag auswählen</span>
+            <span><kbd>Strg</kbd> + <kbd>Klick</kbd> mehrere</span>
+            <span><kbd>Shift</kbd> + <kbd>Klick</kbd> Bereich</span>
+            <span>Tage auf einen Ordner ziehen</span>
+          </div>
+          <form id="sel-actions" class="sel-actions" hidden>
+            <span id="sel-count" class="num"></span>
+            <input id="event-name" placeholder="Eventname, z. B. Italien" autocomplete="off">
+            <button type="submit" id="make-event">Als Event zusammenfassen</button>
+            <button type="button" id="remove-event">Aus Event nehmen</button>
+            <button type="button" id="clear-sel" class="ghost" title="Auswahl aufheben (Esc)">Auswahl aufheben</button>
           </form>
-          <span id="sel-info" class="muted"></span>
+          <p id="sel-error" class="error" hidden></p>
         </div>
         <div id="tree" class="tree"></div>
-      </div>
-      <p class="muted hint">Tage anklicken (Strg/Shift für mehrere) und auf einen Ordner ziehen. Doppelklick auf einen Event-Ordner benennt ihn um.</p>
-      <div class="row">
-        <button id="start" class="primary">Importieren</button>
-        <span id="summary" class="muted"></span>
       </div>
     </div>
 

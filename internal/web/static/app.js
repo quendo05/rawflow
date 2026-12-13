@@ -158,61 +158,88 @@ function fmtDay(d) {
   const [y, m, dd] = d.split('-');
   return `${WEEKDAYS[new Date(+y, +m - 1, +dd).getDay()]}, ${dd}.${m}.${y}`;
 }
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-const ICON_FOLDER = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.2l1.5 1.6h7.3v7.4h-13z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-linejoin="round"/></svg>';
+const ICON_FOLDER = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.2l1.5 1.6h7.3v7.4h-13z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-linejoin="round"/></svg>';
 const ICON_DAY = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5" fill="none" stroke="currentColor"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" stroke="currentColor"/></svg>';
 
-async function refreshPlan() {
-  renderPlan(await api('/api/plan', { events }));
+function showError(id, msg) {
+  const el = $(id);
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+// Änderungen an events erst lokal ausprobieren; lehnt der Server ab
+// (z. B. Event über Jahresgrenze), wird der alte Stand wiederhergestellt.
+async function applyEvents(change) {
+  const backup = { ...events };
+  change();
+  try {
+    renderPlan(await api('/api/plan', { events }));
+    showError('#sel-error', '');
+  } catch (err) {
+    for (const k of Object.keys(events)) delete events[k];
+    Object.assign(events, backup);
+    showError('#sel-error', err.message);
+  }
 }
 
 function assign(dates, name) {
-  for (const d of dates) {
-    if (name) events[d] = name; else delete events[d];
-  }
-  refreshPlan();
+  return applyEvents(() => {
+    for (const d of dates) {
+      if (name) events[d] = name; else delete events[d];
+    }
+  });
 }
 
 function renameEvent(oldName, newName) {
   newName = newName.trim();
   if (!newName || newName === oldName) return renderPlan(lastPlan);
-  for (const d of Object.keys(events)) if (events[d] === oldName) events[d] = newName;
-  refreshPlan();
+  return applyEvents(() => {
+    for (const d of Object.keys(events)) if (events[d] === oldName) events[d] = newName;
+  });
 }
 
 // Aus den flachen Dateien einen Baum bauen: Ordner → Unterordner → Tage → Dateien.
 function buildTree(plan) {
-  const mk = (name, path) => ({ name, path, children: new Map(), days: new Map(), leaf: false, event: '', files: 0, subs: new Set() });
+  const mk = (name, path) => ({
+    name, path, children: new Map(), days: new Map(),
+    leaf: false, event: '', exists: true, files: 0, fresh: 0,
+  });
   const root = mk(plan.root, '');
   for (const it of plan.items || []) {
+    const isNew = it.status !== 'vorhanden';
     let node = root;
-    node.files++;
     for (const part of it.folder.split(/[\\/]/).filter((p) => p && p !== '.')) {
       if (!node.children.has(part)) node.children.set(part, mk(part, `${node.path}\\${part}`));
       node = node.children.get(part);
       node.files++;
+      if (isNew) node.fresh++;
     }
     node.leaf = true;
     node.event = it.event || '';
-    const parts = it.dest.split(/[\\/]/);
-    node.subs.add(parts[parts.length - 2]); // RAW, Video, …
-    if (!node.days.has(it.date)) node.days.set(it.date, { date: it.date, key: `${node.path}|${it.date}`, files: [], bytes: 0, parent: node });
+    node.exists = it.folderExists;
+    if (!node.days.has(it.date)) node.days.set(it.date, { date: it.date, key: `${node.path}|${it.date}`, files: [], fresh: 0, bytes: 0, parent: node });
     const day = node.days.get(it.date);
     day.files.push(it);
     day.bytes += it.size;
+    if (isNew) day.fresh++;
   }
   return root;
 }
 
+const byName = (a, b) => a.name.localeCompare(b.name);
+const byDate = (a, b) => a.date.localeCompare(b.date);
+
 function row(cls, depth, html) {
   const el = document.createElement('div');
   el.className = `node ${cls}`;
-  el.style.paddingLeft = `${depth * 20 + 8}px`;
+  el.style.paddingLeft = `${depth * 24 + 8}px`;
   el.innerHTML = html;
   return el;
 }
 
-// Ziehen und Ablegen: Ablage auf einem Ordner (oder einem Tag darin) verschiebt die Tage dorthin.
+// Ablage auf einem Ordner (oder einem Tag darin) verschiebt die gezogenen Tage dorthin.
 // Event-Ordner → Tage bekommen dieses Event. Monats-/Jahresordner → Tage verlieren ihr Event.
 function dropTarget(el, node) {
   el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop'); });
@@ -225,18 +252,26 @@ function dropTarget(el, node) {
   });
 }
 
+// Zählt, wie viele Dateien neu sind – "12 neu" bzw. "bereits importiert".
+function countText(fresh, total) {
+  if (fresh === 0) return 'bereits importiert';
+  if (fresh === total) return plural(total, 'Datei', 'Dateien');
+  return `${fresh} neu · ${total - fresh} vorhanden`;
+}
+
+function toggle(set, key) {
+  if (set.has(key)) set.delete(key); else set.add(key);
+  renderPlan(lastPlan);
+}
+
 function folderRow(node, depth) {
   const isOpen = !collapsed.has(node.path);
-  const subs = node.leaf ? [...node.subs, config.exportFolder].filter(Boolean) : [];
-  const el = row(`folder${node.event ? ' event' : ''}`, depth, `
+  const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}`, depth, `
     <span class="chev">${isOpen ? '▾' : '▸'}</span>${ICON_FOLDER}
-    <span class="label" title="${node.event ? 'Doppelklick zum Umbenennen' : ''}">${esc(node.name)}</span>
-    ${subs.length ? `<span class="subs">${esc([...new Set(subs)].join(' · '))}</span>` : ''}
-    <span class="meta">${node.files} Dateien</span>`);
-  el.querySelector('.chev').onclick = () => {
-    if (isOpen) collapsed.add(node.path); else collapsed.delete(node.path);
-    renderPlan(lastPlan);
-  };
+    <span class="label" ${node.event ? 'title="Doppelklick zum Umbenennen"' : ''}>${esc(node.name)}</span>
+    ${node.leaf && !node.exists ? '<span class="badge">neuer Ordner</span>' : ''}
+    <span class="meta num">${countText(node.fresh, node.files)}</span>`);
+  el.querySelector('.chev').onclick = () => toggle(collapsed, node.path);
   if (node.event) {
     el.querySelector('.label').ondblclick = () => {
       const label = el.querySelector('.label');
@@ -257,19 +292,13 @@ function folderRow(node, depth) {
 
 function dayRow(day, depth) {
   visibleDays.push(day.date);
-  const dupes = day.files.filter((f) => f.status === 'vorhanden').length;
   const isOpen = openDays.has(day.key);
-  const el = row(`day${selected.has(day.date) ? ' sel' : ''}`, depth, `
-    <span class="chev">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
+  const el = row(`day${selected.has(day.date) ? ' sel' : ''}${day.fresh ? '' : ' done'}`, depth, `
+    <span class="chev" title="Dateien anzeigen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
-    ${dupes ? `<span class="subs">${dupes} schon vorhanden</span>` : ''}
-    <span class="meta">${day.files.length} Dateien · ${fmtBytes(day.bytes)}</span>`);
+    <span class="meta num">${countText(day.fresh, day.files.length)} · ${fmtBytes(day.bytes)}</span>`);
   el.draggable = true;
-  el.querySelector('.chev').onclick = (e) => {
-    e.stopPropagation();
-    if (isOpen) openDays.delete(day.key); else openDays.add(day.key);
-    renderPlan(lastPlan);
-  };
+  el.querySelector('.chev').onclick = (e) => { e.stopPropagation(); toggle(openDays, day.key); };
   // Auswahl wie im Explorer: Klick = nur dieser, Strg = umschalten, Shift = Bereich.
   el.onclick = (e) => {
     if (e.shiftKey && anchor) {
@@ -281,10 +310,12 @@ function dayRow(day, depth) {
       if (selected.has(day.date)) selected.delete(day.date); else selected.add(day.date);
       anchor = day.date;
     } else {
+      const only = selected.size === 1 && selected.has(day.date);
       selected.clear();
-      selected.add(day.date);
+      if (!only) selected.add(day.date); // nochmal klicken hebt die Auswahl auf
       anchor = day.date;
     }
+    showError('#sel-error', '');
     renderPlan(lastPlan);
   };
   el.addEventListener('dragstart', (e) => {
@@ -298,80 +329,117 @@ function dayRow(day, depth) {
 }
 
 function fileRow(f, depth) {
-  const sub = f.dest.split(/[\\/]/).slice(-2, -1)[0];
-  return row('file', depth, `
-    <span class="chev"></span><span class="label">${esc(f.name)}</span>
-    <span class="subs">${esc(sub)}${f.dateFromFile ? ' · Datum aus Datei' : ''}</span>
-    <span class="meta status-${f.status}">${f.status === 'neu' ? fmtBytes(f.size) : f.status}</span>`);
+  return row(`file${f.status === 'vorhanden' ? ' done' : ''}`, depth, `
+    <span class="chev"></span><span class="label mono">${esc(f.name)}</span>
+    ${f.dateFromFile ? '<span class="badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}
+    <span class="meta num">${f.status === 'neu' ? fmtBytes(f.size) : f.status === 'vorhanden' ? 'bereits vorhanden' : 'Namenskonflikt – bekommt Suffix'}</span>`);
 }
 
 function renderNode(node, depth, box) {
   box.append(folderRow(node, depth));
   if (collapsed.has(node.path)) return;
-  for (const child of [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name))) {
-    renderNode(child, depth + 1, box);
-  }
-  for (const day of [...node.days.values()].sort((a, b) => a.date.localeCompare(b.date))) {
-    box.append(dayRow(day, depth + 1));
-    if (openDays.has(day.key)) day.files.forEach((f) => box.append(fileRow(f, depth + 2)));
+  renderInner(node, depth + 1, box);
+}
+
+function renderInner(node, depth, box) {
+  for (const child of [...node.children.values()].sort(byName)) renderNode(child, depth, box);
+  for (const day of [...node.days.values()].sort(byDate)) {
+    box.append(dayRow(day, depth));
+    if (openDays.has(day.key)) day.files.forEach((f) => box.append(fileRow(f, depth + 1)));
   }
 }
 
-function updateToolbar() {
+// Oberste Ebene (meist die Kamera) als zuklappbarer Bereich: "E:\Fotos \ Fujifilm X-T2".
+function renderSection(root, top, box) {
+  const isOpen = !collapsed.has(top.path);
+  const head = document.createElement('div');
+  head.className = 'section-head';
+  head.innerHTML = `<span class="chev">${isOpen ? '▾' : '▸'}</span>
+    <span class="crumb mono">${esc(root.name)}</span><span class="sep">\\</span><span class="label">${esc(top.name)}</span>
+    <span class="meta num">${countText(top.fresh, top.files)}</span>`;
+  head.onclick = () => toggle(collapsed, top.path);
+  box.append(head);
+  if (isOpen) renderInner(top, 0, box);
+}
+
+function updateSelbar() {
   const n = selected.size;
-  $('#sel-info').textContent = n ? `${n} Tag${n > 1 ? 'e' : ''} ausgewählt` : '';
-  $('#new-folder').disabled = n === 0;
-  $('#remove-folder').disabled = ![...selected].some((d) => events[d]);
+  $('#sel-hint').hidden = n > 0;
+  $('#sel-actions').hidden = n === 0;
+  if (!n) return;
+  $('#sel-count').textContent = `${plural(n, 'Tag', 'Tage')} ausgewählt`;
+  $('#remove-event').disabled = ![...selected].some((d) => events[d]);
+  // Gehören alle ausgewählten Tage schon zum selben Event, den Namen vorschlagen.
+  const names = new Set([...selected].map((d) => events[d] || ''));
+  const input = $('#event-name');
+  if (document.activeElement !== input) input.value = names.size === 1 ? [...names][0] : '';
+  $('#make-event').disabled = false;
 }
 
-$('#new-folder').onclick = () => {
-  $('#new-folder-form').hidden = false;
-  $('#new-folder-name').value = '';
-  $('#new-folder-name').focus();
-};
-$('#new-folder-form').onsubmit = (e) => {
+$('#sel-actions').onsubmit = (e) => {
   e.preventDefault();
-  const name = $('#new-folder-name').value.trim();
-  $('#new-folder-form').hidden = true;
-  if (name && selected.size) assign([...selected], name);
+  const name = $('#event-name').value.trim();
+  if (!name) { $('#event-name').focus(); return; }
+  assign([...selected], name).then(() => { if ($('#sel-error').hidden) selected.clear(); renderPlan(lastPlan); });
 };
-$('#new-folder-cancel').onclick = () => { $('#new-folder-form').hidden = true; };
-$('#remove-folder').onclick = () => assign([...selected], '');
+$('#remove-event').onclick = () => assign([...selected], '');
+$('#clear-sel').onclick = () => { selected.clear(); showError('#sel-error', ''); renderPlan(lastPlan); };
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && e.target === document.body && selected.size) {
+  if (e.key === 'Escape' && selected.size && !['INPUT', 'SELECT'].includes(e.target.tagName)) {
     selected.clear();
     renderPlan(lastPlan);
   }
 });
 
+function updateSummary(plan) {
+  const nothing = plan.new === 0;
+  $('#sum-new').textContent = nothing ? '' : plan.new.toLocaleString('de-DE');
+  $('#sum-label').textContent = nothing
+    ? 'Nichts zu importieren – alle Dateien sind schon vorhanden.'
+    : `${plan.new === 1 ? 'Datei wird' : 'Dateien werden'} importiert · ${fmtBytes(plan.bytes)}`;
+  const parts = [`nach ${plan.root}`];
+  if (plan.dupes) parts.push(`${plan.dupes.toLocaleString('de-DE')} bereits vorhanden, werden übersprungen`);
+  $('#sum-detail').textContent = parts.join(' · ');
+  $('#start').disabled = nothing;
+}
+
 function renderPlan(plan) {
   lastPlan = plan;
   $('#preview').hidden = false;
-  // Auswahl auf Tage beschränken, die es noch gibt
   const dates = new Set((plan.items || []).map((i) => i.date));
   for (const d of [...selected]) if (!dates.has(d)) selected.delete(d);
   visibleDays = [];
   const box = $('#tree');
   box.innerHTML = '';
-  renderNode(buildTree(plan), 0, box);
-  updateToolbar();
-  $('#summary').textContent = `${plan.new} neu (${fmtBytes(plan.bytes)}), ${plan.dupes} schon vorhanden`;
-  $('#start').disabled = plan.new === 0;
+  const root = buildTree(plan);
+  if (!plan.items?.length) {
+    box.innerHTML = '<div class="empty">Keine Fotos oder Videos auf der Karte gefunden.</div>';
+  }
+  for (const top of [...root.children.values()].sort(byName)) renderSection(root, top, box);
+  updateSelbar();
+  updateSummary(plan);
 }
 
-
 $('#scan').onclick = async () => {
-  $('#scan').disabled = true;
-  $('#scan-info').textContent = 'Lese Metadaten …';
+  const btn = $('#scan');
+  btn.disabled = true;
+  btn.textContent = 'Lese Karte …';
+  $('#scan-info').classList.remove('error');
+  $('#scan-info').textContent = 'Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.';
   $('#progress').hidden = true;
+  showError('#sum-error', '');
   try {
     const plan = await api('/api/scan', { source: $('#source').value.trim(), events });
-    $('#scan-info').textContent = `${plan.items.length} Dateien gefunden.`;
+    $('#scan-info').textContent = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden.`;
     renderPlan(plan);
   } catch (err) {
     $('#scan-info').textContent = err.message;
+    $('#scan-info').classList.add('error');
     $('#preview').hidden = true;
-  } finally { $('#scan').disabled = false; }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Karte einlesen';
+  }
 };
 
 // --- Import ---
@@ -384,7 +452,7 @@ $('#start').onclick = async () => {
     $('#cancel').hidden = false;
     timer = setInterval(poll, 500);
     poll();
-  } catch (err) { $('#summary').textContent = err.message; }
+  } catch (err) { showError('#sum-error', err.message); }
 };
 $('#cancel').onclick = () => api('/api/import/cancel', {});
 
