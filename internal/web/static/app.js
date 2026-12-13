@@ -480,11 +480,12 @@ function folderRow(node, depth) {
   if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const title = canRename ? 'Doppelklick zum Umbenennen'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
-  const allSkipped = !c.fresh && (c.skip > 0 || c.gone > 0); // Ordner entsteht diesmal nicht
+  const allSkipped = !c.fresh && c.skip > 0; // Ordner entsteht diesmal nicht → abgeblendet
+  const nothingNew = !c.fresh && (c.skip > 0 || c.gone > 0); // dann auch kein „neuer Ordner“
   const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${allSkipped ? ' skipped' : ''}${onlyExisting ? ' existing' : ''}`, depth, `
     <span class="chev">${hasContent ? (isOpen ? '▾' : '▸') : ''}</span>${ICON_FOLDER}
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
-    ${node.leaf && !node.exists && !allSkipped ? '<span class="badge outline">neuer Ordner</span>' : ''}
+    ${node.leaf && !node.exists && !nothingNew ? '<span class="badge outline">neuer Ordner</span>' : ''}
     ${onlyExisting ? '' : newBadge(c)}
     <span class="meta num">${meta.filter(Boolean).join(' · ')}</span>`);
   if (hasContent) el.querySelector('.chev').onclick = () => toggleNode(node);
@@ -534,7 +535,8 @@ function countNode(node) {
 // "8 Tage · 220 Fotos · 2 Videos" plus Status – gleiches Muster für Ordner und Kamera.
 function summaryLabel(c) {
   let status = c.fresh ? (c.skip ? ` · ${c.skip} übersprungen` : '') : c.skip ? ' · übersprungen' : ' · bereits importiert';
-  if (c.gone) status += ` · ${c.gone} gelöscht`;
+  // orange hervorgehoben, damit man gelöschte Fotos beim Durchsehen findet
+  if (c.gone) status += ` · <span class="gone-count">${c.gone} gelöscht</span>`;
   return `${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${status}`;
 }
 
@@ -574,12 +576,12 @@ function dayRow(day, depth) {
   const badges = skip ? '<span class="badge skip" title="Wird diesmal nicht importiert und bleibt auf der Karte">übersprungen</span>'
     : (restored.has(day.date) ? '<span class="badge outline" title="Früher gelöschte Fotos dieses Tages werden nochmal importiert">zurückgeholt</span>' : '')
       + newBadge(c)
-      + (c.gone ? `<span class="badge skip" title="Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert">${c.gone} gelöscht</span>` : '');
+      + (c.gone ? `<span class="badge gone" title="Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert">${c.gone} gelöscht</span>` : '');
   const el = row(`day fresh${skip ? ' skipped' : ''}${allGone ? ' gone' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
     ${badges}
-    <span class="meta num">${countLabel(c)}${day.bytes ? ` · ${fmtBytes(day.bytes)}` : ''}</span>`);
+    <span class="meta num">${countLabel(c)}${day.bytes ? ` · ${fmtBytes(day.bytes)}` : ''}${allGone && c.gone < c.photos + c.videos ? ' · bereits importiert' : ''}</span>`);
   el.draggable = true;
   el.dataset.date = day.date;
   // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
@@ -644,13 +646,14 @@ function tile(g, showStatus) {
   const gone = g.files.some((f) => f.status === 'gelöscht');
   const estimated = g.files.some((f) => f.dateFromFile);
   const el = document.createElement('figure');
-  el.className = `tile${showStatus ? (done ? ' old' : ' new') : ''}`;
+  // gelöscht: nur Bild und Name abgeblendet, das Schild bleibt kräftig (siehe CSS)
+  el.className = `tile${gone ? ' gone' : showStatus ? (done ? ' old' : ' new') : ''}`;
   el.title = g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n');
   el.innerHTML = `
     <div class="thumb">${isVideo ? ICON_VIDEO : `<img loading="lazy" decoding="async" alt=""${[3, 6, 8].includes(src.orientation) ? ` class="rot${src.orientation}"` : ''} src="/api/thumb?scan=${lastPlan.scanId}&i=${src.idx}">`}</div>
     <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${exts.join('+')}</span></figcaption>
     ${showStatus && !done ? '<span class="tile-badge new">neu</span>' : ''}
-    ${gone ? '<span class="tile-badge" title="Schon einmal importiert und lokal gelöscht">gelöscht</span>' : ''}
+    ${gone ? '<span class="tile-badge gone" title="Schon einmal importiert und lokal gelöscht">gelöscht</span>' : ''}
     ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
     ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`;
   // Kein Vorschaubild in der Datei → neutrales Feld statt kaputtem Bild.
