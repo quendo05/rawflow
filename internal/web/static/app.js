@@ -348,9 +348,21 @@ function folderRow(node, depth) {
 }
 
 function dayRow(day, depth) {
-  visibleDays.push(day.date);
   const isOpen = openDays.has(day.key);
-  const el = row(`day${selected.has(day.date) ? ' sel' : ''}${day.fresh ? '' : ' done'}${cursor === day.date ? ' cursor' : ''}`, depth, `
+  // Schon komplett importierte Tage sind fest: Sie bleiben in ihrem Ordner,
+  // umsortieren geht nur in Lightroom (sonst findet der Katalog die Fotos nicht mehr).
+  if (!day.fresh) {
+    const el = row('day done locked', depth, `
+      <span class="chev" title="Dateien anzeigen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
+      <span class="label">${fmtDay(day.date)}</span>
+      <span class="meta num">bereits importiert · ${fmtBytes(day.bytes)}</span>`);
+    el.title = 'Schon importiert – bleibt in diesem Ordner. Umsortieren bitte in Lightroom.';
+    el.querySelector('.chev').onclick = (e) => { e.stopPropagation(); toggle(openDays, day.key); };
+    dropTarget(el, day.parent);
+    return el;
+  }
+  visibleDays.push(day.date);
+  const el = row(`day${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Dateien anzeigen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
     <span class="meta num">${countText(day.fresh, day.files.length)} · ${fmtBytes(day.bytes)}</span>`);
@@ -507,7 +519,8 @@ function updateSummary(plan) {
 function renderPlan(plan) {
   lastPlan = plan;
   $('#preview').hidden = false;
-  const dates = new Set((plan.items || []).map((i) => i.date));
+  // Nur Tage mit neuen Dateien lassen sich auswählen und verschieben.
+  const dates = new Set((plan.items || []).filter((i) => i.status !== 'vorhanden').map((i) => i.date));
   for (const d of [...selected]) if (!dates.has(d)) selected.delete(d);
   visibleDays = [];
   const box = $('#tree');
@@ -586,7 +599,7 @@ async function poll() {
     $('#cancel').hidden = true;
     $('#cancel').textContent = 'Abbrechen';
     if (!p.cancelled) $('#bar').value = 1;
-    const ok = p.done - p.skipped - errors.length;
+    const ok = p.copied;
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
     $('#progress').className = `panel ${state}`;
     $('#progress-title').textContent = {
@@ -594,7 +607,7 @@ async function poll() {
       failed: `Import mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
       cancelled: 'Import abgebrochen',
     }[state];
-    text = `${ok.toLocaleString('de-DE')} kopiert und per SHA-256 geprüft · ${p.skipped.toLocaleString('de-DE')} übersprungen (identisch vorhanden)`;
+    text = `${ok.toLocaleString('de-DE')} kopiert und per SHA-256 geprüft · ${p.skipped.toLocaleString('de-DE')} übersprungen (schon importiert)`;
     $('#start').disabled = false;
   }
   $('#progress-text').textContent = text;

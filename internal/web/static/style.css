@@ -118,6 +118,7 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node .label input { min-width: 288px; height: 24px; }
 .node .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .node.day { cursor: default; }
+.node.day.locked .ico { opacity: .5; }
 .node.day.sel { background: var(--accent-soft); }
 .node.day.sel .label { font-weight: 600; }
 .node.file { font-size: 13px; min-height: 24px; }
@@ -153,6 +154,7 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .example { border: 1px solid var(--line); border-radius: 4px; padding: 8px 16px; background: var(--bg); }
 .example-title { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .example pre { margin: 0; }
+.hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 #cameras td.actions { width: 1%; }
 #cameras td { border-bottom: none; padding: 4px 8px 4px 0; }
 #cameras th { padding-left: 0; }
