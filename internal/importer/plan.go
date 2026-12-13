@@ -26,8 +26,9 @@ type Status string
 
 const (
 	StatusNew       Status = "neu"
-	StatusDuplicate Status = "vorhanden" // gleicher Name + gleiche Größe am Ziel
-	StatusConflict  Status = "konflikt"  // gleicher Name, andere Größe → bekommt Suffix
+	StatusDuplicate Status = "vorhanden"    // gleicher Name + gleiche Größe am Ziel
+	StatusConflict  Status = "konflikt"     // gleicher Name, andere Größe → bekommt Suffix
+	StatusSkipped   Status = "übersprungen" // Tag bewusst ausgelassen, bleibt nur auf der Karte
 )
 
 // Item ist eine Datei auf der Karte samt geplantem Ziel.
@@ -91,7 +92,9 @@ type Plan struct {
 	New   int    `json:"new"`
 	Dupes int    `json:"dupes"`
 	Bytes int64  `json:"bytes"` // Bytes, die tatsächlich kopiert werden
-	Root  string `json:"root"`  // Arbeitsordner (Wurzel des Baums)
+	// Skipped: neue Dateien auf übersprungenen Tagen – sie werden nicht kopiert.
+	Skipped int    `json:"skipped"`
+	Root    string `json:"root"` // Arbeitsordner (Wurzel des Baums)
 	// ExportDirs werden nach dem Import leer angelegt (falls in den Einstellungen aktiviert).
 	ExportDirs []string `json:"exportDirs"`
 	// Existing sind die Event-Ordner, die im Arbeitsordner schon liegen (Ziele im Baum).
@@ -188,11 +191,25 @@ func mostCommon(m map[string]int) string {
 // eventStarts ermittelt für jeden Eventnamen den ersten Tag auf der Karte.
 // Nur der Starttag kommt in den Ordnernamen: Er bleibt richtig, auch wenn
 // später noch Fotos dazukommen, und der Ordner muss nie umbenannt werden.
-func eventStarts(items []Item, events map[string]string) map[string]string {
+// Übersprungene Tage zählen nicht – sonst trüge der Ordner ein Datum, an dem
+// er gar keine Fotos hat. Nur wenn alle Tage eines Events übersprungen sind,
+// zählen sie doch (damit der Ordner in der Vorschau trotzdem einen Namen hat).
+func eventStarts(items []Item, events map[string]string, skip map[string]bool) map[string]string {
+	r := earliest(items, events, skip)
+	for name, d := range earliest(items, events, nil) {
+		if _, ok := r[name]; !ok {
+			r[name] = d
+		}
+	}
+	return r
+}
+
+// earliest: erster Tag je Eventname, ohne die Tage in skip.
+func earliest(items []Item, events map[string]string, skip map[string]bool) map[string]string {
 	r := map[string]string{}
 	for _, it := range items {
 		name := strings.TrimSpace(events[it.Date])
-		if name == "" {
+		if name == "" || skip[it.Date] {
 			continue
 		}
 		// Datumsstrings im Format YYYY-MM-DD lassen sich direkt als Text vergleichen.
@@ -203,7 +220,8 @@ func eventStarts(items []Item, events map[string]string) map[string]string {
 	return r
 }
 
-// BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname.
+// BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname,
+// skip: Tage, die diesmal nicht importiert werden (nil = alle).
 //
 //   - Schon importierte Fotos werden über Name + Größe + Datum wiedererkannt,
 //     egal in welchem Ordner sie liegen. Sie bleiben, wo sie sind: kein zweites
@@ -213,7 +231,9 @@ func eventStarts(items []Item, events map[string]string) map[string]string {
 //   - Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
 //     Ein Name, der schon wie ein Ordner aussieht ("2024-07-13 Japan"), zeigt
 //     auf einen bestehenden Event-Ordner.
-func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
+//   - Neue Dateien auf übersprungenen Tagen bekommen ihren Ordner wie sonst auch
+//     (damit die Vorschau gleich bleibt), werden aber nicht kopiert.
+func BuildPlan(items []Item, cfg config.Config, events map[string]string, skip map[string]bool) Plan {
 	p := Plan{Items: make([]Item, len(items)), Root: cfg.WorkDir}
 
 	// 1. Kamera und Elternordner jedes Items, damit wir wissen, welche Teile
@@ -259,7 +279,7 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 	}
 
 	// 3. Ziel für jedes Item.
-	starts := eventStarts(items, events)
+	starts := eventStarts(items, events, skip)
 	taken := map[string]bool{}        // innerhalb dieses Imports vergebene Zielpfade
 	folderExists := map[string]bool{} // Cache, damit nicht jede Datei ein os.Stat auslöst
 	exportDirs := map[string]bool{}
@@ -303,6 +323,12 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 			folderExists[it.Folder] = exists
 		}
 		it.FolderExists = exists
+		if skip[it.Date] {
+			it.Status, it.Dest = StatusSkipped, dest
+			p.Skipped++
+			p.Items[i] = it
+			continue
+		}
 		if cfg.ExportFolder != "" {
 			exportDirs[subDir(eventDir, cfg.ExportFolder)] = true
 		}
