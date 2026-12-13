@@ -63,13 +63,23 @@ $('#settings').onsubmit = async (e) => {
 };
 
 // --- Laufwerke ---
+// Gefundene Karten (Laufwerke mit DCIM-Ordner) werden als Vorschläge im
+// Quellfeld angezeigt (<datalist>). Freie Eingabe bleibt möglich.
 async function loadDrives() {
   const drives = await api('/api/drives');
-  $('#drives').innerHTML = '<option value="">Karte wählen…</option>' +
-    drives.map((d) => `<option>${esc(d)}</option>`).join('');
-  if (drives.length === 1 && !$('#source').value) $('#source').value = drives[0];
+  $('#drives').innerHTML = drives.map((d) => `<option value="${esc(d)}">Kamerakarte</option>`).join('');
+  const src = $('#source');
+  // Genau eine Karte gefunden und Feld leer oder mit einem nicht mehr vorhandenen Laufwerk → automatisch eintragen.
+  if (drives.length === 1 && (!src.value || src.dataset.auto === '1')) {
+    src.value = drives[0];
+    src.dataset.auto = '1';
+  }
+  $('#scan-info').textContent = drives.length
+    ? `${drives.length} Karte${drives.length > 1 ? 'n' : ''} gefunden.`
+    : 'Keine Karte gefunden – Pfad eingeben oder Karte einstecken und ↻ drücken.';
 }
-$('#drives').onchange = (e) => { if (e.target.value) $('#source').value = e.target.value; };
+$('#source').oninput = (e) => { delete e.target.dataset.auto; };
+$('#refresh-drives').onclick = loadDrives;
 
 // --- Scan & Vorschau ---
 function renderPlan(plan) {
