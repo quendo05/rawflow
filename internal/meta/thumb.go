@@ -2,12 +2,13 @@ package meta
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -84,7 +85,7 @@ func cr3Thumbs(r io.ReaderAt) []jpegRef {
 
 // pickThumb nimmt das kleinste gültige JPEG, das für eine Kachel reicht.
 func pickThumb(r io.ReaderAt, refs []jpegRef) ([]byte, error) {
-	sort.Slice(refs, func(i, j int) bool { return refs[i].n < refs[j].n })
+	slices.SortFunc(refs, func(a, b jpegRef) int { return cmp.Compare(a.n, b.n) })
 	for _, ref := range refs {
 		if ref.n < 128 || ref.n > maxThumb || ref.off <= 0 {
 			continue

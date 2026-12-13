@@ -100,7 +100,7 @@ func (j *Job) run(ctx context.Context, plan Plan) {
 				continue
 			}
 			// anderes Foto mit zufällig gleichem Namen (z. B. Zähler übergelaufen)
-			it.Dest = uniqueName(it.Fallback, map[string]bool{})
+			it.Dest = uniqueName(it.Fallback, nil) // eine nil-Map zu lesen ist erlaubt und liefert false
 		}
 
 		err := copyVerified(it.Src, it.Dest, func(n int64) {

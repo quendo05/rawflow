@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,7 +77,7 @@ func scanWorkDir(workDir string, parents []string, exportFolder string) workDirI
 			}
 		}
 	}
-	sort.Slice(idx.events, func(i, j int) bool { return idx.events[i].Folder < idx.events[j].Folder })
+	slices.SortFunc(idx.events, func(a, b ExistingEvent) int { return strings.Compare(a.Folder, b.Folder) })
 	return idx
 }
 
@@ -134,7 +134,7 @@ func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile)
 func findImported(it Item, files map[string][]knownFile) (kf knownFile, sure, ok bool) {
 	cands := files[fileKey(it.Name, it.Size)]
 	for _, c := range cands {
-		if d := c.modTime.Sub(it.ModTime); d < 2*time.Second && d > -2*time.Second {
+		if c.modTime.Sub(it.ModTime).Abs() < 2*time.Second {
 			return c, true, true
 		}
 	}
@@ -159,20 +159,11 @@ func suggestEvents(items []Item, parentOf map[string][]string, existing []Existi
 				continue
 			}
 			// nur Events im passenden Elternordner (gleiche Kamera/gleiches Jahr)
-			if contains(parentOf[it.Date], filepath.Dir(ex.Folder)) {
+			if slices.Contains(parentOf[it.Date], filepath.Dir(ex.Folder)) {
 				out[it.Date] = ex.Event
 				break
 			}
 		}
 	}
 	return out
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
