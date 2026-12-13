@@ -358,6 +358,22 @@ function folderRow(node, depth) {
   return el;
 }
 
+// Fotos zählen statt Dateien: RAW + JPG desselben Bildes ist ein Foto.
+function dayCount(day) {
+  const groups = photoGroups(day.files);
+  const videos = groups.filter((g) => g.files[0].kind === 'video').length;
+  const parts = [plural(groups.length - videos, 'Foto', 'Fotos')];
+  if (videos) parts.push(plural(videos, 'Video', 'Videos'));
+  return parts.join(' · ');
+}
+
+// Bei teilweise importierten Tagen: wie viele davon neu sind.
+function dayFresh(day) {
+  if (day.fresh === day.files.length) return '';
+  const fresh = photoGroups(day.files).filter((g) => g.files.some((f) => f.status !== 'vorhanden')).length;
+  return ` · ${fresh} neu`;
+}
+
 function dayRow(day, depth) {
   const isOpen = openDays.has(day.key);
   // Schon komplett importierte Tage sind nur zur Orientierung da: nicht
@@ -368,7 +384,7 @@ function dayRow(day, depth) {
     const el = row('day done locked', depth, `
       <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
       <span class="label">${fmtDay(day.date)}</span>
-      <span class="meta num">bereits importiert</span>`);
+      <span class="meta num">${dayCount(day)} · bereits importiert</span>`);
     el.querySelector('.chev').onclick = () => toggle(openDays, day.key);
     return el;
   }
@@ -376,7 +392,7 @@ function dayRow(day, depth) {
   const el = row(`day${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
-    <span class="meta num">${countText(day.fresh, day.files.length)} · ${fmtBytes(day.bytes)}</span>`);
+    <span class="meta num">${dayCount(day)}${dayFresh(day)} · ${fmtBytes(day.bytes)}</span>`);
   el.draggable = true;
   el.dataset.date = day.date;
   // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
