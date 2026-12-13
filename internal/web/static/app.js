@@ -96,6 +96,7 @@ async function loadConfig() {
   config = await api('/api/config');
   const f = $('#settings');
   for (const k of ['source', 'workDir', 'template', 'videoFolder', 'exportFolder', 'archiveDir']) f[k].value = config[k] || '';
+  f.noEventGrouping.value = config.noEventGrouping || 'month';
   selectPreset(f.template.value);
   $('#cameras tbody').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
@@ -115,6 +116,7 @@ $('#settings').onsubmit = async (e) => {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
       template: f.template.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
+      noEventGrouping: f.noEventGrouping.value,
     });
     $('#saved').textContent = 'Gespeichert.';
   } catch (err) { $('#saved').textContent = err.message; }
@@ -140,20 +142,132 @@ async function loadDrives() {
 $('#source').oninput = (e) => { delete e.target.dataset.auto; };
 $('#refresh-drives').onclick = loadDrives;
 
+// --- Events ---
+// Zustand: eventNames = angelegte Events (Reihenfolge der Karten),
+// events = Datum → Eventname (das geht so an den Server).
+let eventNames = [];
+let lastPlan = null;
+const selected = new Set(); // per Häkchen ausgewählte Tage
+
+async function refreshPlan() {
+  renderPlan(await api('/api/plan', { events }));
+}
+
+function assign(dates, name) {
+  for (const d of dates) {
+    if (name) events[d] = name; else delete events[d];
+  }
+  selected.clear();
+  refreshPlan();
+}
+
+// Beim Ziehen: ist der gezogene Tag angehakt, werden alle angehakten Tage mitgenommen.
+function draggedDates(date) {
+  return selected.has(date) ? [...selected] : [date];
+}
+
+function dropZone(el, name) {
+  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop'); });
+  el.addEventListener('dragleave', () => el.classList.remove('drop'));
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    el.classList.remove('drop');
+    assign(JSON.parse(e.dataTransfer.getData('text/plain') || '[]'), name);
+  });
+}
+
+function renderEvents(plan) {
+  const box = $('#events');
+  box.innerHTML = '';
+  const byEvent = {};
+  for (const g of plan.groups || []) {
+    const n = events[g.date];
+    if (n) (byEvent[n] ||= []).push(g);
+  }
+  // Events, die nur über die Datums-Zuordnung existieren, auch als Karte zeigen.
+  for (const n of Object.keys(byEvent)) if (!eventNames.includes(n)) eventNames.push(n);
+
+  for (const name of eventNames) {
+    const days = byEvent[name] || [];
+    const card = document.createElement('div');
+    card.className = 'event-card';
+    const count = days.reduce((s, g) => s + g.count, 0);
+    card.innerHTML = `<div class="event-head">
+        <input class="event-name" value="${esc(name)}" title="Umbenennen">
+        <button type="button" class="event-del" title="Event löschen (Tage bleiben erhalten)">✕</button>
+      </div>
+      <div class="chips">${days.length ? days.map((g) => `<span class="chip" draggable="true" data-date="${g.date}">${g.date.slice(5)}</span>`).join('')
+        : '<span class="muted">Tage hierher ziehen</span>'}</div>
+      <small class="muted">${days.length ? `${days.length} Tag${days.length > 1 ? 'e' : ''} · ${count} Dateien → ${esc(days[0].folder)}` : ''}</small>`;
+    card.querySelector('.event-name').onchange = (e) => {
+      const nn = e.target.value.trim();
+      if (!nn || eventNames.includes(nn)) { e.target.value = name; return; }
+      eventNames[eventNames.indexOf(name)] = nn;
+      for (const d of Object.keys(events)) if (events[d] === name) events[d] = nn;
+      refreshPlan();
+    };
+    card.querySelector('.event-del').onclick = () => {
+      eventNames = eventNames.filter((n) => n !== name);
+      assign(Object.keys(events).filter((d) => events[d] === name), '');
+    };
+    card.querySelectorAll('.chip').forEach((c) => c.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/plain', JSON.stringify([c.dataset.date]));
+    }));
+    dropZone(card, name);
+    box.append(card);
+  }
+  // "Ohne Event"-Ablage, um Tage wieder herauszunehmen.
+  const none = document.createElement('div');
+  none.className = 'event-card none';
+  none.innerHTML = '<div class="muted">Ohne Event – hierher ziehen zum Entfernen</div>';
+  dropZone(none, '');
+  box.append(none);
+}
+
+$('#new-event').onsubmit = (e) => {
+  e.preventDefault();
+  const name = $('#new-event-name').value.trim();
+  if (!name || eventNames.includes(name)) return;
+  eventNames.push(name);
+  $('#new-event-name').value = '';
+  if (selected.size) assign([...selected], name); // angehakte Tage direkt übernehmen
+  else if (lastPlan) renderPlan(lastPlan);
+};
+
+$('#select-all').onchange = (e) => {
+  selected.clear();
+  if (e.target.checked) (lastPlan?.groups || []).forEach((g) => selected.add(g.date));
+  if (lastPlan) renderPlan(lastPlan);
+};
+
 // --- Scan & Vorschau ---
 function renderPlan(plan) {
+  lastPlan = plan;
   $('#preview').hidden = false;
+  $('#no-event-mode').textContent = config.noEventGrouping === 'day' ? 'Tagesordner' : 'Monatsordner';
+  renderEvents(plan);
   const tbody = $('#groups tbody');
   tbody.innerHTML = '';
+  const options = (cur) => ['<option value="">—</option>', ...eventNames.map((n) =>
+    `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`)].join('');
   for (const g of plan.groups || []) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${esc(g.date)}</td>
-      <td><input placeholder="z. B. Wanderung" value="${esc(events[g.date] || '')}"></td>
+    tr.draggable = true;
+    tr.className = selected.has(g.date) ? 'sel' : '';
+    tr.innerHTML = `<td><input type="checkbox" ${selected.has(g.date) ? 'checked' : ''}></td>
+      <td>${esc(g.date)}</td>
       <td>${esc(g.cameras.join(', '))}</td>
       <td>${g.count} · ${fmtBytes(g.bytes)}</td>
+      <td><select>${options(events[g.date])}</select></td>
       <td class="path">${esc(g.folder)}</td>`;
-    const input = tr.querySelector('input');
-    input.onchange = async () => { events[g.date] = input.value; renderPlan(await api('/api/plan', { events })); };
+    tr.querySelector('input').onchange = (e) => {
+      if (e.target.checked) selected.add(g.date); else selected.delete(g.date);
+      tr.className = e.target.checked ? 'sel' : '';
+    };
+    tr.querySelector('select').onchange = (e) => assign([g.date], e.target.value);
+    tr.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/plain', JSON.stringify(draggedDates(g.date)));
+    });
     tbody.append(tr);
   }
   $('#files tbody').innerHTML = (plan.items || []).map((it) =>

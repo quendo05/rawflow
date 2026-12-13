@@ -148,16 +148,57 @@ func mostCommon(m map[string]int) string {
 	return best
 }
 
+// eventRanges ermittelt für jeden Eventnamen den ersten und letzten Tag –
+// aus den Tagen, die auf der Karte tatsächlich vorkommen.
+func eventRanges(items []Item, events map[string]string) map[string][2]string {
+	r := map[string][2]string{}
+	for _, it := range items {
+		name := strings.TrimSpace(events[it.Date])
+		if name == "" {
+			continue
+		}
+		cur, ok := r[name]
+		if !ok {
+			cur = [2]string{it.Date, it.Date}
+		}
+		// Datumsstrings im Format YYYY-MM-DD lassen sich direkt als Text vergleichen.
+		if it.Date < cur[0] {
+			cur[0] = it.Date
+		}
+		if it.Date > cur[1] {
+			cur[1] = it.Date
+		}
+		r[name] = cur
+	}
+	return r
+}
+
+// folderDate entscheidet, welches Datum im Ordnernamen landet.
+func folderDate(it Item, event string, ranges map[string][2]string, cfg config.Config) FolderDate {
+	if event != "" {
+		rg := ranges[event]
+		return RangeDate(rg[0], rg[1])
+	}
+	if cfg.NoEventGrouping == config.GroupByDay {
+		return DayDate(it.Date)
+	}
+	return MonthDate(it.Date)
+}
+
 // BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname.
+// Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
 func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 	p := Plan{Items: make([]Item, len(items))}
 	groups := map[string]*Group{}
 	taken := map[string]bool{} // innerhalb dieses Imports vergebene Zielpfade
 	exportDirs := map[string]bool{}
+	ranges := eventRanges(items, events)
 
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
-		photoDir := filepath.Join(cfg.WorkDir, RenderTemplate(cfg.Template, it.Camera, it.Date, events[it.Date]))
+		event := strings.TrimSpace(events[it.Date])
+		fd := folderDate(it, event, ranges, cfg)
+		photoDir := filepath.Join(cfg.WorkDir, RenderTemplate(cfg.Template, it.Camera, fd, event))
 		dir := photoDir
 		if it.Kind == meta.KindVideo && cfg.VideoFolder != "" {
 			dir = siblingDir(photoDir, sanitize(cfg.VideoFolder))

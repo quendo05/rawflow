@@ -33,11 +33,19 @@ type Config struct {
 	// ExportFolder wird leer neben dem Foto-Ordner angelegt (Ziel für Lightroom-Exporte).
 	// Leer = keinen Ordner anlegen.
 	ExportFolder string `json:"exportFolder"`
+	// NoEventGrouping: Tage ohne Event landen pro Monat ("month", Standard) oder pro Tag ("day").
+	NoEventGrouping string `json:"noEventGrouping"`
 	// Cameras bildet EXIF-Modellnamen auf schöne Namen ab ("X-T2" → "Fujifilm X-T2").
 	Cameras map[string]string `json:"cameras"`
 	// ArchiveDir ist für v2 vorgesehen (NAS-Freigabe, z. B. \\nas\fotos).
 	ArchiveDir string `json:"archiveDir"`
 }
+
+// Werte für NoEventGrouping.
+const (
+	GroupByMonth = "month"
+	GroupByDay   = "day"
+)
 
 // Default liefert sinnvolle Startwerte.
 func Default() Config {
@@ -47,10 +55,11 @@ func Default() Config {
 		work = filepath.Join(home, "Pictures", "Fotos")
 	}
 	return Config{
-		WorkDir:      work,
-		Template:     `{Kamera}\{Jahr}\{Datum} {Event}\RAW`,
-		VideoFolder:  "Video",
-		ExportFolder: "Export",
+		WorkDir:         work,
+		Template:        `{Kamera}\{Jahr}\{Datum} {Event}\RAW`,
+		VideoFolder:     "Video",
+		ExportFolder:    "Export",
+		NoEventGrouping: GroupByMonth,
 		Cameras: map[string]string{
 			"X-T2":        "Fujifilm X-T2",
 			"DC-G9":       "Panasonic G9",
