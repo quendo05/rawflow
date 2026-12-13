@@ -21,9 +21,15 @@ import (
 const (
 	tagModel            = 0x0110
 	tagDateTime         = 0x0132
+	tagOrientation      = 0x0112 // 1 = normal, 3 = 180°, 6 = 90° im Uhrzeigersinn, 8 = 90° dagegen
 	tagExifIFD          = 0x8769
 	tagDateTimeOriginal = 0x9003
+	tagSubIFDs          = 0x014A // weitere IFDs, z. B. Vorschaubilder bei NEF/DNG
+	tagThumbOffset      = 0x0201 // JPEGInterchangeFormat: Offset eines eingebetteten JPEGs
+	tagThumbLength      = 0x0202 // JPEGInterchangeFormatLength
+	tagJpgFromRaw       = 0x002E // Panasonic RW2: eingebettetes JPEG (Offset + Länge)
 	typeASCII           = 2
+	typeLong            = 4
 	exifDateLayout      = "2006:01:02 15:04:05"
 )
 
@@ -33,7 +39,14 @@ type tiffResult struct {
 	model    string
 	original time.Time // DateTimeOriginal (Aufnahmezeit, bevorzugt)
 	modified time.Time // DateTime (Fallback)
+	thumbs   []jpegRef // eingebettete JPEGs (Vorschaubilder), absolute Offsets
+	// orientation sagt, wie das Bild gedreht angezeigt werden muss. Kameras
+	// speichern Pixel (und Vorschaubild) immer quer und merken sich nur die Drehung.
+	orientation int
 }
+
+// jpegRef zeigt auf ein eingebettetes JPEG in der Datei.
+type jpegRef struct{ off, n int64 }
 
 // parseTIFF liest Modell und Datum aus einem TIFF-Block, der bei base beginnt.
 func parseTIFF(r io.ReaderAt, base int64) (tiffResult, error) {
@@ -59,7 +72,7 @@ func parseTIFF(r io.ReaderAt, base int64) (tiffResult, error) {
 
 	visited := map[int64]bool{} // Schutz gegen kaputte Dateien mit Endlosschleifen
 	queue := []int64{ifd}
-	for len(queue) > 0 && len(visited) < 8 {
+	for len(queue) > 0 && len(visited) < 16 {
 		off := queue[0]
 		queue = queue[1:]
 		if off == 0 || visited[off] {
@@ -72,13 +85,14 @@ func parseTIFF(r io.ReaderAt, base int64) (tiffResult, error) {
 		}
 		queue = append(queue, sub...)
 	}
-	if res.model == "" && res.original.IsZero() && res.modified.IsZero() {
+	if res.model == "" && res.original.IsZero() && res.modified.IsZero() && len(res.thumbs) == 0 {
 		return res, errors.New("keine EXIF-Daten gefunden")
 	}
 	return res, nil
 }
 
-// readIFD liest ein IFD, füllt res und gibt Offsets von Unter-IFDs zurück.
+// readIFD liest ein IFD, füllt res und gibt Offsets von Unter-IFDs zurück –
+// dazu gehört auch das nächste IFD in der Kette (IFD1 trägt meist das Vorschaubild).
 func readIFD(r io.ReaderAt, base, off int64, bo binary.ByteOrder, res *tiffResult) ([]int64, error) {
 	cnt := make([]byte, 2)
 	if _, err := r.ReadAt(cnt, base+off); err != nil {
@@ -93,6 +107,7 @@ func readIFD(r io.ReaderAt, base, off int64, bo binary.ByteOrder, res *tiffResul
 		return nil, err
 	}
 	var sub []int64
+	var thumbOff, thumbLen int64
 	for i := 0; i < n; i++ {
 		e := buf[i*12 : i*12+12]
 		tag := bo.Uint16(e[0:2])
@@ -115,11 +130,52 @@ func readIFD(r io.ReaderAt, base, off int64, bo binary.ByteOrder, res *tiffResul
 					res.original = t
 				}
 			}
+		case tagOrientation:
+			if o := int(bo.Uint16(e[8:10])); o >= 1 && o <= 8 && res.orientation == 0 {
+				res.orientation = o
+			}
 		case tagExifIFD:
 			sub = append(sub, int64(bo.Uint32(e[8:12])))
+		case tagSubIFDs:
+			sub = append(sub, readLongs(r, base, e, bo, typ, count)...)
+		case tagThumbOffset:
+			thumbOff = int64(bo.Uint32(e[8:12]))
+		case tagThumbLength:
+			thumbLen = int64(bo.Uint32(e[8:12]))
+		case tagJpgFromRaw:
+			if count > 4 {
+				res.thumbs = append(res.thumbs, jpegRef{base + int64(bo.Uint32(e[8:12])), int64(count)})
+			}
 		}
 	}
+	if thumbOff > 0 && thumbLen > 0 {
+		res.thumbs = append(res.thumbs, jpegRef{base + thumbOff, thumbLen})
+	}
+	// Nach den Einträgen steht der Offset des nächsten IFDs (0 = Ende der Kette).
+	next := make([]byte, 4)
+	if _, err := r.ReadAt(next, base+off+2+int64(n)*12); err == nil {
+		sub = append(sub, int64(bo.Uint32(next)))
+	}
 	return sub, nil
+}
+
+// readLongs liest eine Liste von 32-Bit-Werten (z. B. SubIFD-Offsets).
+func readLongs(r io.ReaderAt, base int64, e []byte, bo binary.ByteOrder, typ uint16, count uint32) []int64 {
+	if typ != typeLong || count == 0 || count > 16 {
+		return nil
+	}
+	if count == 1 {
+		return []int64{int64(bo.Uint32(e[8:12]))}
+	}
+	raw := make([]byte, count*4)
+	if _, err := r.ReadAt(raw, base+int64(bo.Uint32(e[8:12]))); err != nil {
+		return nil
+	}
+	out := make([]int64, count)
+	for i := range out {
+		out[i] = int64(bo.Uint32(raw[i*4:]))
+	}
+	return out
 }
 
 // readASCII liest einen Text-Wert. Bis 4 Byte steht er direkt im Eintrag,

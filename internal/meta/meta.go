@@ -32,6 +32,7 @@ type Info struct {
 	// auf das Änderungsdatum des Dateisystems ausweichen mussten.
 	DateFromFile bool
 	Kind         Kind
+	Orientation  int // EXIF-Drehung (0/1 = normal, 3, 6, 8), für die Vorschau
 }
 
 var extKinds = map[string]Kind{
@@ -77,6 +78,7 @@ func Read(path string) (Info, error) {
 	_ = perr // Fehler bewusst geschluckt, siehe oben
 
 	info.Model = res.model
+	info.Orientation = res.orientation
 	info.Taken = res.original
 	if info.Taken.IsZero() {
 		info.Taken = res.modified
@@ -94,17 +96,26 @@ func Read(path string) (Info, error) {
 
 // parseJPEG sucht das APP1-Segment mit "Exif\0\0" und liest den TIFF-Block darin.
 func parseJPEG(r io.ReaderAt, start int64) (tiffResult, error) {
+	base, err := findExif(r, start)
+	if err != nil {
+		return tiffResult{}, err
+	}
+	return parseTIFF(r, base)
+}
+
+// findExif liefert den Anfang des TIFF-Blocks im EXIF-Segment eines JPEGs.
+func findExif(r io.ReaderAt, start int64) (int64, error) {
 	b := make([]byte, 4)
 	if _, err := r.ReadAt(b[:2], start); err != nil || b[0] != 0xFF || b[1] != 0xD8 {
-		return tiffResult{}, errors.New("kein JPEG")
+		return 0, errors.New("kein JPEG")
 	}
 	pos := start + 2
 	for i := 0; i < 64; i++ {
 		if _, err := r.ReadAt(b, pos); err != nil {
-			return tiffResult{}, err
+			return 0, err
 		}
 		if b[0] != 0xFF {
-			return tiffResult{}, errors.New("ungültiger JPEG-Marker")
+			return 0, errors.New("ungültiger JPEG-Marker")
 		}
 		marker := b[1]
 		size := int64(binary.BigEndian.Uint16(b[2:4]))
@@ -114,12 +125,12 @@ func parseJPEG(r io.ReaderAt, start int64) (tiffResult, error) {
 		if marker == 0xE1 {
 			hdr := make([]byte, 6)
 			if _, err := r.ReadAt(hdr, pos+4); err == nil && string(hdr) == "Exif\x00\x00" {
-				return parseTIFF(r, pos+10)
+				return pos + 10, nil
 			}
 		}
 		pos += 2 + size
 	}
-	return tiffResult{}, errors.New("kein EXIF im JPEG")
+	return 0, errors.New("kein EXIF im JPEG")
 }
 
 // parseRAF: Fujifilm-RAW. Der Header beginnt mit "FUJIFILMCCD-RAW"; an Byte 84
