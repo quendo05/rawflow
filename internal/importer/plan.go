@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/meta"
@@ -46,6 +47,10 @@ type Item struct {
 	Folder       string `json:"folder"`
 	FolderExists bool   `json:"folderExists"` // Ordner gibt es schon am Ziel
 	Event        string `json:"event"`
+
+	ModTime  time.Time `json:"-"` // Änderungsdatum auf der Karte, zum Wiedererkennen
+	Verify   bool      `json:"-"` // Duplikat nur über Name + Größe erkannt → Import prüft per Hash
+	Fallback string    `json:"-"` // Ziel, falls die Hash-Prüfung einen Unterschied findet
 }
 
 // ValidateEvents prüft, dass kein Event über eine Jahresgrenze geht –
@@ -138,6 +143,7 @@ func Scan(source string, cfg config.Config) ([]Item, error) {
 			Model:        m.Model,
 			Date:         m.Taken.Format("2006-01-02"),
 			DateFromFile: m.DateFromFile,
+			ModTime:      fi.ModTime(),
 		})
 		return nil
 	})
@@ -225,19 +231,32 @@ func folderFor(it Item, event string, starts map[string]string, cfg config.Confi
 	return filepath.Join(parentFolder(cfg, it.Camera, year), sanitize(name))
 }
 
+// eventOf liefert den Event-Schlüssel eines Ordners ("…\2024-07-13 Japan" → "2024-07-13 Japan"),
+// leer bei Monats-/Tagesordnern.
+func eventOf(folder string) string {
+	if base := filepath.Base(folder); isEventFolderName(base) {
+		return base
+	}
+	return ""
+}
+
 // BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname.
-// Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
-// Ein Eventname, der schon wie ein Ordner aussieht ("2024-07-13 Japan"), zeigt
-// auf einen bestehenden Event-Ordner – so lassen sich Fotos nachträglich dazulegen.
+//
+//   - Schon importierte Fotos werden über Name + Größe + Datum wiedererkannt,
+//     egal in welchem Ordner sie liegen. Sie bleiben, wo sie sind: kein zweites
+//     Kopieren, kein Verschieben (das würde Lightroom-Kataloge kaputt machen).
+//   - Neue Fotos eines Tages, der schon teilweise importiert ist, kommen in
+//     denselben Ordner wie die alten – außer der Tag bekommt ein Event.
+//   - Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
+//     Ein Name, der schon wie ein Ordner aussieht ("2024-07-13 Japan"), zeigt
+//     auf einen bestehenden Event-Ordner.
 func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 	p := Plan{Items: make([]Item, len(items)), Root: cfg.WorkDir}
-	taken := map[string]bool{} // innerhalb dieses Imports vergebene Zielpfade
-	exportDirs := map[string]bool{}
-	starts := eventStarts(items, events)
-	folderExists := map[string]bool{} // Cache, damit nicht jede Datei ein os.Stat auslöst
+
+	// 1. Kamera und Elternordner jedes Items, damit wir wissen, welche Teile
+	//    des Arbeitsordners wir lesen müssen.
 	parentOf := map[string][]string{} // Datum → Elternordner, in denen dieser Tag landen würde
 	var parents []string
-
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
 		if len(it.Date) == 10 {
@@ -249,10 +268,71 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 				parents = append(parents, pf)
 			}
 		}
+		p.Items[i] = it
+	}
+	idx := scanWorkDir(cfg.WorkDir, parents, cfg.ExportFolder)
+	p.Existing = idx.events
+
+	// 2. Was ist schon importiert? Daraus ergibt sich pro Tag ein fester Ordner.
+	type match struct {
+		kf       knownFile
+		sure, ok bool
+	}
+	found := make([]match, len(items))
+	votes := map[string]map[string]int{} // Datum → Ordner → Anzahl importierter Fotos
+	for i, it := range p.Items {
+		kf, sure, ok := findImported(it, idx.files)
+		found[i] = match{kf, sure, ok}
+		if ok {
+			if votes[it.Date] == nil {
+				votes[it.Date] = map[string]int{}
+			}
+			votes[it.Date][kf.folder]++
+		}
+	}
+	home := map[string]string{} // Datum → Ordner, in dem der Tag schon liegt
+	for d, v := range votes {
+		home[d] = mostCommon(v)
+	}
+
+	// 3. Ziel für jedes Item.
+	starts := eventStarts(items, events)
+	taken := map[string]bool{}        // innerhalb dieses Imports vergebene Zielpfade
+	folderExists := map[string]bool{} // Cache, damit nicht jede Datei ein os.Stat auslöst
+	exportDirs := map[string]bool{}
+	for i, it := range p.Items {
 		event := strings.TrimSpace(events[it.Date])
-		it.Folder = folderFor(it, event, starts, cfg)
-		it.Event = event
+		switch {
+		case event != "":
+			it.Folder = folderFor(it, event, starts, cfg)
+		case home[it.Date] != "":
+			it.Folder = home[it.Date]
+			event = eventOf(it.Folder)
+		default:
+			it.Folder = folderFor(it, "", starts, cfg)
+		}
 		eventDir := filepath.Join(cfg.WorkDir, it.Folder)
+		dir := subDir(eventDir, cfg.PhotoFolder)
+		if it.Kind == meta.KindVideo && cfg.VideoFolder != "" {
+			dir = subDir(eventDir, cfg.VideoFolder)
+		}
+		dest := filepath.Join(dir, it.Name)
+
+		if m := found[i]; m.ok {
+			// Schon importiert: bleibt, wo es liegt.
+			it.Status = StatusDuplicate
+			it.Folder, it.Event, it.FolderExists = m.kf.folder, eventOf(m.kf.folder), true
+			it.Dest = m.kf.path
+			if !m.sure {
+				// Nur Name + Größe passen – der Import prüft per Hash und kopiert sonst hierhin.
+				it.Verify, it.Fallback = true, dest
+			}
+			p.Dupes++
+			p.Items[i] = it
+			continue
+		}
+
+		it.Event = event
 		exists, ok := folderExists[it.Folder]
 		if !ok {
 			_, err := os.Stat(eventDir)
@@ -260,45 +340,26 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 			folderExists[it.Folder] = exists
 		}
 		it.FolderExists = exists
-		dir := subDir(eventDir, cfg.PhotoFolder)
-		if it.Kind == meta.KindVideo && cfg.VideoFolder != "" {
-			dir = subDir(eventDir, cfg.VideoFolder)
-		}
 		if cfg.ExportFolder != "" {
 			exportDirs[subDir(eventDir, cfg.ExportFolder)] = true
 		}
-		dest := filepath.Join(dir, it.Name)
 		it.Status = StatusNew
-
-		if st, err := os.Stat(dest); err == nil {
-			if st.Size() == it.Size {
-				it.Status = StatusDuplicate
-			} else {
-				it.Status = StatusConflict
-				dest = uniqueName(dest, taken)
-			}
-		} else if taken[dest] {
-			// zwei Dateien gleichen Namens auf der Karte (z. B. zwei Ordner 100_FUJI/101_FUJI)
+		if _, err := os.Stat(dest); err == nil || taken[dest] {
+			// gleicher Name, anderer Inhalt – oder zwei gleichnamige Dateien auf der Karte
 			it.Status = StatusConflict
 			dest = uniqueName(dest, taken)
 		}
 		taken[dest] = true
 		it.Dest = dest
-
-		if it.Status == StatusDuplicate {
-			p.Dupes++
-		} else {
-			p.New++
-			p.Bytes += it.Size
-		}
+		p.New++
+		p.Bytes += it.Size
 		p.Items[i] = it
 	}
 	for d := range exportDirs {
 		p.ExportDirs = append(p.ExportDirs, d)
 	}
 	sort.Strings(p.ExportDirs)
-	p.Existing = scanExisting(cfg.WorkDir, parents, cfg.ExportFolder)
-	p.Suggest = suggestEvents(items, parentOf, p.Existing, events)
+	p.Suggest = suggestEvents(p.Items, parentOf, p.Existing, events, home)
 	return p
 }
 

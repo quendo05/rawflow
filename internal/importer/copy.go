@@ -16,8 +16,9 @@ import (
 type Progress struct {
 	Running    bool     `json:"running"`
 	Total      int      `json:"total"`
-	Done       int      `json:"done"`
-	Skipped    int      `json:"skipped"`
+	Done       int      `json:"done"`    // bearbeitete Dateien (von Total)
+	Copied     int      `json:"copied"`  // erfolgreich kopiert und geprüft
+	Skipped    int      `json:"skipped"` // schon vorhanden, nicht angefasst
 	Bytes      int64    `json:"bytes"`
 	TotalBytes int64    `json:"totalBytes"`
 	Current    string   `json:"current"`
@@ -55,7 +56,17 @@ func (j *Job) Cancel() {
 func Start(plan Plan) *Job {
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &Job{cancel: cancel}
-	j.p = Progress{Running: true, Total: len(plan.Items), TotalBytes: plan.Bytes}
+	// Schon importierte Dateien zählen gar nicht erst mit – sie werden nicht angefasst.
+	// Nur die, bei denen bloß Name + Größe passen, prüft der Import per Hash nach.
+	total, skipped := 0, 0
+	for _, it := range plan.Items {
+		if it.Status == StatusDuplicate && !it.Verify {
+			skipped++
+		} else {
+			total++
+		}
+	}
+	j.p = Progress{Running: true, Total: total, Skipped: skipped, TotalBytes: plan.Bytes}
 	go j.run(ctx, plan)
 	return j
 }
@@ -69,6 +80,9 @@ func (j *Job) update(f func(p *Progress)) {
 func (j *Job) run(ctx context.Context, plan Plan) {
 	defer j.update(func(p *Progress) { p.Running = false; p.Finished = true; p.Current = "" })
 	for _, it := range plan.Items {
+		if it.Status == StatusDuplicate && !it.Verify {
+			continue
+		}
 		// select mit default: prüft nicht-blockierend, ob abgebrochen wurde.
 		select {
 		case <-ctx.Done():
@@ -79,13 +93,14 @@ func (j *Job) run(ctx context.Context, plan Plan) {
 		j.update(func(p *Progress) { p.Current = it.Name })
 
 		if it.Status == StatusDuplicate {
-			// Gleiche Größe am Ziel – sicherheitshalber per Hash bestätigen.
+			// Name + Größe passen, das Datum nicht – per Hash klären.
 			same, err := sameContent(it.Src, it.Dest)
 			if err == nil && same {
 				j.update(func(p *Progress) { p.Done++; p.Skipped++ })
 				continue
 			}
-			it.Dest = uniqueName(it.Dest, map[string]bool{})
+			// anderes Foto mit zufällig gleichem Namen (z. B. Zähler übergelaufen)
+			it.Dest = uniqueName(it.Fallback, map[string]bool{})
 		}
 
 		err := copyVerified(it.Src, it.Dest, func(n int64) {
@@ -93,7 +108,9 @@ func (j *Job) run(ctx context.Context, plan Plan) {
 		})
 		j.update(func(p *Progress) {
 			p.Done++
-			if err != nil {
+			if err == nil {
+				p.Copied++
+			} else {
 				p.Errors = append(p.Errors, fmt.Sprintf("%s: %v", it.Name, err))
 			}
 		})
