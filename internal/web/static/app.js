@@ -160,7 +160,6 @@ function fmtSpan(a, b) {
 
 async function loadDrives() {
   drives = await api('/api/drives');
-  $('#drives').innerHTML = drives.map((d) => `<option value="${esc(d.path)}">${esc(cardTitle(d))}${d.size ? ` · ${fmtGB(d.size, 0)}` : ''}</option>`).join('');
   const src = $('#source');
   // Genau eine Karte gefunden und Feld leer oder mit einem nicht mehr vorhandenen Laufwerk → automatisch eintragen.
   if (drives.length === 1 && (!src.value || src.dataset.auto === '1')) {
@@ -169,7 +168,7 @@ async function loadDrives() {
   }
   $('#scan-info').classList.remove('error');
   $('#scan-info').textContent = drives.length > 1
-    ? `${drives.length} Karten gefunden – im Feld auswählen.`
+    ? `${drives.length} Karten gefunden – über ▾ im Quellfeld auswählen.`
     : drives.length ? '' : 'Keine Karte gefunden – Pfad eingeben oder Karte einstecken und ↻ drücken.';
   renderCardInfo();
 }
@@ -195,7 +194,69 @@ function renderCardInfo() {
     </div>
     ${d.size ? `<div class="ci-bar" title="${pct} % belegt"><span style="width:${Math.max(2, pct)}%"></span></div>` : ''}`;
 }
-$('#source').oninput = (e) => { delete e.target.dataset.auto; renderCardInfo(); };
+// --- Quellfeld mit Kartenliste (Combobox) ---
+// Ein Eingabefeld, in das man einen Pfad tippen kann, plus eine aufklappbare Liste
+// der gefundenen Karten. Eine native <datalist> filtert nach dem Feldinhalt und
+// zeigt deshalb nur die Karte, die schon drinsteht – darum eine eigene Liste.
+let comboActive = -1; // markierter Eintrag (Pfeiltasten)
+
+function openSourceList() {
+  const list = $('#source-list');
+  const cur = $('#source').value.trim().toLowerCase();
+  list.innerHTML = drives.length
+    ? drives.map((d, i) => `<li role="option" data-i="${i}" class="${d.path.toLowerCase() === cur ? 'current' : ''}">
+        ${ICON_CARD}<div class="ci-text">
+          <div class="ci-title">${esc(cardTitle(d))}<span class="mono muted">${esc(d.path)}</span></div>
+          <div class="muted num">${[plural(d.files, 'Datei', 'Dateien'), d.size ? fmtGB(d.size, 0) : ''].filter(Boolean).join(' · ')}</div>
+        </div></li>`).join('')
+    : '<li class="empty">Keine Karte gefunden – Karte einstecken und ↻ drücken</li>';
+  list.hidden = false;
+  $('#source').setAttribute('aria-expanded', 'true');
+  comboActive = drives.findIndex((d) => d.path.toLowerCase() === cur);
+  markActive();
+}
+function closeSourceList() {
+  $('#source-list').hidden = true;
+  $('#source').setAttribute('aria-expanded', 'false');
+}
+function markActive() {
+  $('#source-list').querySelectorAll('li[data-i]').forEach((li) => li.classList.toggle('active', +li.dataset.i === comboActive));
+}
+function chooseDrive(i) {
+  const src = $('#source');
+  src.value = drives[i].path;
+  src.dataset.auto = '1';
+  closeSourceList();
+  renderCardInfo();
+  src.focus();
+}
+
+$('#source').oninput = (e) => { delete e.target.dataset.auto; closeSourceList(); renderCardInfo(); };
+$('#source-toggle').onclick = () => { if ($('#source-list').hidden) openSourceList(); else closeSourceList(); $('#source').focus(); };
+// mousedown statt click: sonst verliert das Feld vorher den Fokus und die Liste ist schon zu.
+$('#source-list').addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const li = e.target.closest('li[data-i]');
+  if (li) chooseDrive(+li.dataset.i);
+});
+$('#source').addEventListener('blur', closeSourceList);
+$('#source').addEventListener('keydown', (e) => {
+  const open = !$('#source-list').hidden;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!open) return openSourceList();
+    if (!drives.length) return;
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    comboActive = (comboActive + step + drives.length) % drives.length;
+    markActive();
+  } else if (e.key === 'Enter' && open && comboActive >= 0) {
+    e.preventDefault();
+    chooseDrive(comboActive);
+  } else if (e.key === 'Escape' && open) {
+    e.preventDefault();
+    closeSourceList();
+  }
+});
 $('#refresh-drives').onclick = loadDrives;
 
 // --- Vorschau als Explorer-Baum ---
@@ -223,7 +284,7 @@ function fmtDay(d) {
   const [y, m, dd] = d.split('-');
   return `${WEEKDAYS[new Date(+y, +m - 1, +dd).getDay()]}, ${dd}.${m}.${y}`;
 }
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const plural = (n, one, many) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : many}`; // 1.834 statt 1834
 
 const ICON_CARD = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5h5l3 3v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-linejoin="round"/><path d="M5.5 3.5v2M7.5 3.5v2M9.5 3.5v2" stroke="currentColor" stroke-linecap="round"/></svg>';
 const ICON_FOLDER = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.2l1.5 1.6h7.3v7.4h-13z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-linejoin="round"/></svg>';

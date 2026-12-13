@@ -19,10 +19,16 @@
 <main>
   <section id="tab-import">
     <div class="row">
-      <label>Quelle
-        <input id="source" list="drives" placeholder="Karte wählen oder Pfad eingeben, z. B. F:\">
-        <datalist id="drives"></datalist>
-      </label>
+      <div class="field">
+        <label for="source">Quelle</label>
+        <!-- Eingabefeld mit eigener Kartenliste: Karte auswählen oder einen Pfad tippen -->
+        <div class="combo">
+          <input id="source" placeholder="Karte wählen oder Pfad eingeben, z. B. F:\" autocomplete="off"
+                 role="combobox" aria-controls="source-list" aria-expanded="false" aria-autocomplete="none">
+          <button type="button" id="source-toggle" class="combo-btn" tabindex="-1" aria-label="Gefundene Karten anzeigen">▾</button>
+          <ul id="source-list" class="combo-list" role="listbox" hidden></ul>
+        </div>
+      </div>
       <button id="refresh-drives" title="Karten neu suchen">↻</button>
       <button id="scan" class="primary">Karte einlesen</button>
     </div>
