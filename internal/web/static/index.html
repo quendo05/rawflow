@@ -28,24 +28,20 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
-      <h2>Events</h2>
-      <form id="new-event" class="row">
-        <input id="new-event-name" placeholder="Neues Event, z. B. Italien">
-        <button type="submit">+ Event</button>
-      </form>
-      <p class="muted">Tage unten per Drag &amp; Drop auf ein Event ziehen (mit Häkchen mehrere auf einmal) oder rechts auswählen.
-        Mehrere Tage in einem Event ergeben einen Ordner mit Zeitraum. Tage ohne Event landen im <span id="no-event-mode">Monatsordner</span>.</p>
-      <div id="events" class="events"></div>
-
-      <h2>Tage</h2>
-      <table id="groups">
-        <thead><tr><th><input type="checkbox" id="select-all" title="Alle auswählen"></th><th>Datum</th><th>Kamera</th><th>Dateien</th><th>Event</th><th>Ziel</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <details>
-        <summary>Alle Dateien anzeigen</summary>
-        <table id="files"><thead><tr><th>Datei</th><th>Status</th><th>Ziel</th></tr></thead><tbody></tbody></table>
-      </details>
+      <div class="explorer">
+        <div class="toolbar">
+          <button id="new-folder" disabled>Neuer Ordner</button>
+          <button id="remove-folder" disabled>Aus Ordner nehmen</button>
+          <form id="new-folder-form" hidden>
+            <input id="new-folder-name" placeholder="Name, z. B. Italien">
+            <button type="submit" class="primary">Anlegen</button>
+            <button type="button" id="new-folder-cancel">Abbrechen</button>
+          </form>
+          <span id="sel-info" class="muted"></span>
+        </div>
+        <div id="tree" class="tree"></div>
+      </div>
+      <p class="muted hint">Tage anklicken (Strg/Shift für mehrere) und auf einen Ordner ziehen. Doppelklick auf einen Event-Ordner benennt ihn um.</p>
       <div class="row">
         <button id="start" class="primary">Importieren</button>
         <span id="summary" class="muted"></span>

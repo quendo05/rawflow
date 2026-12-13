@@ -39,6 +39,11 @@ type Item struct {
 	DateFromFile bool      `json:"dateFromFile"`
 	Dest         string    `json:"dest"`
 	Status       Status    `json:"status"`
+	// Folder ist der Event-/Monatsordner relativ zum Arbeitsordner, also der
+	// Ordner über RAW/Video/Export (z. B. "Fujifilm X-T2\2024\2024-07-13 Italien").
+	// Die UI baut daraus den Explorer-Baum.
+	Folder string `json:"folder"`
+	Event  string `json:"event"`
 }
 
 // Group fasst Items eines Tages zusammen (für die Event-Eingabe in der UI).
@@ -58,6 +63,7 @@ type Plan struct {
 	New    int     `json:"new"`
 	Dupes  int     `json:"dupes"`
 	Bytes  int64   `json:"bytes"` // Bytes, die tatsächlich kopiert werden
+	Root   string  `json:"root"`  // Arbeitsordner (Wurzel des Baums)
 	// ExportDirs werden nach dem Import leer angelegt (falls in den Einstellungen aktiviert).
 	ExportDirs []string `json:"exportDirs"`
 }
@@ -188,7 +194,7 @@ func folderDate(it Item, event string, ranges map[string][2]string, cfg config.C
 // BuildPlan berechnet für jedes Item den Zielpfad. events: Datum → Eventname.
 // Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
 func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
-	p := Plan{Items: make([]Item, len(items))}
+	p := Plan{Items: make([]Item, len(items)), Root: cfg.WorkDir}
 	groups := map[string]*Group{}
 	taken := map[string]bool{} // innerhalb dieses Imports vergebene Zielpfade
 	exportDirs := map[string]bool{}
@@ -198,7 +204,10 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		it.Camera = cfg.CameraName(it.Model)
 		event := strings.TrimSpace(events[it.Date])
 		fd := folderDate(it, event, ranges, cfg)
-		photoDir := filepath.Join(cfg.WorkDir, RenderTemplate(cfg.Template, it.Camera, fd, event))
+		rel := RenderTemplate(cfg.Template, it.Camera, fd, event)
+		photoDir := filepath.Join(cfg.WorkDir, rel)
+		it.Folder = filepath.Dir(rel)
+		it.Event = event
 		dir := photoDir
 		if it.Kind == meta.KindVideo && cfg.VideoFolder != "" {
 			dir = siblingDir(photoDir, sanitize(cfg.VideoFolder))

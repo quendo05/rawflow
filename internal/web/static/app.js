@@ -142,12 +142,25 @@ async function loadDrives() {
 $('#source').oninput = (e) => { delete e.target.dataset.auto; };
 $('#refresh-drives').onclick = loadDrives;
 
-// --- Events ---
-// Zustand: eventNames = angelegte Events (Reihenfolge der Karten),
-// events = Datum → Eventname (das geht so an den Server).
-let eventNames = [];
+// --- Vorschau als Explorer-Baum ---
+// Der Baum zeigt genau die Ordner, die beim Import entstehen. Die Einheit, die man
+// verschiebt, ist ein Aufnahmetag. events (Datum → Eventname) ist der einzige Zustand,
+// der an den Server geht; der Server rechnet daraus die Ordner, wir zeichnen sie nur.
 let lastPlan = null;
-const selected = new Set(); // per Häkchen ausgewählte Tage
+const selected = new Set();   // ausgewählte Tage (YYYY-MM-DD)
+const collapsed = new Set();  // eingeklappte Ordner (Pfad)
+const openDays = new Set();   // aufgeklappte Tage (Dateiliste sichtbar)
+let visibleDays = [];         // Reihenfolge der Tage im Baum, für Shift-Klick
+let anchor = null;            // letzter angeklickter Tag, für Shift-Klick
+
+const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+function fmtDay(d) {
+  const [y, m, dd] = d.split('-');
+  return `${WEEKDAYS[new Date(+y, +m - 1, +dd).getDay()]}, ${dd}.${m}.${y}`;
+}
+
+const ICON_FOLDER = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.2l1.5 1.6h7.3v7.4h-13z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-linejoin="round"/></svg>';
+const ICON_DAY = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5" fill="none" stroke="currentColor"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" stroke="currentColor"/></svg>';
 
 async function refreshPlan() {
   renderPlan(await api('/api/plan', { events }));
@@ -157,125 +170,195 @@ function assign(dates, name) {
   for (const d of dates) {
     if (name) events[d] = name; else delete events[d];
   }
-  selected.clear();
   refreshPlan();
 }
 
-// Beim Ziehen: ist der gezogene Tag angehakt, werden alle angehakten Tage mitgenommen.
-function draggedDates(date) {
-  return selected.has(date) ? [...selected] : [date];
+function renameEvent(oldName, newName) {
+  newName = newName.trim();
+  if (!newName || newName === oldName) return renderPlan(lastPlan);
+  for (const d of Object.keys(events)) if (events[d] === oldName) events[d] = newName;
+  refreshPlan();
 }
 
-function dropZone(el, name) {
+// Aus den flachen Dateien einen Baum bauen: Ordner → Unterordner → Tage → Dateien.
+function buildTree(plan) {
+  const mk = (name, path) => ({ name, path, children: new Map(), days: new Map(), leaf: false, event: '', files: 0, subs: new Set() });
+  const root = mk(plan.root, '');
+  for (const it of plan.items || []) {
+    let node = root;
+    node.files++;
+    for (const part of it.folder.split(/[\\/]/).filter((p) => p && p !== '.')) {
+      if (!node.children.has(part)) node.children.set(part, mk(part, `${node.path}\\${part}`));
+      node = node.children.get(part);
+      node.files++;
+    }
+    node.leaf = true;
+    node.event = it.event || '';
+    const parts = it.dest.split(/[\\/]/);
+    node.subs.add(parts[parts.length - 2]); // RAW, Video, …
+    if (!node.days.has(it.date)) node.days.set(it.date, { date: it.date, key: `${node.path}|${it.date}`, files: [], bytes: 0, parent: node });
+    const day = node.days.get(it.date);
+    day.files.push(it);
+    day.bytes += it.size;
+  }
+  return root;
+}
+
+function row(cls, depth, html) {
+  const el = document.createElement('div');
+  el.className = `node ${cls}`;
+  el.style.paddingLeft = `${depth * 20 + 8}px`;
+  el.innerHTML = html;
+  return el;
+}
+
+// Ziehen und Ablegen: Ablage auf einem Ordner (oder einem Tag darin) verschiebt die Tage dorthin.
+// Event-Ordner → Tage bekommen dieses Event. Monats-/Jahresordner → Tage verlieren ihr Event.
+function dropTarget(el, node) {
   el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop'); });
   el.addEventListener('dragleave', () => el.classList.remove('drop'));
   el.addEventListener('drop', (e) => {
     e.preventDefault();
     el.classList.remove('drop');
-    assign(JSON.parse(e.dataTransfer.getData('text/plain') || '[]'), name);
+    const dates = JSON.parse(e.dataTransfer.getData('text/plain') || '[]');
+    if (dates.length) assign(dates, node.leaf ? node.event : '');
   });
 }
 
-function renderEvents(plan) {
-  const box = $('#events');
-  box.innerHTML = '';
-  const byEvent = {};
-  for (const g of plan.groups || []) {
-    const n = events[g.date];
-    if (n) (byEvent[n] ||= []).push(g);
-  }
-  // Events, die nur über die Datums-Zuordnung existieren, auch als Karte zeigen.
-  for (const n of Object.keys(byEvent)) if (!eventNames.includes(n)) eventNames.push(n);
-
-  for (const name of eventNames) {
-    const days = byEvent[name] || [];
-    const card = document.createElement('div');
-    card.className = 'event-card';
-    const count = days.reduce((s, g) => s + g.count, 0);
-    card.innerHTML = `<div class="event-head">
-        <input class="event-name" value="${esc(name)}" title="Umbenennen">
-        <button type="button" class="event-del" title="Event löschen (Tage bleiben erhalten)">✕</button>
-      </div>
-      <div class="chips">${days.length ? days.map((g) => `<span class="chip" draggable="true" data-date="${g.date}">${g.date.slice(5)}</span>`).join('')
-        : '<span class="muted">Tage hierher ziehen</span>'}</div>
-      <small class="muted">${days.length ? `${days.length} Tag${days.length > 1 ? 'e' : ''} · ${count} Dateien → ${esc(days[0].folder)}` : ''}</small>`;
-    card.querySelector('.event-name').onchange = (e) => {
-      const nn = e.target.value.trim();
-      if (!nn || eventNames.includes(nn)) { e.target.value = name; return; }
-      eventNames[eventNames.indexOf(name)] = nn;
-      for (const d of Object.keys(events)) if (events[d] === name) events[d] = nn;
-      refreshPlan();
+function folderRow(node, depth) {
+  const isOpen = !collapsed.has(node.path);
+  const subs = node.leaf ? [...node.subs, config.exportFolder].filter(Boolean) : [];
+  const el = row(`folder${node.event ? ' event' : ''}`, depth, `
+    <span class="chev">${isOpen ? '▾' : '▸'}</span>${ICON_FOLDER}
+    <span class="label" title="${node.event ? 'Doppelklick zum Umbenennen' : ''}">${esc(node.name)}</span>
+    ${subs.length ? `<span class="subs">${esc([...new Set(subs)].join(' · '))}</span>` : ''}
+    <span class="meta">${node.files} Dateien</span>`);
+  el.querySelector('.chev').onclick = () => {
+    if (isOpen) collapsed.add(node.path); else collapsed.delete(node.path);
+    renderPlan(lastPlan);
+  };
+  if (node.event) {
+    el.querySelector('.label').ondblclick = () => {
+      const label = el.querySelector('.label');
+      label.innerHTML = `<input value="${esc(node.event)}">`;
+      const input = label.querySelector('input');
+      input.focus();
+      input.select();
+      input.onkeydown = (e) => {
+        if (e.key === 'Enter') input.blur();
+        if (e.key === 'Escape') { input.onblur = null; renderPlan(lastPlan); }
+      };
+      input.onblur = () => renameEvent(node.event, input.value);
     };
-    card.querySelector('.event-del').onclick = () => {
-      eventNames = eventNames.filter((n) => n !== name);
-      assign(Object.keys(events).filter((d) => events[d] === name), '');
-    };
-    card.querySelectorAll('.chip').forEach((c) => c.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', JSON.stringify([c.dataset.date]));
-    }));
-    dropZone(card, name);
-    box.append(card);
   }
-  // "Ohne Event"-Ablage, um Tage wieder herauszunehmen.
-  const none = document.createElement('div');
-  none.className = 'event-card none';
-  none.innerHTML = '<div class="muted">Ohne Event – hierher ziehen zum Entfernen</div>';
-  dropZone(none, '');
-  box.append(none);
+  dropTarget(el, node);
+  return el;
 }
 
-$('#new-event').onsubmit = (e) => {
+function dayRow(day, depth) {
+  visibleDays.push(day.date);
+  const dupes = day.files.filter((f) => f.status === 'vorhanden').length;
+  const isOpen = openDays.has(day.key);
+  const el = row(`day${selected.has(day.date) ? ' sel' : ''}`, depth, `
+    <span class="chev">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
+    <span class="label">${fmtDay(day.date)}</span>
+    ${dupes ? `<span class="subs">${dupes} schon vorhanden</span>` : ''}
+    <span class="meta">${day.files.length} Dateien · ${fmtBytes(day.bytes)}</span>`);
+  el.draggable = true;
+  el.querySelector('.chev').onclick = (e) => {
+    e.stopPropagation();
+    if (isOpen) openDays.delete(day.key); else openDays.add(day.key);
+    renderPlan(lastPlan);
+  };
+  // Auswahl wie im Explorer: Klick = nur dieser, Strg = umschalten, Shift = Bereich.
+  el.onclick = (e) => {
+    if (e.shiftKey && anchor) {
+      const a = visibleDays.indexOf(anchor);
+      const b = visibleDays.indexOf(day.date);
+      if (!e.ctrlKey && !e.metaKey) selected.clear();
+      visibleDays.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((d) => selected.add(d));
+    } else if (e.ctrlKey || e.metaKey) {
+      if (selected.has(day.date)) selected.delete(day.date); else selected.add(day.date);
+      anchor = day.date;
+    } else {
+      selected.clear();
+      selected.add(day.date);
+      anchor = day.date;
+    }
+    renderPlan(lastPlan);
+  };
+  el.addEventListener('dragstart', (e) => {
+    // Ein nicht ausgewählter Tag wird allein gezogen, sonst die ganze Auswahl.
+    if (!selected.has(day.date)) { selected.clear(); selected.add(day.date); anchor = day.date; }
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', JSON.stringify([...selected]));
+  });
+  dropTarget(el, day.parent);
+  return el;
+}
+
+function fileRow(f, depth) {
+  const sub = f.dest.split(/[\\/]/).slice(-2, -1)[0];
+  return row('file', depth, `
+    <span class="chev"></span><span class="label">${esc(f.name)}</span>
+    <span class="subs">${esc(sub)}${f.dateFromFile ? ' · Datum aus Datei' : ''}</span>
+    <span class="meta status-${f.status}">${f.status === 'neu' ? fmtBytes(f.size) : f.status}</span>`);
+}
+
+function renderNode(node, depth, box) {
+  box.append(folderRow(node, depth));
+  if (collapsed.has(node.path)) return;
+  for (const child of [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+    renderNode(child, depth + 1, box);
+  }
+  for (const day of [...node.days.values()].sort((a, b) => a.date.localeCompare(b.date))) {
+    box.append(dayRow(day, depth + 1));
+    if (openDays.has(day.key)) day.files.forEach((f) => box.append(fileRow(f, depth + 2)));
+  }
+}
+
+function updateToolbar() {
+  const n = selected.size;
+  $('#sel-info').textContent = n ? `${n} Tag${n > 1 ? 'e' : ''} ausgewählt` : '';
+  $('#new-folder').disabled = n === 0;
+  $('#remove-folder').disabled = ![...selected].some((d) => events[d]);
+}
+
+$('#new-folder').onclick = () => {
+  $('#new-folder-form').hidden = false;
+  $('#new-folder-name').value = '';
+  $('#new-folder-name').focus();
+};
+$('#new-folder-form').onsubmit = (e) => {
   e.preventDefault();
-  const name = $('#new-event-name').value.trim();
-  if (!name || eventNames.includes(name)) return;
-  eventNames.push(name);
-  $('#new-event-name').value = '';
-  if (selected.size) assign([...selected], name); // angehakte Tage direkt übernehmen
-  else if (lastPlan) renderPlan(lastPlan);
+  const name = $('#new-folder-name').value.trim();
+  $('#new-folder-form').hidden = true;
+  if (name && selected.size) assign([...selected], name);
 };
+$('#new-folder-cancel').onclick = () => { $('#new-folder-form').hidden = true; };
+$('#remove-folder').onclick = () => assign([...selected], '');
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && e.target === document.body && selected.size) {
+    selected.clear();
+    renderPlan(lastPlan);
+  }
+});
 
-$('#select-all').onchange = (e) => {
-  selected.clear();
-  if (e.target.checked) (lastPlan?.groups || []).forEach((g) => selected.add(g.date));
-  if (lastPlan) renderPlan(lastPlan);
-};
-
-// --- Scan & Vorschau ---
 function renderPlan(plan) {
   lastPlan = plan;
   $('#preview').hidden = false;
-  $('#no-event-mode').textContent = config.noEventGrouping === 'day' ? 'Tagesordner' : 'Monatsordner';
-  renderEvents(plan);
-  const tbody = $('#groups tbody');
-  tbody.innerHTML = '';
-  const options = (cur) => ['<option value="">—</option>', ...eventNames.map((n) =>
-    `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`)].join('');
-  for (const g of plan.groups || []) {
-    const tr = document.createElement('tr');
-    tr.draggable = true;
-    tr.className = selected.has(g.date) ? 'sel' : '';
-    tr.innerHTML = `<td><input type="checkbox" ${selected.has(g.date) ? 'checked' : ''}></td>
-      <td>${esc(g.date)}</td>
-      <td>${esc(g.cameras.join(', '))}</td>
-      <td>${g.count} · ${fmtBytes(g.bytes)}</td>
-      <td><select>${options(events[g.date])}</select></td>
-      <td class="path">${esc(g.folder)}</td>`;
-    tr.querySelector('input').onchange = (e) => {
-      if (e.target.checked) selected.add(g.date); else selected.delete(g.date);
-      tr.className = e.target.checked ? 'sel' : '';
-    };
-    tr.querySelector('select').onchange = (e) => assign([g.date], e.target.value);
-    tr.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', JSON.stringify(draggedDates(g.date)));
-    });
-    tbody.append(tr);
-  }
-  $('#files tbody').innerHTML = (plan.items || []).map((it) =>
-    `<tr><td>${esc(it.name)}${it.dateFromFile ? ' <small title="Kein EXIF-Datum, Dateidatum verwendet">⚠</small>' : ''}</td>
-     <td class="status-${it.status}">${it.status}</td><td class="path">${esc(it.dest)}</td></tr>`).join('');
+  // Auswahl auf Tage beschränken, die es noch gibt
+  const dates = new Set((plan.items || []).map((i) => i.date));
+  for (const d of [...selected]) if (!dates.has(d)) selected.delete(d);
+  visibleDays = [];
+  const box = $('#tree');
+  box.innerHTML = '';
+  renderNode(buildTree(plan), 0, box);
+  updateToolbar();
   $('#summary').textContent = `${plan.new} neu (${fmtBytes(plan.bytes)}), ${plan.dupes} schon vorhanden`;
   $('#start').disabled = plan.new === 0;
 }
+
 
 $('#scan').onclick = async () => {
   $('#scan').disabled = true;
