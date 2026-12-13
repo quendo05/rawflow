@@ -8,6 +8,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -120,10 +121,7 @@ func (s *Store) Get() Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	c := s.cfg
-	c.Cameras = make(map[string]string, len(s.cfg.Cameras))
-	for k, v := range s.cfg.Cameras {
-		c.Cameras[k] = v
-	}
+	c.Cameras = maps.Clone(s.cfg.Cameras) // eine Map ist ein Verweis – ohne Kopie teilten sich alle Aufrufer dieselbe
 	return c
 }
 

@@ -110,7 +110,7 @@ func findExif(r io.ReaderAt, start int64) (int64, error) {
 		return 0, errors.New("kein JPEG")
 	}
 	pos := start + 2
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		if _, err := r.ReadAt(b, pos); err != nil {
 			return 0, err
 		}

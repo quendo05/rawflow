@@ -108,7 +108,7 @@ func readIFD(r io.ReaderAt, base, off int64, bo binary.ByteOrder, res *tiffResul
 	}
 	var sub []int64
 	var thumbOff, thumbLen int64
-	for i := 0; i < n; i++ {
+	for i := range n {
 		e := buf[i*12 : i*12+12]
 		tag := bo.Uint16(e[0:2])
 		typ := bo.Uint16(e[2:4])

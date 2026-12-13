@@ -9,9 +9,10 @@ package importer
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -144,7 +145,7 @@ func Scan(source string, cfg config.Config) ([]Item, error) {
 		return nil
 	})
 	fillMissingModels(items)
-	sort.Slice(items, func(i, j int) bool { return items[i].Src < items[j].Src })
+	slices.SortFunc(items, func(a, b Item) int { return strings.Compare(a.Src, b.Src) })
 	return items, err
 }
 
@@ -223,10 +224,10 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		it.Camera = cfg.CameraName(it.Model)
 		if len(it.Date) == 10 {
 			pf := parentFolder(cfg, it.Camera, it.Date[:4])
-			if !contains(parentOf[it.Date], pf) {
+			if !slices.Contains(parentOf[it.Date], pf) {
 				parentOf[it.Date] = append(parentOf[it.Date], pf)
 			}
-			if !contains(parents, pf) {
+			if !slices.Contains(parents, pf) {
 				parents = append(parents, pf)
 			}
 		}
@@ -317,10 +318,7 @@ func BuildPlan(items []Item, cfg config.Config, events map[string]string) Plan {
 		p.Bytes += it.Size
 		p.Items[i] = it
 	}
-	for d := range exportDirs {
-		p.ExportDirs = append(p.ExportDirs, d)
-	}
-	sort.Strings(p.ExportDirs)
+	p.ExportDirs = slices.Sorted(maps.Keys(exportDirs))
 	p.Suggest = suggestEvents(p.Items, parentOf, p.Existing, events, home)
 	return p
 }
