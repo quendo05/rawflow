@@ -26,6 +26,10 @@ E:\Fotos\
 - Events heißen nach ihrem Starttag (`2024-07-13 Japan - Tokyo`), dürfen über Monate gehen, aber nicht über Jahre
 - Bestehende Event-Ordner werden erkannt: Fotos lassen sich nachträglich dazulegen, Tage im Zeitraum eines Events werden automatisch zugeordnet
 - Einzelne Tage lassen sich überspringen: Sie bleiben auf der Karte und erscheinen beim nächsten Einlesen wieder als neu
+- Import-Historie: Lokal gelöschte Fotos (Ausschuss) gelten beim nächsten Einlesen nicht wieder als neu,
+  sondern als „gelöscht“ – zurückholen nur auf Wunsch. Die Historie (`rawflow.history.json` neben der
+  Config) räumt sich selbst auf: Was von einer Karte verschwindet, fliegt raus; formatierte Karten
+  erkennt rawflow an der neuen Seriennummer, deren alte Einträge verschwinden nach 6 Monaten
 - Einstellbar: Ordnerebenen (Kamera \ Jahr, Jahr \ Kamera, Jahr), Tage ohne Event pro Monat
   oder pro Tag, Namen der Unterordner für Fotos, Videos und Exporte
 - Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)
