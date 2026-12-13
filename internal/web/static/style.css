@@ -60,13 +60,13 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .row label { margin-bottom: 0; }
 /* Quellfeld: Eingabe mit aufklappbarer Kartenliste */
 /* Quellzeile genauso breit wie die Kartenbox darunter: Feld wächst, Buttons rechts */
-.source-row { max-width: 720px; flex-wrap: nowrap; }
+.source-row { flex-wrap: nowrap; }
 .source-row .field { flex: 1; min-width: 0; }
 .source-row .combo input { width: 100%; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label { margin: 0; }
 .combo { position: relative; display: flex; }
-.combo input { min-width: 320px; padding-right: 32px; }
+.combo input { padding-right: 32px; }
 .combo-btn { position: absolute; right: 1px; top: 1px; height: 30px; width: 30px; padding: 0; border: none; background: none; color: var(--muted); }
 .combo-btn:hover { color: var(--fg); background: none; }
 .combo-list { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; min-width: 100%; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
@@ -78,7 +78,7 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .combo-list .ci-text { flex: 1; }
 .combo-list .ci-title { width: 100%; }
 /* Kurzinfo zur gefundenen Karte unter dem Quellfeld */
-.card-info { display: flex; align-items: center; gap: 12px; max-width: 720px; margin: -8px 0 8px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.card-info { display: flex; align-items: center; gap: 12px; margin: -8px 0 8px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .card-info .ico { width: 24px; height: 24px; flex: none; color: var(--accent); }
 .ci-text { min-width: 0; }
 .ci-title { font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
@@ -89,7 +89,6 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 input, select { font: inherit; padding: 4px 8px; height: 32px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); min-width: 224px; }
 input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 option { background: var(--surface); color: var(--fg); }
-#source { min-width: 384px; }
 
 button { font: inherit; height: 32px; padding: 0 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--hover); }
@@ -119,8 +118,10 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 /* Explorer */
 /* Auswahlleiste: feste Höhe, damit der Baum beim Auswählen nie verrutscht. */
 .explorer { position: relative; margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); overflow: hidden; }
-.selbar { position: relative; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; }
-.sel-hint { display: flex; gap: 24px; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; min-width: 0; }
+.selbar { position: relative; min-height: 56px; padding: 8px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; }
+/* Hinweise brechen bei schmalem Fenster in eine zweite Zeile um statt abgeschnitten zu werden */
+.sel-hint { display: flex; flex-wrap: wrap; gap: 8px 24px; color: var(--muted); font-size: 13px; min-width: 0; }
+.sel-hint > * { white-space: nowrap; }
 .sel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; width: 100%; min-width: 0; }
 .sel-actions #sel-count { font-weight: 600; margin-right: 8px; white-space: nowrap; }
 .sel-actions input { flex: 1 1 240px; min-width: 120px; max-width: 320px; }
@@ -137,6 +138,11 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .section-head .sep { color: var(--muted); }
 .section-head .label { font-weight: 600; }
 .section-head .meta { margin-left: auto; color: var(--muted); font-size: 13px; }
+/* Nie mitten im Namen umbrechen: bei Platzmangel wird zuerst der Arbeitsordner gekürzt (E:\Fo…) */
+.section-head { white-space: nowrap; }
+.section-head .crumb { min-width: 24px; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; }
+.section-head .label, .section-head .sep, .section-head .chev { flex: none; }
+.section-head .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .node { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-right: 16px; border: 1px solid transparent; }
 .node:hover { background: var(--hover); }
