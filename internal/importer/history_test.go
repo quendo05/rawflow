@@ -54,6 +54,13 @@ func TestHistoryDeleted(t *testing.T) {
 	if p.New != 0 || p.Deleted != 1 || p.Bytes != 0 || len(p.ExportDirs) != 0 {
 		t.Errorf("new %d, deleted %d, bytes %d, export %v", p.New, p.Deleted, p.Bytes, p.ExportDirs)
 	}
+	// Der Import darf die gelöschte Datei nicht wieder anlegen.
+	if pr := runJob(t, p); pr.Total != 0 || pr.Copied != 0 {
+		t.Errorf("Import nach Löschen: %+v", pr)
+	}
+	if _, err := os.Stat(p.Items[1].Dest); !os.IsNotExist(err) {
+		t.Errorf("gelöschte Datei wurde wieder angelegt: %v", err)
+	}
 
 	// Ausdrücklich zurückholen.
 	p = BuildPlan(items, cfg, Options{History: h, Restore: map[string]bool{"2024-07-13": true}})

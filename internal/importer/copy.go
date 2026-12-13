@@ -63,8 +63,8 @@ func Start(plan Plan, h *History, card string) *Job {
 	// Nur die, bei denen bloß Name + Größe passen, prüft der Import per Hash nach.
 	total, skipped := 0, 0
 	for _, it := range plan.Items {
-		if it.Status == StatusSkipped {
-			continue // übersprungener Tag: zählt weder als kopiert noch als vorhanden
+		if !it.Status.copied() {
+			continue // übersprungen oder gelöscht: zählt weder als kopiert noch als vorhanden
 		}
 		if it.Status == StatusDuplicate && !it.Verify {
 			skipped++
@@ -93,7 +93,7 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 		}
 	}()
 	for _, it := range plan.Items {
-		if it.Status == StatusSkipped || (it.Status == StatusDuplicate && !it.Verify) {
+		if !it.Status.copied() || (it.Status == StatusDuplicate && !it.Verify) {
 			continue
 		}
 		// select mit default: prüft nicht-blockierend, ob abgebrochen wurde.
