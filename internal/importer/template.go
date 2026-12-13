@@ -6,16 +6,19 @@ import (
 )
 
 // FolderDate beschreibt, welches Datum im Ordnernamen steht. Das ist nicht
-// immer der Aufnahmetag: Ein mehrtägiges Event hat einen Zeitraum, und Tage
-// ohne Event können zu einem Monatsordner zusammengefasst werden.
+// immer der Aufnahmetag: Ein Event heißt nach seinem Starttag, und Tage ohne
+// Event können zu einem Monatsordner zusammengefasst werden.
 type FolderDate struct {
-	Year, Month, Day string // Starttag; Day ist leer bei Monatsordnern
+	Year, Month, Day string // Day ist leer bei Monatsordnern
 	Label            string // Text für {Datum}
 }
 
 // DayDate: ein einzelner Tag, "2024-07-13".
 func DayDate(date string) FolderDate {
-	return RangeDate(date, date)
+	if len(date) != 10 {
+		return FolderDate{Label: date}
+	}
+	return FolderDate{Year: date[:4], Month: date[5:7], Day: date[8:10], Label: date}
 }
 
 // MonthDate: ganzer Monat, {Datum} wird "2024-07".
@@ -24,26 +27,6 @@ func MonthDate(date string) FolderDate {
 		return FolderDate{Label: date}
 	}
 	return FolderDate{Year: date[:4], Month: date[5:7], Label: date[:7]}
-}
-
-// RangeDate: Zeitraum von start bis end (beide YYYY-MM-DD).
-//
-//	gleicher Tag:   2024-07-13
-//	gleiches Jahr:  2024-07-13 bis 07-20
-//	Jahreswechsel:  2024-12-30 bis 2025-01-02
-func RangeDate(start, end string) FolderDate {
-	if len(start) != 10 {
-		return FolderDate{Label: start}
-	}
-	d := FolderDate{Year: start[:4], Month: start[5:7], Day: start[8:10], Label: start}
-	switch {
-	case len(end) != 10 || end == start:
-	case end[:4] == start[:4]:
-		d.Label = start + " bis " + end[5:]
-	default:
-		d.Label = start + " bis " + end
-	}
-	return d
 }
 
 // RenderTemplate setzt die Platzhalter ein und liefert einen relativen Pfad.
