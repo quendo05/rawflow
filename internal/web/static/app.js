@@ -1,6 +1,10 @@
 // rawflow – Oberfläche. Bewusst ohne Framework: ein paar fetch-Aufrufe und DOM-Updates.
 const $ = (sel) => document.querySelector(sel);
 const events = {}; // Datum → Eventname
+// Tage, die diesmal nicht importiert werden. Wird bei jedem Einlesen geleert:
+// Übersprungenes taucht beim nächsten Mal einfach wieder als „neu“ auf.
+const skipped = new Set();
+const planBody = (extra) => ({ ...extra, events, skip: [...skipped] });
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -196,7 +200,7 @@ async function applyEvents(change) {
   const backup = { ...events };
   change();
   try {
-    renderPlan(await api('/api/plan', { events }));
+    renderPlan(await api('/api/plan', planBody()));
     showError('#sel-error', '');
   } catch (err) {
     for (const k of Object.keys(events)) delete events[k];
@@ -276,9 +280,12 @@ function fmtRange(a, b) {
   return `${ad}.${am}.–${bd}.${bm}.`;
 }
 
-// Zeitraum eines Event-Ordners: bisherige Fotos plus die Tage von der Karte.
+// Zeitraum eines Event-Ordners: bisherige Fotos plus die Tage von der Karte,
+// ohne übersprungene (außer es sind alle übersprungen).
 function eventRange(node) {
-  const dates = [...node.days.keys()];
+  const all = [...node.days.keys()];
+  const kept = all.filter((d) => !skipped.has(d));
+  const dates = kept.length ? kept : all;
   if (node.existing?.first) dates.push(node.existing.first, node.existing.last);
   if (!dates.length) return '';
   dates.sort();
@@ -362,14 +369,16 @@ function folderRow(node, depth) {
   if (onlyExisting) meta.push(`vorhanden · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const c = countNode(node);
   // Immer dasselbe Muster: "8 Tage · 220 Fotos", dazu der Status. Neue zeigt das grüne Schild.
-  if (!onlyExisting) meta.push(`${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${c.fresh ? '' : ' · bereits importiert'}`);
+  const status = c.fresh ? (c.skip ? ` · ${c.skip} übersprungen` : '') : c.skip ? ' · übersprungen' : ' · bereits importiert';
+  if (!onlyExisting) meta.push(`${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${status}`);
   if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const title = canRename ? 'Doppelklick zum Umbenennen'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
-  const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${onlyExisting ? ' existing' : ''}`, depth, `
+  const allSkipped = !c.fresh && c.skip > 0; // Ordner entsteht diesmal nicht
+  const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${allSkipped ? ' skipped' : ''}${onlyExisting ? ' existing' : ''}`, depth, `
     <span class="chev">${hasContent ? (isOpen ? '▾' : '▸') : ''}</span>${ICON_FOLDER}
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
-    ${node.leaf && !node.exists ? '<span class="badge outline">neuer Ordner</span>' : ''}
+    ${node.leaf && !node.exists && !allSkipped ? '<span class="badge outline">neuer Ordner</span>' : ''}
     ${onlyExisting ? '' : newBadge(c)}
     <span class="meta num">${meta.filter(Boolean).join(' · ')}</span>`);
   if (hasContent) el.querySelector('.chev').onclick = () => toggleNode(node);
@@ -391,18 +400,22 @@ function folderRow(node, depth) {
   return el;
 }
 
+// Wird diese Datei beim Import kopiert?
+const willCopy = (f) => f.status === 'neu' || f.status === 'konflikt';
+
 // Fotos zählen statt Dateien: RAW + JPG desselben Bildes ist ein Foto.
 function countDay(day) {
   const groups = photoGroups(day.files);
   const videos = groups.filter((g) => g.files[0].kind === 'video').length;
-  const fresh = groups.filter((g) => g.files.some((f) => f.status !== 'vorhanden')).length;
-  return { photos: groups.length - videos, videos, fresh, files: day.files.length };
+  const fresh = groups.filter((g) => g.files.some(willCopy)).length;
+  const skip = groups.filter((g) => g.files.some((f) => f.status === 'übersprungen')).length;
+  return { photos: groups.length - videos, videos, fresh, skip, files: day.files.length };
 }
 
 // Dasselbe für einen Ordner samt Unterordnern.
 function countNode(node) {
-  const c = { photos: 0, videos: 0, fresh: 0, files: 0, days: node.days.size };
-  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.files += x.files; c.days += x.days || 0; };
+  const c = { photos: 0, videos: 0, fresh: 0, skip: 0, files: 0, days: node.days.size };
+  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.skip += x.skip; c.files += x.files; c.days += x.days || 0; };
   node.days.forEach((d) => add(countDay(d)));
   node.children.forEach((ch) => add(countNode(ch)));
   return c;
@@ -439,10 +452,11 @@ function dayRow(day, depth) {
   }
   visibleDays.push(day.date);
   const c = countDay(day);
-  const el = row(`day fresh${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
+  const skip = skipped.has(day.date);
+  const el = row(`day fresh${skip ? ' skipped' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
-    ${newBadge(c)}
+    ${skip ? '<span class="badge skip" title="Wird diesmal nicht importiert und bleibt auf der Karte">übersprungen</span>' : newBadge(c)}
     <span class="meta num">${countLabel(c)} · ${fmtBytes(day.bytes)}</span>`);
   el.draggable = true;
   el.dataset.date = day.date;
@@ -503,7 +517,7 @@ function tile(g, showStatus) {
   const isVideo = g.files[0].kind === 'video';
   // JPG zuerst: dessen Vorschau ist am schnellsten gelesen.
   const src = g.files.find((f) => f.kind === 'jpeg') || g.files[0];
-  const done = g.files.every((f) => f.status === 'vorhanden');
+  const done = !g.files.some(willCopy); // schon importiert oder übersprungen
   const conflict = g.files.some((f) => f.status === 'konflikt');
   const estimated = g.files.some((f) => f.dateFromFile);
   const el = document.createElement('figure');
@@ -563,8 +577,9 @@ function updateSelbar() {
   $('#sel-hint').hidden = n > 0;
   $('#sel-actions').hidden = n === 0;
   if (!n) return;
-  $('#sel-count').textContent = `${plural(n, 'Tag', 'Tage')} ausgewählt`;
+  $('#sel-count').textContent = plural(n, 'Tag', 'Tage'); // "ausgewählt" ergibt sich aus der Leiste
   $('#remove-event').disabled = ![...selected].some((d) => events[d]);
+  $('#toggle-skip').textContent = [...selected].every((d) => skipped.has(d)) ? 'Wieder aufnehmen' : 'Überspringen';
   // Gehören alle ausgewählten Tage schon zum selben Event, den Namen vorschlagen.
   const names = new Set([...selected].map((d) => events[d] || ''));
   const input = $('#event-name');
@@ -579,6 +594,13 @@ $('#sel-actions').onsubmit = (e) => {
   assign([...selected], name).then(() => { if ($('#sel-error').hidden) selected.clear(); renderPlan(lastPlan); });
 };
 $('#remove-event').onclick = () => assign([...selected], '');
+// Überspringen schaltet um: Sind alle ausgewählten Tage schon übersprungen, kommen sie zurück.
+$('#toggle-skip').onclick = () => {
+  const back = [...selected].every((d) => skipped.has(d));
+  for (const d of selected) if (back) skipped.delete(d); else skipped.add(d);
+  selected.clear();
+  applyEvents(() => {});
+};
 $('#clear-sel').onclick = () => { selected.clear(); showError('#sel-error', ''); renderPlan(lastPlan); };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && selected.size && !['INPUT', 'SELECT'].includes(e.target.tagName)) {
@@ -631,10 +653,11 @@ function updateSummary(plan) {
   const nothing = plan.new === 0;
   $('#sum-new').textContent = nothing ? '' : plan.new.toLocaleString('de-DE');
   $('#sum-label').textContent = nothing
-    ? 'Nichts zu importieren – alle Dateien sind schon vorhanden.'
+    ? (plan.skipped ? 'Nichts zu importieren – alle neuen Tage sind übersprungen.' : 'Nichts zu importieren – alle Dateien sind schon vorhanden.')
     : `${plan.new === 1 ? 'Datei wird' : 'Dateien werden'} importiert · ${fmtBytes(plan.bytes)}`;
   const parts = [`nach ${plan.root}`];
-  if (plan.dupes) parts.push(`${plan.dupes.toLocaleString('de-DE')} bereits vorhanden, werden übersprungen`);
+  if (plan.dupes) parts.push(`${plan.dupes.toLocaleString('de-DE')} bereits vorhanden`);
+  if (plan.skipped) parts.push(`${plural(plan.skipped, 'Datei', 'Dateien')} übersprungen, bleiben auf der Karte`);
   $('#sum-detail').textContent = parts.join(' · ');
   $('#start').disabled = nothing;
 }
@@ -665,9 +688,10 @@ $('#scan').onclick = async () => {
   $('#scan-info').textContent = 'Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.';
   $('#progress').hidden = true;
   showError('#sum-error', '');
+  skipped.clear();
   try {
     const t0 = performance.now();
-    const plan = await api('/api/scan', { source: $('#source').value.trim(), events });
+    const plan = await api('/api/scan', planBody({ source: $('#source').value.trim() }));
     const ms = performance.now() - t0;
     const took = ms < 1000 ? 'unter 1 s' : `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`;
     let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden (in ${took} gelesen).`;
@@ -690,11 +714,20 @@ $('#scan').onclick = async () => {
 
 // --- Import ---
 let timer;
+let skippedDays = 0; // für die Meldung am Ende
+let madeFolders = {}; // Eventname → Ordnername, der beim Import entsteht
 $('#start').onclick = async () => {
   const btn = $('#start');
   btn.disabled = true;
   try {
-    await api('/api/import', { events });
+    await api('/api/import', planBody());
+    skippedDays = new Set(lastPlan.items.filter((i) => i.status === 'übersprungen').map((i) => i.date)).size;
+    // "Ausflug" wird gleich zum Ordner "2024-07-06 Ausflug". Übersprungene Tage mit
+    // demselben Namen sollen später dort hinein, nicht in einen zweiten Ordner.
+    madeFolders = {};
+    for (const it of lastPlan.items) {
+      if (willCopy(it) && it.event) madeFolders[it.event] = it.folder.split(/[\\/]/).pop();
+    }
     $('#preview').hidden = true;
     $('#progress').hidden = false;
     $('#progress').className = 'panel';
@@ -733,7 +766,9 @@ async function poll() {
       failed: `Import mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
       cancelled: 'Import abgebrochen',
     }[state];
-    text = `${ok.toLocaleString('de-DE')} kopiert und per SHA-256 geprüft · ${p.skipped.toLocaleString('de-DE')} übersprungen (schon importiert)`;
+    text = `${ok.toLocaleString('de-DE')} kopiert und per SHA-256 geprüft · ${p.skipped.toLocaleString('de-DE')} schon vorhanden`;
+    if (skippedDays) text += ` · ${plural(skippedDays, 'Tag', 'Tage')} übersprungen – die sind nur noch auf der Karte`;
+    for (const d of Object.keys(events)) if (madeFolders[events[d]]) events[d] = madeFolders[events[d]];
     $('#start').disabled = false;
   }
   $('#progress-text').textContent = text;

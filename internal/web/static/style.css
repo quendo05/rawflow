@@ -151,6 +151,9 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .tile.old { opacity: .45; }
 .tile-badge + .tile-badge { top: 24px; }
 .node.done .label, .node.done .ico { opacity: .5; }
+/* Übersprungene Tage: zurückgenommen, aber weiter anklickbar (zum Wieder-Aufnehmen). */
+.node.skipped .label, .node.skipped .ico, .node.skipped .meta { opacity: .5; }
+.node.day.fresh.skipped .ico { color: inherit; }
 .node.existing .label { font-weight: 400; }
 .node.existing .ico { opacity: .5; }
 /* Beim Ziehen: erlaubte Ziele leicht aufhellen, alles andere deutlich zurücknehmen. */
@@ -163,6 +166,7 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .badge { margin-left: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; line-height: 20px; color: var(--accent); background: var(--accent-soft); white-space: nowrap; }
 .badge.new { color: var(--bg); background: var(--accent); font-weight: 600; }
 .badge.outline { background: none; border: 1px solid currentColor; line-height: 18px; }
+.badge.skip { color: var(--muted); background: none; border: 1px solid currentColor; line-height: 18px; }
 .badge.warn { color: var(--warn); background: none; border: 1px solid currentColor; line-height: 18px; }
 
 /* Fortschritt */
