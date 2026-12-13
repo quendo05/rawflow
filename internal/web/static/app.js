@@ -309,13 +309,6 @@ function dropTarget(el, node) {
   });
 }
 
-// Zählt, wie viele Dateien neu sind – "12 neu" bzw. "bereits importiert".
-function countText(fresh, total) {
-  if (fresh === 0) return 'bereits importiert';
-  if (fresh === total) return plural(total, 'Datei', 'Dateien');
-  return `${fresh} neu · ${total - fresh} vorhanden`;
-}
-
 function toggle(set, key) {
   if (set.has(key)) set.delete(key); else set.add(key);
   renderPlan(lastPlan);
@@ -329,15 +322,17 @@ function folderRow(node, depth) {
   const meta = [];
   if (node.event) meta.push(eventRange(node));
   if (onlyExisting) meta.push(`vorhanden · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
-  else if (startsClosed(node)) meta.push(`${plural(node.days.size, 'Tag', 'Tage')} · bereits importiert`);
-  else if (node.existing) meta.push(`${node.fresh} neu`, `bisher ${node.existing.files}`);
-  else meta.push(countText(node.fresh, node.files));
+  const c = countNode(node);
+  if (startsClosed(node)) meta.push(`${plural(node.days.size, 'Tag', 'Tage')} · bereits importiert`);
+  else if (!onlyExisting) meta.push(countLabel(c));
+  if (node.existing && !onlyExisting) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const title = canRename ? 'Doppelklick zum Umbenennen'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
   const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${onlyExisting ? ' existing' : ''}`, depth, `
     <span class="chev">${hasContent ? (isOpen ? '▾' : '▸') : ''}</span>${ICON_FOLDER}
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
-    ${node.leaf && !node.exists ? '<span class="badge">neuer Ordner</span>' : ''}
+    ${node.leaf && !node.exists ? '<span class="badge outline">neuer Ordner</span>' : ''}
+    ${onlyExisting ? '' : newBadge(c)}
     <span class="meta num">${meta.filter(Boolean).join(' · ')}</span>`);
   if (hasContent) el.querySelector('.chev').onclick = () => toggleNode(node);
   if (canRename) {
@@ -359,19 +354,35 @@ function folderRow(node, depth) {
 }
 
 // Fotos zählen statt Dateien: RAW + JPG desselben Bildes ist ein Foto.
-function dayCount(day) {
+function countDay(day) {
   const groups = photoGroups(day.files);
   const videos = groups.filter((g) => g.files[0].kind === 'video').length;
-  const parts = [plural(groups.length - videos, 'Foto', 'Fotos')];
-  if (videos) parts.push(plural(videos, 'Video', 'Videos'));
+  const fresh = groups.filter((g) => g.files.some((f) => f.status !== 'vorhanden')).length;
+  return { photos: groups.length - videos, videos, fresh, files: day.files.length };
+}
+
+// Dasselbe für einen Ordner samt Unterordnern.
+function countNode(node) {
+  const c = { photos: 0, videos: 0, fresh: 0, files: 0 };
+  const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.files += x.files; };
+  node.days.forEach((d) => add(countDay(d)));
+  node.children.forEach((ch) => add(countNode(ch)));
+  return c;
+}
+
+// "44 Fotos · 2 Videos"
+function countLabel(c) {
+  const parts = [];
+  if (c.photos || !c.videos) parts.push(plural(c.photos, 'Foto', 'Fotos'));
+  if (c.videos) parts.push(plural(c.videos, 'Video', 'Videos'));
   return parts.join(' · ');
 }
 
-// Bei teilweise importierten Tagen: wie viele davon neu sind.
-function dayFresh(day) {
-  if (day.fresh === day.files.length) return '';
-  const fresh = photoGroups(day.files).filter((g) => g.files.some((f) => f.status !== 'vorhanden')).length;
-  return ` · ${fresh} neu`;
+// Auffällige Markierung für alles, was noch nicht importiert ist.
+function newBadge(c) {
+  if (!c.fresh) return '';
+  const all = c.fresh === c.photos + c.videos;
+  return `<span class="badge new" title="Wird beim Import kopiert">${all ? 'neu' : `${c.fresh} neu`}</span>`;
 }
 
 function dayRow(day, depth) {
@@ -384,15 +395,17 @@ function dayRow(day, depth) {
     const el = row('day done locked', depth, `
       <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
       <span class="label">${fmtDay(day.date)}</span>
-      <span class="meta num">${dayCount(day)} · bereits importiert</span>`);
+      <span class="meta num">${countLabel(countDay(day))} · bereits importiert</span>`);
     el.querySelector('.chev').onclick = () => toggle(openDays, day.key);
     return el;
   }
   visibleDays.push(day.date);
-  const el = row(`day${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
+  const c = countDay(day);
+  const el = row(`day fresh${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
-    <span class="meta num">${dayCount(day)}${dayFresh(day)} · ${fmtBytes(day.bytes)}</span>`);
+    ${newBadge(c)}
+    <span class="meta num">${countLabel(c)} · ${fmtBytes(day.bytes)}</span>`);
   el.draggable = true;
   el.dataset.date = day.date;
   // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
@@ -453,12 +466,12 @@ function tile(g, showStatus) {
   const conflict = g.files.some((f) => f.status === 'konflikt');
   const estimated = g.files.some((f) => f.dateFromFile);
   const el = document.createElement('figure');
-  el.className = 'tile';
+  el.className = `tile${showStatus ? (done ? ' old' : ' new') : ''}`;
   el.title = g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n');
   el.innerHTML = `
     <div class="thumb">${isVideo ? ICON_VIDEO : `<img loading="lazy" decoding="async" alt=""${[3, 6, 8].includes(src.orientation) ? ` class="rot${src.orientation}"` : ''} src="/api/thumb?scan=${lastPlan.scanId}&i=${src.idx}">`}</div>
     <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${exts.join('+')}</span></figcaption>
-    ${showStatus && done ? '<span class="tile-badge">vorhanden</span>' : ''}
+    ${showStatus && !done ? '<span class="tile-badge new">neu</span>' : ''}
     ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
     ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`;
   // Kein Vorschaubild in der Datei → neutrales Feld statt kaputtem Bild.
@@ -497,7 +510,8 @@ function renderSection(root, top, box) {
   head.className = 'section-head';
   head.innerHTML = `<span class="chev">${isOpen ? '▾' : '▸'}</span>
     <span class="crumb mono">${esc(root.name)}</span><span class="sep">\\</span><span class="label">${esc(top.name)}</span>
-    <span class="meta num">${countText(top.fresh, top.files)}</span>`;
+    ${newBadge(countNode(top))}
+    <span class="meta num">${top.fresh ? countLabel(countNode(top)) : 'bereits importiert'}</span>`;
   head.onclick = () => toggle(collapsed, top.path);
   box.append(head);
   if (isOpen) renderInner(top, 0, box);
