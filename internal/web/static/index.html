@@ -19,9 +19,10 @@
   <section id="tab-import">
     <div class="row">
       <label>Quelle
-        <input id="source" placeholder="z. B. F:\">
+        <input id="source" list="drives" placeholder="Karte wählen oder Pfad eingeben, z. B. F:\">
+        <datalist id="drives"></datalist>
       </label>
-      <select id="drives" title="Gefundene Karten"></select>
+      <button id="refresh-drives" title="Karten neu suchen">↻</button>
       <button id="scan" class="primary">Karte einlesen</button>
     </div>
     <p id="scan-info" class="muted"></p>
