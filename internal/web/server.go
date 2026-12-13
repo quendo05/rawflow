@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -150,26 +148,9 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, c)
 }
 
-// getDrives schlägt mögliche Quellen vor: Laufwerke/Volumes mit DCIM-Ordner.
+// getDrives schlägt mögliche Quellen vor: Karten mit DCIM-Ordner, samt Kurzinfo.
 func (s *Server) getDrives(w http.ResponseWriter, r *http.Request) {
-	var roots []string
-	if runtime.GOOS == "windows" {
-		for c := 'A'; c <= 'Z'; c++ {
-			roots = append(roots, string(c)+`:\`)
-		}
-	} else {
-		entries, _ := os.ReadDir("/Volumes")
-		for _, e := range entries {
-			roots = append(roots, filepath.Join("/Volumes", e.Name()))
-		}
-	}
-	drives := []string{}
-	for _, root := range roots {
-		if st, err := os.Stat(filepath.Join(root, "DCIM")); err == nil && st.IsDir() {
-			drives = append(drives, root)
-		}
-	}
-	writeJSON(w, drives)
+	writeJSON(w, findDrives(s.cfg.Get()))
 }
 
 type planRequest struct {
