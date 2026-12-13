@@ -349,17 +349,14 @@ function folderRow(node, depth) {
 
 function dayRow(day, depth) {
   const isOpen = openDays.has(day.key);
-  // Schon komplett importierte Tage sind fest: Sie bleiben in ihrem Ordner,
-  // umsortieren geht nur in Lightroom (sonst findet der Katalog die Fotos nicht mehr).
+  // Schon komplett importierte Tage sind nur zur Orientierung da: nicht
+  // auswählbar, nicht aufklappbar, kein Ziel. Umsortieren geht nur in Lightroom
+  // (sonst findet der Katalog die Fotos nicht mehr).
   if (!day.fresh) {
-    const el = row('day done locked', depth, `
-      <span class="chev" title="Dateien anzeigen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
+    return row('day done locked', depth, `
+      <span class="chev"></span>${ICON_DAY}
       <span class="label">${fmtDay(day.date)}</span>
-      <span class="meta num">bereits importiert · ${fmtBytes(day.bytes)}</span>`);
-    el.title = 'Schon importiert – bleibt in diesem Ordner. Umsortieren bitte in Lightroom.';
-    el.querySelector('.chev').onclick = (e) => { e.stopPropagation(); toggle(openDays, day.key); };
-    dropTarget(el, day.parent);
-    return el;
+      <span class="meta num">bereits importiert</span>`);
   }
   visibleDays.push(day.date);
   const el = row(`day${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
@@ -543,8 +540,11 @@ $('#scan').onclick = async () => {
   $('#progress').hidden = true;
   showError('#sum-error', '');
   try {
+    const t0 = performance.now();
     const plan = await api('/api/scan', { source: $('#source').value.trim(), events });
-    let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden.`;
+    const ms = performance.now() - t0;
+    const took = ms < 1000 ? 'unter 1 s' : `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`;
+    let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden (in ${took} gelesen).`;
     renderPlan(plan);
     const sug = Object.entries(plan.suggest || {}).filter(([d]) => !events[d]);
     if (sug.length) {

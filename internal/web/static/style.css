@@ -118,6 +118,7 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node .label input { min-width: 288px; height: 24px; }
 .node .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .node.day { cursor: default; }
+.node.day.locked { pointer-events: none; }
 .node.day.locked .ico { opacity: .5; }
 .node.day.sel { background: var(--accent-soft); }
 .node.day.sel .label { font-weight: 600; }
