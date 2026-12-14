@@ -2,6 +2,7 @@ package importer
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/quendo05/rawflow/internal/config"
@@ -18,6 +19,21 @@ func parentFolder(cfg config.Config, camera, year string) string {
 	default:
 		return filepath.Join(camera, year)
 	}
+}
+
+// Parents liefert die Elternordner (z. B. "Fujifilm X-T2\2024"), in die
+// diese Items importiert würden – dort liegen ihre möglichen Event-Ordner.
+func Parents(items []Item, cfg config.Config) []string {
+	var out []string
+	for _, it := range items {
+		if len(it.Date) != 10 {
+			continue
+		}
+		if pf := parentFolder(cfg, cfg.CameraName(it.Model), it.Date[:4]); !slices.Contains(out, pf) {
+			out = append(out, pf)
+		}
+	}
+	return out
 }
 
 // folderFor entscheidet den Event-/Monatsordner eines Items (relativ zum Arbeitsordner).

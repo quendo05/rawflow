@@ -26,6 +26,62 @@ type ExistingEvent struct {
 	First string `json:"first"` // ältestes Foto im Ordner (YYYY-MM-DD), leer wenn leer
 	Last  string `json:"last"`  // neuestes Foto im Ordner
 	Files int    `json:"files"` // Anzahl Fotos/Videos im Ordner
+	// NAS: Der Ordner liegt nur auf dem NAS, nicht im Arbeitsordner. Ein Import
+	// legt ihn lokal unter demselben Pfad an – so passt er später beim Sync.
+	NAS bool `json:"nas,omitempty"`
+}
+
+// ScanEvents liest die Event-Ordner unter den Elternordnern in root – etwa dem
+// NAS-Ordner, der wie der Arbeitsordner aufgebaut ist. Gelesen werden nur
+// Ordner- und Dateinamen, Größen und Datum, keine Fotos. Fehlende Ordner zählen
+// als leer; ob root überhaupt erreichbar ist, prüft der Aufrufer.
+//
+// Nur Event-Ordner werden gelesen, Monatsordner ("2024-07") nicht: Übers Netz
+// kostet jede Datei eine Anfrage, und Monatsordner sind keine Ziele im Baum.
+func ScanEvents(root string, parents []string, exportFolder string) []ExistingEvent {
+	var out []ExistingEvent
+	discard := map[string][]knownFile{} // indexFolder füllt ihn; vom NAS brauchen wir nur den Zeitraum
+	for _, parent := range parents {
+		entries, err := os.ReadDir(filepath.Join(root, parent))
+		if err != nil {
+			continue // Ordner gibt es (noch) nicht
+		}
+		for _, e := range entries {
+			if !e.IsDir() || !isEventFolderName(e.Name()) {
+				continue
+			}
+			folder := filepath.Join(parent, e.Name())
+			first, last, n := indexFolder(filepath.Join(root, folder), folder, exportFolder, discard)
+			clear(discard)
+			out = append(out, ExistingEvent{Folder: folder, Event: e.Name(), First: first, Last: last, Files: n})
+		}
+	}
+	slices.SortFunc(out, func(a, b ExistingEvent) int { return strings.Compare(a.Folder, b.Folder) })
+	return out
+}
+
+// mergeEvents nimmt Event-Ordner vom NAS zu den lokalen dazu. Gibt es einen
+// Ordner auf beiden Seiten, bleibt er ein Eintrag, nur sein Zeitraum wächst:
+// Lokal liegt manchmal nur ein Teil (der Rest schon freigegeben).
+func mergeEvents(local, nas []ExistingEvent) []ExistingEvent {
+	out := slices.Clone(local)
+	for _, n := range nas {
+		i := slices.IndexFunc(out, func(l ExistingEvent) bool { return strings.EqualFold(l.Folder, n.Folder) })
+		if i < 0 {
+			n.NAS = true
+			out = append(out, n)
+			continue
+		}
+		l := &out[i]
+		if n.First != "" && (l.First == "" || n.First < l.First) {
+			l.First = n.First
+		}
+		if n.Last > l.Last {
+			l.Last = n.Last
+		}
+	}
+	slices.SortFunc(out, func(a, b ExistingEvent) int { return strings.Compare(a.Folder, b.Folder) })
+	return out
 }
 
 // Event-Ordner beginnen immer mit dem Starttag: "2024-07-13 Japan - Tokyo".

@@ -274,3 +274,26 @@ func TestExplainStatErr(t *testing.T) {
 		t.Errorf("Ordner fehlt: %v", err)
 	}
 }
+
+// Events liest die Event-Ordner aus dem NAS-Ordner und sagt, wenn er fehlt.
+func TestEvents(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Default()
+	cfg.Cameras = map[string]string{"X-T2": "Fujifilm X-T2"}
+	if _, err := Events(ctx, cfg, nil); !errors.Is(err, ErrNotSet) {
+		t.Errorf("ohne NAS-Ordner: %v", err)
+	}
+	cfg.ArchiveDir = t.TempDir()
+	parent := filepath.Join("Fujifilm X-T2", "2024")
+	if err := os.MkdirAll(filepath.Join(cfg.ArchiveDir, parent, "2024-07-13 Japan", "RAW"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Events(ctx, cfg, []string{parent, filepath.Join("Fujifilm X-T2", "2025")})
+	if err != nil || len(got) != 1 || got[0].Event != "2024-07-13 Japan" {
+		t.Errorf("Events: %+v, %v", got, err)
+	}
+	cfg.ArchiveDir = filepath.Join(cfg.ArchiveDir, "gibtsnicht")
+	if _, err := Events(ctx, cfg, []string{parent}); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "stimmt der Pfad") {
+		t.Errorf("Ordner fehlt: %v", err)
+	}
+}

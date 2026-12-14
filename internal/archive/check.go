@@ -84,29 +84,42 @@ func Check(ctx context.Context, cfg config.Config) (foreign []string, err error)
 
 // check ist Check mit austauschbarer Prüfung, damit der Test den Timeout ohne echtes NAS auslösen kann.
 func check(ctx context.Context, archiveDir string, run func(string) ([]string, error)) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
+	return withTimeout(ctx, CheckTimeout, noAnswer, func() ([]string, error) { return run(archiveDir) })
+}
+
+// Meldungen für withTimeout; %s ist die Wartezeit.
+const (
+	noAnswer = "keine Antwort nach %s – ist das NAS eingeschaltet und mit dem Netzwerk verbunden?"
+	tooSlow  = "Event-Ordner nach %s noch nicht gelesen – das NAS antwortet, aber sehr langsam"
+)
+
+// withTimeout führt f aus, wartet aber höchstens d. Dateizugriffe lassen sich
+// nicht abbrechen; darum läuft f in einer eigenen Goroutine, und nach dem
+// Timeout warten wir nicht weiter. yagni: Hängt Windows wirklich, endet die
+// Goroutine erst, wenn Windows aufgibt – der Puffer im Kanal sorgt dafür, dass
+// sie dann nicht für immer blockiert.
+// onTimeout sagt, was dann vermutlich los ist.
+func withTimeout[T any](ctx context.Context, d time.Duration, onTimeout string, f func() (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	// Dateizugriffe lassen sich nicht abbrechen. Darum läuft die Prüfung in einer
-	// eigenen Goroutine; nach dem Timeout warten wir nicht weiter. yagni: Hängt
-	// Windows wirklich, endet die Goroutine erst, wenn Windows aufgibt – der
-	// Puffer im Kanal sorgt dafür, dass sie dann nicht für immer blockiert.
 	type result struct {
-		foreign []string
-		err     error
+		v   T
+		err error
 	}
 	done := make(chan result, 1)
 	go func() {
-		foreign, err := run(archiveDir)
-		done <- result{foreign, err}
+		v, err := f()
+		done <- result{v, err}
 	}()
+	var zero T
 	select {
 	case r := <-done:
-		return r.foreign, r.err
+		return r.v, r.err
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, fmt.Errorf("%w: keine Antwort nach %s – ist das NAS eingeschaltet und mit dem Netzwerk verbunden?", ErrUnreachable, CheckTimeout)
+			return zero, fmt.Errorf("%w: "+onTimeout, ErrUnreachable, d)
 		}
-		return nil, fmt.Errorf("%w: Prüfung abgebrochen", ErrUnreachable)
+		return zero, fmt.Errorf("%w: abgebrochen", ErrUnreachable)
 	}
 }
 

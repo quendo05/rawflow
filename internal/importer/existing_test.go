@@ -298,3 +298,55 @@ func TestSameNameTwoCameras(t *testing.T) {
 		t.Fatalf("X-T3-Foto: %+v, erwartet neu in %s", a, want)
 	}
 }
+
+// Event-Ordner vom NAS: Gibt es sie lokal auch, wächst nur der Zeitraum; sonst
+// kommen sie als "nur auf dem NAS" dazu.
+func TestMergeEvents(t *testing.T) {
+	local := []ExistingEvent{{Folder: `X\2024\2024-07-13 Japan`, Event: "2024-07-13 Japan", First: "2024-07-14", Last: "2024-07-14", Files: 2}}
+	nas := []ExistingEvent{
+		{Folder: `X\2024\2024-07-13 japan`, Event: "2024-07-13 japan", First: "2024-07-13", Last: "2024-07-16", Files: 90},
+		{Folder: `X\2024\2024-05-01 Rom`, Event: "2024-05-01 Rom", First: "2024-05-01", Last: "2024-05-03", Files: 40},
+	}
+	got := mergeEvents(local, nas)
+	want := []ExistingEvent{
+		{Folder: `X\2024\2024-05-01 Rom`, Event: "2024-05-01 Rom", First: "2024-05-01", Last: "2024-05-03", Files: 40, NAS: true},
+		{Folder: `X\2024\2024-07-13 Japan`, Event: "2024-07-13 Japan", First: "2024-07-13", Last: "2024-07-16", Files: 2},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("mergeEvents:\n got %+v\nwant %+v", got, want)
+	}
+	if local[0].First != "2024-07-14" {
+		t.Error("mergeEvents hat die lokale Liste verändert")
+	}
+}
+
+// Ein Tag, der in ein Event fällt, das nur auf dem NAS liegt, wird ihm
+// vorgeschlagen – und landet lokal unter genau dem Pfad, den es auf dem NAS hat.
+func TestNASEventSuggested(t *testing.T) {
+	cfg := testConfig()
+	cfg.WorkDir = t.TempDir()
+	nasDir := t.TempDir()
+	shot := time.Date(2024, 7, 14, 10, 0, 0, 0, time.Local)
+	japan := filepath.Join("Fujifilm X-T2", "2024", "2024-07-13 Japan")
+	writeFile(t, filepath.Join(nasDir, japan, "RAW", "DSCF0100.RAF"), "a", time.Date(2024, 7, 13, 9, 0, 0, 0, time.Local))
+	writeFile(t, filepath.Join(nasDir, japan, "RAW", "DSCF0200.RAF"), "b", time.Date(2024, 7, 16, 9, 0, 0, 0, time.Local))
+	writeFile(t, filepath.Join(nasDir, "Fujifilm X-T2", "2024", "2024-07", "RAW", "DSCF0001.RAF"), "c", shot) // Monatsordner: kein Event
+
+	items := []Item{{Name: "DSCF0150.RAF", Size: 5, Model: "X-T2", Date: "2024-07-14", Taken: shot, ModTime: shot}}
+	nas := ScanEvents(nasDir, Parents(items, cfg), cfg.ExportFolder)
+	if len(nas) != 1 || nas[0].Folder != japan || nas[0].First != "2024-07-13" || nas[0].Last != "2024-07-16" {
+		t.Fatalf("ScanEvents: %+v", nas)
+	}
+
+	p := BuildPlan(items, cfg, Options{NASEvents: nas})
+	if len(p.Existing) != 1 || !p.Existing[0].NAS {
+		t.Errorf("Existing: %+v, erwartet das Japan-Event als nur auf dem NAS", p.Existing)
+	}
+	if got := p.Suggest["2024-07-14"]; got != "2024-07-13 Japan" {
+		t.Fatalf("Vorschlag: %q", got)
+	}
+	p = BuildPlan(items, cfg, Options{NASEvents: nas, Events: map[string]string{"2024-07-14": "2024-07-13 Japan"}})
+	if got := p.Items[0].Folder; got != japan {
+		t.Errorf("Ordner: %s, erwartet %s (derselbe Pfad wie auf dem NAS)", got, japan)
+	}
+}
