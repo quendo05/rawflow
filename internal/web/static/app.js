@@ -115,11 +115,20 @@ async function loadConfig() {
   if (!$('#source').value) $('#source').value = config.source || '';
   if (!$('#tab-nas').hidden) checkNAS();
 }
+// Den NAS-Tab gibt es nur, solange der Abgleich (gespeichert) an ist.
+function updateNASTab() {
+  const tab = document.querySelector('nav button[data-tab="nas"]');
+  tab.hidden = config.nasSync === false;
+  if (tab.hidden && !$('#tab-nas').hidden) document.querySelector('nav button[data-tab="settings"]').click();
+}
 // fillSettings schreibt die gespeicherten Einstellungen (config) ins Formular –
 // beim Laden und bei „Abbrechen“, das so alle ungespeicherten Änderungen verwirft.
 function fillSettings() {
   const f = $('#settings');
   for (const k of ['source', 'workDir', 'archiveDir', 'photoFolder', 'videoFolder', 'exportFolder']) f[k].value = config[k] ?? '';
+  f.nasSync.checked = config.nasSync !== false;
+  f.archiveDir.disabled = !f.nasSync.checked;
+  updateNASTab();
   f.layout.value = config.layout || 'camera-year';
   f.noEventGrouping.value = config.noEventGrouping || 'month';
   renderStructureExample();
@@ -271,9 +280,10 @@ $('#settings').onsubmit = async (e) => {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
       layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
-      noEventGrouping: f.noEventGrouping.value,
+      noEventGrouping: f.noEventGrouping.value, nasSync: f.nasSync.checked,
     });
     f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
+    updateNASTab();
     setSaveState('clean');
     // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
     if (lastPlan) applyEvents(() => {});
@@ -1050,8 +1060,26 @@ async function addCardCamera(model, name) {
   } catch (err) { showError('#sum-error', err.message); }
 }
 
+// renderNASBanner zeigt über dem Baum, wenn das NAS beim Einlesen nicht
+// erreichbar war. Der Server merkt sich das bis zum nächsten Einlesen.
+function renderNASBanner(plan) {
+  $('#nas-banner').hidden = !plan.nasError;
+  if (!plan.nasError) return;
+  // Der Titel sagt schon "nicht erreichbar" – darunter nur noch der Grund.
+  const why = plan.nasError.replace(/^NAS-Ordner nicht erreichbar: /, '');
+  $('#nas-banner-detail').textContent = why.charAt(0).toUpperCase() + why.slice(1);
+}
+$('#nas-retry').onclick = () => $('#scan').click(); // neu einlesen = NAS neu lesen
+$('#nas-banner-settings').onclick = () => {
+  document.querySelector('nav button[data-tab="settings"]').click();
+  const f = $('#settings');
+  (f.archiveDir.disabled ? f.nasSync : f.archiveDir).focus();
+};
+$('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = !e.target.checked; });
+
 function renderPlan(plan) {
   lastPlan = plan;
+  renderNASBanner(plan);
   renderUnknownCameras(plan);
   $('#preview').hidden = false;
   // Nur Tage mit neuen Dateien lassen sich auswählen und verschieben.
@@ -1087,8 +1115,6 @@ $('#scan').onclick = async () => {
     const took = ms < 1000 ? 'unter 1 s' : `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`;
     let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden (in ${took} gelesen).`;
     if (plan.unreadable) info += ` ${plural(plan.unreadable, 'Eintrag', 'Einträge')} nicht lesbar – Karte oder Lesegerät prüfen, sonst fehlen Fotos.`;
-    // Ohne NAS geht der Import trotzdem – nur dessen Event-Ordner fehlen als Ziel.
-    if (plan.nasError) info += ` Events vom NAS fehlen diesmal. ${plan.nasError}`;
     renderPlan(plan);
     const sug = Object.entries(plan.suggest || {}).filter(([d]) => !events[d]);
     if (sug.length) {
