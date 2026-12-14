@@ -684,6 +684,7 @@ function tile(g, showStatus) {
   const gone = g.files.some((f) => f.status === 'gelöscht');
   const again = g.files.some((f) => f.reimport);
   const estimated = g.files.some((f) => f.dateFromFile);
+  const edited = g.files.some((f) => f.edited);
   const el = document.createElement('figure');
   // gelöscht: nur Bild und Name abgeblendet, das Schild bleibt kräftig (siehe CSS)
   el.className = `tile${gone ? ' gone' : again ? ' new' : showStatus ? (done ? ' old' : ' new') : ''}`;
@@ -696,6 +697,7 @@ function tile(g, showStatus) {
     ${gone ? '<button type="button" class="tile-action" title="Wurde schon einmal importiert und lokal gelöscht. Klicken, um es beim nächsten Import wieder zu kopieren.">↺ Erneut importieren</button>' : ''}
     ${again ? '<button type="button" class="tile-action" title="Doch nicht erneut importieren – bleibt gelöscht">↶ Rückgängig</button>' : ''}
     ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
+    ${edited ? '<span class="tile-badge" title="Seit dem Import verändert, z. B. in Lightroom – bleibt unangetastet">bearbeitet</span>' : ''}
     ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`;
   el.querySelector('.tile-action')?.addEventListener('click', (e) => { e.stopPropagation(); toggleReimport(g); });
   // Kein Vorschaubild in der Datei → neutrales Feld statt kaputtem Bild.
