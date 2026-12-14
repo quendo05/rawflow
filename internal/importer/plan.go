@@ -34,11 +34,15 @@ const (
 	StatusDeleted Status = "gelöscht"
 )
 
-// copied meldet, ob der Import eine Datei mit diesem Status anfasst. Übersprungene
-// und gelöschte bleiben nur auf der Karte. An einer Stelle, damit ein neuer Status
-// nicht an einer Stelle vergessen wird und dann doch kopiert wird.
+// copied meldet, ob der Import eine Datei mit diesem Status anfasst. Eine Liste
+// dessen, was angefasst wird – so wird ein neuer Status nie aus Versehen kopiert.
+// Vorhandene prüft der Import nur nach, wenn bloß Name + Größe passen (Item.Verify).
 func (s Status) copied() bool {
-	return s != StatusSkipped && s != StatusDeleted
+	switch s {
+	case StatusNew, StatusConflict, StatusDuplicate:
+		return true
+	}
+	return false
 }
 
 // Item ist eine Datei auf der Karte samt geplantem Ziel.
