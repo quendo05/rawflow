@@ -131,6 +131,9 @@ type Plan struct {
 	// UnknownCameras: Modelle mit neuen Dateien, die nicht in den Einstellungen
 	// stehen. Solange es welche gibt, wird nicht importiert – erst hinzufügen.
 	UnknownCameras []UnknownCamera `json:"unknownCameras,omitempty"`
+	// NASError setzt der Server, wenn der NAS-Ordner nicht lesbar war: Dann fehlen
+	// dessen Event-Ordner als Ziele.
+	NASError string `json:"nasError,omitempty"`
 }
 
 // UnknownCamera ist ein Kameramodell auf der Karte, das der Nutzer noch nicht hinzugefügt hat.
@@ -271,6 +274,9 @@ type Options struct {
 	RestoreFiles map[string]bool
 	History      *History   // nil = keine Historie, nichts gilt als gelöscht
 	Meta         *MetaCache // nil = Dateiköpfe im Arbeitsordner ohne Cache lesen
+	// NASEvents: Event-Ordner im NAS-Ordner (siehe ScanEvents). Sie werden Ziele
+	// im Baum und Vorschläge wie lokale; nil = kein NAS.
+	NASEvents []ExistingEvent
 }
 
 // BuildPlan berechnet für jedes Item den Zielpfad.
@@ -313,7 +319,7 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		p.Items[i] = it
 	}
 	idx := scanWorkDir(cfg.WorkDir, parents, allParents(cfg, years, parents), cfg.ExportFolder)
-	p.Existing = idx.events
+	p.Existing = mergeEvents(idx.events, opt.NASEvents)
 
 	// 2. Was ist schon importiert? Daraus ergibt sich pro Tag ein fester Ordner.
 	found := make([]match, len(items))
