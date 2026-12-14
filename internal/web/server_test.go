@@ -1,6 +1,8 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -71,5 +73,37 @@ func TestRequests(t *testing.T) {
 				t.Errorf("Antwort %q enthält nicht %q", rec.Body, c.errPart)
 			}
 		})
+	}
+}
+
+// Der NAS-Ordner wird beim Speichern geprüft; die Prüfung selbst antwortet immer mit 200.
+func TestArchiveSettings(t *testing.T) {
+	h := newTestServer(t)
+	work := t.TempDir()
+	nas := t.TempDir()
+	post := func(url string, body any) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest("POST", url, bytes.NewReader(b))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := post("/api/config", map[string]string{"workDir": work, "archiveDir": filepath.Join(work, "NAS")}); rec.Code != 400 {
+		t.Fatalf("NAS im Arbeitsordner gespeichert: %d %s", rec.Code, rec.Body)
+	}
+	if rec := post("/api/config", map[string]string{"workDir": work, "archiveDir": nas}); rec.Code != 200 {
+		t.Fatalf("gültiger NAS-Ordner abgelehnt: %d %s", rec.Code, rec.Body)
+	}
+	for _, c := range []struct {
+		dir string
+		ok  bool
+	}{{nas, true}, {"", false}, {filepath.Join(nas, "fehlt"), false}} {
+		rec := post("/api/archive/check", map[string]string{"workDir": work, "archiveDir": c.dir})
+		var res archiveCheck
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 200 || res.OK != c.ok {
+			t.Errorf("Check(%q) = %d %s, ok erwartet %v", c.dir, rec.Code, rec.Body, c.ok)
+		}
 	}
 }

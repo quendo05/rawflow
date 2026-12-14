@@ -13,11 +13,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
 	"github.com/quendo05/rawflow/internal/meta"
@@ -53,6 +55,7 @@ func New(cfg *config.Store, hist *importer.History) http.Handler {
 	// Seit Go 1.22 kann der ServeMux Methoden + Pfade matchen ("GET /api/...").
 	mux.HandleFunc("GET /api/config", s.getConfig)
 	mux.HandleFunc("POST /api/config", s.postConfig)
+	mux.HandleFunc("POST /api/archive/check", s.postArchiveCheck)
 	mux.HandleFunc("GET /api/drives", s.getDrives)
 	mux.HandleFunc("POST /api/scan", s.postScan)
 	mux.HandleFunc("POST /api/plan", s.postPlan)
@@ -145,11 +148,42 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	if c.Cameras == nil {
 		c.Cameras = map[string]string{}
 	}
+	if c.ArchiveDir != "" {
+		c.ArchiveDir = filepath.Clean(c.ArchiveDir) // gespeichert wird genau der Ordner, den rawflow später öffnet
+	}
+	if err := archive.ValidatePaths(c.ArchiveDir, c.WorkDir); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.cfg.Save(c); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, c)
+}
+
+// archiveCheck ist das Ergebnis von postArchiveCheck. Ein nicht erreichbares NAS
+// ist kein Fehler der Anfrage, sondern ein Zustand – darum immer 200.
+type archiveCheck struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// postArchiveCheck prüft einen NAS-Ordner, auch einen noch nicht gespeicherten
+// aus dem Formular. Er braucht höchstens archive.CheckTimeout.
+func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ArchiveDir string `json:"archiveDir"`
+		WorkDir    string `json:"workDir"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := archive.Check(r.Context(), req.ArchiveDir, req.WorkDir); err != nil {
+		writeJSON(w, archiveCheck{Error: err.Error()})
+		return
+	}
+	writeJSON(w, archiveCheck{OK: true})
 }
 
 // getDrives schlägt mögliche Quellen vor: Karten mit DCIM-Ordner, samt Kurzinfo.

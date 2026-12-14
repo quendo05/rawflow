@@ -113,7 +113,31 @@ async function loadConfig() {
   updateCamerasEmpty();
   if (!$('#source').value) $('#source').value = config.source || '';
   setSaveState('clean');
+  checkNAS();
 }
+// checkNAS prüft den NAS-Ordner aus dem Formular (auch ungespeichert): erreichbar,
+// beschreibbar, nicht im Arbeitsordner. Der Server wartet höchstens ein paar Sekunden.
+let nasCheckSeq = 0;
+async function checkNAS() {
+  const f = $('#settings');
+  const dir = f.archiveDir.value.trim();
+  const status = $('#nas-status');
+  const seq = ++nasCheckSeq; // nur die letzte Prüfung zählt, falls mehrere unterwegs sind
+  status.className = 'hint';
+  if (!dir) { status.hidden = true; $('#nas-check').disabled = false; return; }
+  status.hidden = false;
+  status.textContent = 'Prüfe NAS-Ordner …';
+  $('#nas-check').disabled = true;
+  let res;
+  try {
+    res = await api('/api/archive/check', { archiveDir: dir, workDir: f.workDir.value.trim() });
+  } catch (err) { res = { error: err.message }; }
+  if (seq !== nasCheckSeq) return;
+  $('#nas-check').disabled = false;
+  status.classList.add(res.ok ? 'ok' : 'error');
+  status.textContent = res.ok ? 'Erreichbar, rawflow darf dort schreiben.' : res.error;
+}
+$('#nas-check').onclick = checkNAS;
 $('#add-camera').onclick = () => { cameraRow().querySelector('input').focus(); markDirty(); };
 $('#settings').onsubmit = async (e) => {
   e.preventDefault();
@@ -131,7 +155,9 @@ $('#settings').onsubmit = async (e) => {
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value,
     });
+    f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
     setSaveState('clean');
+    checkNAS();
     // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
     if (lastPlan) applyEvents(() => {});
   } catch (err) { setSaveState('error', `Nicht gespeichert: ${err.message}`); }
