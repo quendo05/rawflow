@@ -107,7 +107,7 @@ function cameraRow(model, name) {
 async function loadConfig() {
   config = await api('/api/config');
   const f = $('#settings');
-  for (const k of ['source', 'workDir', 'photoFolder', 'videoFolder', 'exportFolder']) f[k].value = config[k] ?? '';
+  for (const k of ['source', 'workDir', 'archiveDir', 'photoFolder', 'videoFolder', 'exportFolder']) f[k].value = config[k] ?? '';
   f.layout.value = config.layout || 'camera-year';
   f.noEventGrouping.value = config.noEventGrouping || 'month';
   renderStructureExample();
@@ -116,21 +116,28 @@ async function loadConfig() {
   updateCamerasEmpty();
   if (!$('#source').value) $('#source').value = config.source || '';
   setSaveState('clean');
-  $('#nas-form').archiveDir.value = config.archiveDir ?? '';
-  $('#nas-save').disabled = true;
+  if (!$('#tab-nas').hidden) checkNAS();
 }
-// checkNAS prüft den NAS-Ordner aus dem Formular (auch ungespeichert): erreichbar,
-// beschreibbar, nicht im Arbeitsordner, und ob oben nur Kameraordner liegen.
-// Der Server wartet höchstens ein paar Sekunden.
+// checkNAS prüft den gespeicherten NAS-Ordner: erreichbar, beschreibbar, nicht
+// im Arbeitsordner, und ob oben nur Fotoordner liegen. Der Server wartet
+// höchstens ein paar Sekunden, auch wenn das NAS aus ist.
 let nasCheckSeq = 0;
 async function checkNAS() {
-  const dir = $('#nas-form').archiveDir.value.trim();
+  const dir = config?.archiveDir || '';
   const status = $('#nas-status');
   const seq = ++nasCheckSeq; // nur die letzte Prüfung zählt, falls mehrere unterwegs sind
-  status.className = 'hint';
-  if (!dir) { status.hidden = true; $('#nas-check').disabled = false; return; }
-  status.hidden = false;
-  status.textContent = 'Prüfe NAS-Ordner …';
+  status.className = 'nas-status';
+  $('#nas-path').hidden = !dir;
+  $('#nas-path').textContent = dir;
+  $('#nas-check').hidden = !dir;
+  if (!dir) {
+    status.textContent = 'Noch kein NAS-Ordner eingestellt.';
+    $('#nas-settings').hidden = false;
+    $('#nas-settings').textContent = 'NAS-Ordner in den Einstellungen festlegen';
+    return;
+  }
+  $('#nas-settings').hidden = true;
+  status.textContent = 'Prüfe NAS …';
   $('#nas-check').disabled = true;
   let res;
   try {
@@ -140,35 +147,22 @@ async function checkNAS() {
   $('#nas-check').disabled = false;
   status.classList.add(res.ok ? (res.foreign?.length ? 'warn' : 'ok') : 'error');
   status.textContent = !res.ok ? res.error : res.foreign?.length
-    ? `Erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: ${shortList(res.foreign)}. Ist das wirklich dein eigener Ordner?`
-    : 'Erreichbar, rawflow darf dort schreiben.';
+    ? `NAS erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: ${shortList(res.foreign)}. Ist das wirklich dein eigener Ordner?`
+    : 'NAS erreichbar – rawflow darf dort schreiben.';
+  // Bei falschem Pfad oder fremden Ordnern direkt zur Einstellung.
+  $('#nas-settings').textContent = 'NAS-Ordner in den Einstellungen ändern';
+  $('#nas-settings').hidden = res.ok && !res.foreign?.length;
 }
+$('#nas-settings').onclick = () => {
+  document.querySelector('nav button[data-tab="settings"]').click();
+  $('#settings').archiveDir.focus();
+};
 // "Papa, Backup, Musik, Filme, Scans und 12 weitere"
 function shortList(names, max = 5) {
   const head = names.slice(0, max).join(', ');
   return names.length > max ? `${head} und ${names.length - max} weitere` : head;
 }
 $('#nas-check').onclick = checkNAS;
-$('#nas-form').addEventListener('input', (e) => {
-  $('#nas-save').disabled = e.currentTarget.archiveDir.value.trim() === (config.archiveDir || '');
-});
-$('#nas-form').onsubmit = async (e) => {
-  e.preventDefault();
-  const f = e.target;
-  try {
-    config = await api('/api/config', { ...config, archiveDir: f.archiveDir.value.trim() });
-    f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
-    $('#nas-save').disabled = true;
-    checkNAS();
-  } catch (err) {
-    nasCheckSeq++; // ein noch laufender Check soll diese Meldung nicht überschreiben
-    $('#nas-check').disabled = false;
-    const status = $('#nas-status');
-    status.hidden = false;
-    status.className = 'hint error';
-    status.textContent = `Nicht gespeichert: ${err.message}`;
-  }
-};
 // --- Kamerasuche ---
 // Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
 // wurden, dann die eingebaute Liste. Schon hinzugefügte fehlen.
@@ -253,10 +247,11 @@ $('#settings').onsubmit = async (e) => {
   try {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
-      layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: config.archiveDir, cameras,
+      layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value,
     });
+    f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
     setSaveState('clean');
     // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
     if (lastPlan) applyEvents(() => {});
@@ -1018,8 +1013,8 @@ async function addCardCamera(model, name) {
   try {
     name = name || model;
     config = await api('/api/config', { ...config, cameras: { ...config.cameras, [model]: name } });
-    // Nur die Zeile in den Einstellungen ergänzen – loadConfig würde ungespeicherte
-    // Eingaben dort und im NAS-Tab verwerfen.
+    // Nur die Zeile in den Einstellungen ergänzen – loadConfig würde dort
+    // ungespeicherte Eingaben verwerfen.
     const clean = $('#save').disabled;
     const row = [...document.querySelectorAll('#cameras tbody tr')].find((tr) => tr.querySelector('.cam-model').value === model);
     if (row) row.querySelector('.cam-name').value = name; else cameraRow(model, name);
