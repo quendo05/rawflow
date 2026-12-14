@@ -344,14 +344,18 @@ func sameModel(a, b string) bool { return a == "" || b == "" || a == b }
 // der Tag im Zeitraum dieses Events liegt (erstes bis letztes Foto) – z. B.
 // weil die Karte noch nicht formatiert war oder ein Tag vergessen wurde.
 // Tage, die schon (teilweise) importiert sind, haben ihren Ordner bereits (home).
-func suggestEvents(items []Item, parentOf map[string][]string, existing []ExistingEvent, events map[string]string, home map[string]bool) map[string]string {
+//
+// Ein Ordner, der nur auf dem NAS liegt, kommt nur für Tage mit neuen Fotos
+// (newDays) in Frage: Stünden dort bloß lokal gelöschte Fotos, sähe es aus, als
+// wären sie auf dem NAS gelöscht worden – sie bleiben im Monatsordner.
+func suggestEvents(items []Item, parentOf map[string][]string, existing []ExistingEvent, events map[string]string, home, newDays map[string]bool) map[string]string {
 	out := map[string]string{}
 	for _, it := range items {
 		if strings.TrimSpace(events[it.Date]) != "" || home[it.Date] || out[it.Date] != "" {
 			continue
 		}
 		for _, ex := range existing {
-			if ex.First == "" || it.Date < ex.First || it.Date > ex.Last {
+			if ex.First == "" || it.Date < ex.First || it.Date > ex.Last || (ex.NAS && !newDays[it.Date]) {
 				continue
 			}
 			// nur Events im passenden Elternordner (gleiche Kamera/gleiches Jahr)
