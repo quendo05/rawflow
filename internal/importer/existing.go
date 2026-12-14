@@ -126,15 +126,18 @@ func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile)
 	return lo.Format("2006-01-02"), hi.Format("2006-01-02"), n
 }
 
+// sameTime vergleicht Änderungszeiten auf 2 s genau: FAT/exFAT-Karten speichern
+// nur gerade Sekunden, die Kopie auf NTFS ist genauer.
+func sameTime(a, b time.Time) bool { return a.Sub(b).Abs() < 2*time.Second }
+
 // findImported sucht eine Datei von der Karte im Index. sure ist true, wenn
-// auch das Datum passt (auf 2 s genau – FAT-Karten speichern nur gerade
-// Sekunden). Passen nur Name und Größe, muss der Import per Hash nachprüfen:
+// auch das Datum passt (siehe sameTime). Passen nur Name und Größe, muss der Import per Hash nachprüfen:
 // Nach DSCF9999 fängt die Kamera wieder bei DSCF0001 an, und unkomprimierte
 // RAWs sind immer gleich groß.
 func findImported(it Item, files map[string][]knownFile) (kf knownFile, sure, ok bool) {
 	cands := files[fileKey(it.Name, it.Size)]
 	for _, c := range cands {
-		if c.modTime.Sub(it.ModTime).Abs() < 2*time.Second {
+		if sameTime(c.modTime, it.ModTime) {
 			return c, true, true
 		}
 	}
