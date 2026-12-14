@@ -180,7 +180,8 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .tile figcaption .mono { overflow: hidden; text-overflow: ellipsis; }
 .tile figcaption .ext { color: var(--muted); margin-left: auto; }
 .tile-badge { position: absolute; top: 4px; left: 4px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--fg); background: var(--surface); opacity: .9; }
-.tile-badge.warn, .tile-badge.gone { color: var(--warn); }
+.tile-badge.warn { color: var(--warn); }
+.tile-badge.gone { color: var(--gone); }
 .tile-badge.new { color: var(--bg); background: var(--accent); font-weight: 600; opacity: 1; }
 .tile.new .thumb { box-shadow: 0 0 0 2px var(--accent); }
 .tile.old { opacity: .45; }
@@ -205,9 +206,10 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .badge.new { color: var(--bg); background: var(--accent); font-weight: 600; }
 .badge.outline { background: none; border: 1px solid currentColor; line-height: 18px; }
 .badge.skip { color: var(--muted); background: none; border: 1px solid currentColor; line-height: 18px; }
-/* gelöscht: orange, damit es beim Durchsehen auffällt – ohne nach Fehler auszusehen */
-.badge.gone { color: var(--warn); background: none; border: 1px solid currentColor; line-height: 18px; }
-.gone-count { color: var(--warn); }
+/* gelöscht: gedämpftes Orange (mit Grau gemischt) – fällt auf, ohne zu schreien */
+:root { --gone: color-mix(in srgb, var(--warn) 65%, var(--muted)); }
+.badge.gone { color: var(--gone); background: none; border: 1px solid currentColor; line-height: 18px; }
+.gone-count { color: var(--gone); }
 .badge.warn { color: var(--warn); background: none; border: 1px solid currentColor; line-height: 18px; }
 
 /* Fortschritt */
