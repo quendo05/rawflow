@@ -38,9 +38,10 @@ type Config struct {
 	ExportFolder string `json:"exportFolder"`
 	// NoEventGrouping: Tage ohne Event landen pro Monat ("month", Standard) oder pro Tag ("day").
 	NoEventGrouping string `json:"noEventGrouping"`
-	// Cameras bildet EXIF-Modellnamen auf schöne Namen ab ("X-T2" → "Fujifilm X-T2").
+	// Cameras sind die Kameras des Nutzers: EXIF-Modell → Ordnername ("X-T2" →
+	// "Fujifilm X-T2"). Nur Fotos dieser Modelle werden importiert.
 	Cameras map[string]string `json:"cameras"`
-	// ArchiveDir ist für v2 vorgesehen (NAS-Freigabe, z. B. \\nas\fotos).
+	// ArchiveDir ist der eigene Ordner auf dem NAS, z. B. N:\Fotos\Ich (leer = kein NAS).
 	ArchiveDir string `json:"archiveDir"`
 }
 
@@ -71,12 +72,10 @@ func Default() Config {
 		VideoFolder:     "Video",
 		ExportFolder:    "Export",
 		NoEventGrouping: GroupByMonth,
-		Cameras: map[string]string{
-			"X-T2":        "Fujifilm X-T2",
-			"DC-G9":       "Panasonic G9",
-			"PEN-F":       "Olympus PEN-F",
-			"Canon EOS R": "Canon EOS R",
-		},
+		// Keine Kameras vorgegeben: Der Nutzer wählt seine eigenen aus. Vorgaben
+		// hier kämen nach dem Löschen wieder, weil json.Unmarshal in eine
+		// bestehende Map hineinmischt, statt sie zu ersetzen.
+		Cameras: map[string]string{},
 	}
 }
 

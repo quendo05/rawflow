@@ -56,6 +56,7 @@ func New(cfg *config.Store, hist *importer.History) http.Handler {
 	mux.HandleFunc("GET /api/config", s.getConfig)
 	mux.HandleFunc("POST /api/config", s.postConfig)
 	mux.HandleFunc("POST /api/archive/check", s.postArchiveCheck)
+	mux.HandleFunc("GET /api/cameras", s.getCameras)
 	mux.HandleFunc("GET /api/drives", s.getDrives)
 	mux.HandleFunc("POST /api/scan", s.postScan)
 	mux.HandleFunc("POST /api/plan", s.postPlan)
@@ -188,6 +189,11 @@ func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, archiveCheck{OK: true, Foreign: foreign})
+}
+
+// getCameras liefert die eingebaute Kameraliste für die Suche in den Einstellungen.
+func (s *Server) getCameras(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, config.KnownCameras)
 }
 
 // getDrives schlägt mögliche Quellen vor: Karten mit DCIM-Ordner, samt Kurzinfo.
@@ -353,6 +359,10 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	}
 	// Plan frisch berechnen – zwischen Vorschau und Start kann sich am Ziel etwas geändert haben.
 	plan := importer.BuildPlan(s.items, s.cfg.Get(), s.options(req))
+	if u := plan.UnknownCameras; len(u) > 0 {
+		writeErr(w, http.StatusBadRequest, "Erst die Kamera hinzufügen: "+u[0].Name)
+		return
+	}
 	s.job = importer.Start(plan, s.hist, s.card)
 	writeJSON(w, s.job.Snapshot())
 }

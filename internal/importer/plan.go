@@ -128,6 +128,16 @@ type Plan struct {
 	ScanID int `json:"scanId"`
 	// Unreadable setzt er nach dem Scan: so viele Dateien/Ordner der Karte waren nicht lesbar.
 	Unreadable int `json:"unreadable,omitempty"`
+	// UnknownCameras: Modelle mit neuen Dateien, die nicht in den Einstellungen
+	// stehen. Solange es welche gibt, wird nicht importiert – erst hinzufügen.
+	UnknownCameras []UnknownCamera `json:"unknownCameras,omitempty"`
+}
+
+// UnknownCamera ist ein Kameramodell auf der Karte, das der Nutzer noch nicht hinzugefügt hat.
+type UnknownCamera struct {
+	Model string `json:"model"` // EXIF-Modell
+	Name  string `json:"name"`  // Vorschlag für den Ordnernamen
+	Files int    `json:"files"` // neue Dateien dieses Modells
 }
 
 // Scan liest alle unterstützten Dateien unter source samt Metadaten.
@@ -398,8 +408,29 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		p.Items[i] = it
 	}
 	p.ExportDirs = slices.Sorted(maps.Keys(exportDirs))
+	p.UnknownCameras = unknownCameras(p.Items, cfg)
 	p.Suggest = suggestEvents(p.Items, parentOf, p.Existing, events, home)
 	return p
+}
+
+// unknownCameras sammelt die Modelle mit neuen Dateien, die nicht in den
+// Einstellungen stehen. Dateien ganz ohne Modell (kein EXIF auf der ganzen
+// Karte) blockieren nicht – für sie gibt es nichts hinzuzufügen.
+func unknownCameras(items []Item, cfg config.Config) []UnknownCamera {
+	count := map[string]int{}
+	for _, it := range items {
+		// Vorhandene zählen nur, wenn der Import sie nachprüft (Verify) – findet er
+		// dabei einen Unterschied, kopiert er doch.
+		mayCopy := it.Status.copied() && (it.Status != StatusDuplicate || it.Verify)
+		if mayCopy && it.Model != "" && !cfg.HasCamera(it.Model) {
+			count[it.Model]++
+		}
+	}
+	var r []UnknownCamera
+	for _, m := range slices.Sorted(maps.Keys(count)) {
+		r = append(r, UnknownCamera{Model: m, Name: config.SuggestName(m), Files: count[m]})
+	}
+	return r
 }
 
 // uniqueName hängt _1, _2, … an, bis der Name weder existiert noch vergeben ist.

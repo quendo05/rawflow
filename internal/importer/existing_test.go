@@ -37,7 +37,7 @@ func runJob(t *testing.T, plan Plan) Progress {
 // Importierte Fotos werden ordnerunabhängig erkannt und nie doppelt kopiert –
 // auch nicht nach Umstellen auf Tagesordner oder Zuordnen zu einem Event.
 func TestImportedFilesStayWhereTheyAre(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	card := t.TempDir()
 	day := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
@@ -81,7 +81,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 // Gleicher Name + gleiche Größe, aber anderes Datum (Zähler übergelaufen):
 // per Hash prüfen und als eigenes Foto mit Suffix kopieren.
 func TestSameNameDifferentPhoto(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	card := t.TempDir()
 	month := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07", "RAW")
@@ -129,7 +129,7 @@ func TestNameKeys(t *testing.T) {
 // In Lightroom bearbeitete Fotos (andere Größe, neues Datum) werden über die
 // EXIF-Aufnahmezeit erkannt; gleicher Name mit anderer Aufnahmezeit ist ein anderes Foto.
 func TestEditedPhotoRecognised(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	month := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024", "2024-07", "RAW")
 	shot := time.Date(2024, 7, 13, 18, 22, 1, 0, time.Local)
@@ -170,7 +170,7 @@ func TestEditedPhotoRecognised(t *testing.T) {
 // Übersprungene Tage werden nicht kopiert, und das Event heißt nach dem
 // ersten Tag, der wirklich importiert wird.
 func TestSkipDays(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	card := t.TempDir()
 	d13 := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
@@ -215,7 +215,7 @@ func TestSkipDays(t *testing.T) {
 
 // Ein bloß gleicher Name (Zähler übergelaufen) zieht den Tag nicht in den alten Ordner.
 func TestUnsureMatchKeepsDayFolder(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	card := t.TempDir()
 	july := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)

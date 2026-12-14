@@ -3,6 +3,7 @@ package importer
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestFolderFor(t *testing.T) {
 		{"Was? AC/DC:", config.GroupByMonth, []string{"2024-07-14 Was_ AC_DC"}},         // kein Unterordner durch "/"
 	}
 	for _, c := range cases {
-		cfg := config.Default()
+		cfg := testConfig()
 		cfg.NoEventGrouping = c.grouping
 		year := c.want[0][:4]
 		want := filepath.Join(append([]string{"Fujifilm X-T2", year}, c.want...)...)
@@ -36,7 +37,7 @@ func TestFolderFor(t *testing.T) {
 
 // Mehrere Tage mit gleichem Event → ein Ordner; Tage ohne Event → Monatsordner.
 func TestBuildPlanGrouping(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	items := []Item{
 		{Name: "a.RAF", Model: "X-T2", Date: "2024-07-13"},
@@ -89,7 +90,7 @@ func TestBuildPlanLayout(t *testing.T) {
 		{config.LayoutYear, "", []string{"2024", "2024-07-13 Italien"}},
 	}
 	for _, c := range cases {
-		cfg := config.Default()
+		cfg := testConfig()
 		cfg.WorkDir = t.TempDir()
 		cfg.Layout, cfg.PhotoFolder = c.layout, c.photo
 		p := BuildPlan(items, cfg, Options{Events: map[string]string{"2024-07-13": "Italien"}})
@@ -102,7 +103,7 @@ func TestBuildPlanLayout(t *testing.T) {
 
 // Bestehende Event-Ordner werden erkannt, vorgeschlagen und unverändert weiterverwendet.
 func TestExistingEvents(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	base := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024")
 	event := "2024-07-13 Japan - Tokyo"
@@ -156,5 +157,52 @@ func TestExistingEvents(t *testing.T) {
 	// Bestehendes Event aus 2024 passt nicht zu einem Tag aus 2025.
 	if err := ValidateEvents([]Item{{Date: "2025-01-02"}}, map[string]string{"2025-01-02": event}); err == nil {
 		t.Error("Tag aus anderem Jahr in bestehendem Event sollte abgelehnt werden")
+	}
+}
+
+// testConfig: Standard-Einstellungen mit der X-T2 als eigener Kamera – ohne
+// Kamera würde nichts importiert (siehe Plan.UnknownCameras).
+func testConfig() config.Config {
+	cfg := config.Default()
+	cfg.Cameras = map[string]string{"X-T2": "Fujifilm X-T2"}
+	return cfg
+}
+
+func TestUnknownCameras(t *testing.T) {
+	cfg := testConfig()
+	cfg.WorkDir = t.TempDir()
+	day := time.Date(2024, 7, 13, 10, 0, 0, 0, time.Local)
+	items := []Item{
+		{Name: "a.RAF", Model: "X-T2", Date: "2024-07-13", Taken: day},
+		{Name: "b.ARW", Model: "ILCE-7M3", Date: "2024-07-13", Taken: day},
+		{Name: "c.ARW", Model: "ILCE-7M3", Date: "2024-07-13", Taken: day},
+		{Name: "d.ARW", Model: "ILCE-7M3", Date: "2024-07-14", Taken: day},
+		{Name: "e.MOV", Model: "", Date: "2024-07-13", Taken: day}, // ganz ohne Modell: blockiert nicht
+		{Name: "f.XYZ", Model: "Bastelkamera", Date: "2024-07-15", Taken: day},
+	}
+	p := BuildPlan(items, cfg, Options{Skip: map[string]bool{"2024-07-15": true}})
+	want := []UnknownCamera{{Model: "ILCE-7M3", Name: "Sony A7 III", Files: 3}}
+	if !slices.Equal(p.UnknownCameras, want) {
+		t.Fatalf("unbekannt: %+v, erwartet %+v (übersprungene Tage zählen nicht)", p.UnknownCameras, want)
+	}
+
+	// Je Status: zählt nur, was der Import kopieren könnte.
+	for st, wantCount := range map[Status]bool{StatusNew: true, StatusConflict: true, StatusSkipped: false, StatusDeleted: false} {
+		got := unknownCameras([]Item{{Model: "ILCE-7M3", Status: st}}, cfg)
+		if (len(got) == 1) != wantCount {
+			t.Errorf("Status %s: %+v", st, got)
+		}
+	}
+	// Ein Duplikat, das nur über Name + Größe erkannt wurde, kopiert der Import
+	// bei abweichendem Hash doch – also blockiert es auch.
+	if got := unknownCameras([]Item{{Model: "ILCE-7M3", Status: StatusDuplicate, Verify: true}}, cfg); len(got) != 1 {
+		t.Errorf("Duplikat mit Hash-Prüfung: %+v", got)
+	}
+	if got := unknownCameras([]Item{{Model: "ILCE-7M3", Status: StatusDuplicate}}, cfg); len(got) != 0 {
+		t.Errorf("sicheres Duplikat: %+v", got)
+	}
+	cfg.Cameras["ILCE-7M3"] = "Sony A7 III"
+	if p := BuildPlan(items, cfg, Options{}); len(p.UnknownCameras) != 1 || p.UnknownCameras[0].Name != "Bastelkamera" {
+		t.Fatalf("nach dem Hinzufügen: %+v, erwartet nur noch Bastelkamera (Name = Modell)", p.UnknownCameras)
 	}
 }
