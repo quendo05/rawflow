@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/quendo05/rawflow/internal/config"
 )
 
 // Ende-zu-Ende: Karte scannen, importieren, dann erneut planen → alles "vorhanden".
@@ -19,7 +17,7 @@ func TestImportAndDuplicates(t *testing.T) {
 	day := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
 	os.Chtimes(f, day, day)
 
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	items, _, err := Scan(filepath.Dir(card), cfg)
 	if err != nil || len(items) != 1 {

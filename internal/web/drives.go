@@ -96,6 +96,9 @@ func cardStats(root string, cfg config.Config) driveInfo {
 	if firstPhoto != "" {
 		if m, err := meta.Read(firstPhoto); err == nil && m.Model != "" {
 			d.Camera = cfg.CameraName(m.Model)
+			if !cfg.HasCamera(m.Model) {
+				d.Camera = config.SuggestName(m.Model) // noch nicht hinzugefügt: wenigstens ein lesbarer Name
+			}
 		}
 	}
 	return d

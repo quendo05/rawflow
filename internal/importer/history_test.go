@@ -5,14 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/quendo05/rawflow/internal/config"
 )
 
 // Der ganze Ablauf: importieren → Ausschuss lokal löschen → neu einlesen.
 // Das gelöschte Foto gilt nicht als neu, außer man holt seinen Tag zurück.
 func TestHistoryDeleted(t *testing.T) {
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	card := t.TempDir()
 	path := filepath.Join(t.TempDir(), HistoryFile)
