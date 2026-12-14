@@ -295,10 +295,13 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	// 1. Kamera und Elternordner jedes Items, damit wir wissen, welche Teile
 	//    des Arbeitsordners wir lesen müssen.
 	parentOf := map[string][]string{} // Datum → Elternordner, in denen dieser Tag landen würde
-	var parents []string
+	var parents, years []string
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
 		if len(it.Date) == 10 {
+			if !slices.Contains(years, it.Date[:4]) {
+				years = append(years, it.Date[:4])
+			}
 			pf := parentFolder(cfg, it.Camera, it.Date[:4])
 			if !slices.Contains(parentOf[it.Date], pf) {
 				parentOf[it.Date] = append(parentOf[it.Date], pf)
@@ -309,27 +312,38 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		}
 		p.Items[i] = it
 	}
-	idx := scanWorkDir(cfg.WorkDir, parents, cfg.ExportFolder)
+	idx := scanWorkDir(cfg.WorkDir, parents, allParents(cfg, years, parents), cfg.ExportFolder)
 	p.Existing = idx.events
 
 	// 2. Was ist schon importiert? Daraus ergibt sich pro Tag ein fester Ordner.
 	found := make([]match, len(items))
-	votes := map[string]map[string]int{} // Datum → Ordner → Anzahl importierter Fotos
+	// Pro Tag und Kamera: Zwei Kameras am selben Tag liegen in getrennten Kameraordnern.
+	dayCam := func(it Item) string { return it.Date + "|" + it.Model }
+	votes := map[string]map[string]int{} // Tag+Kamera → Ordner → Anzahl importierter Fotos
 	for i, it := range p.Items {
 		m := findImported(it, idx.files, opt.Meta)
 		found[i] = m
 		// Nur sichere Treffer bestimmen den Ordner des Tages: Ein bloß gleicher Name
 		// (Zähler übergelaufen) zöge sonst neue Fotos in einen alten Ordner.
 		if m.sure {
-			if votes[it.Date] == nil {
-				votes[it.Date] = map[string]int{}
+			if votes[dayCam(it)] == nil {
+				votes[dayCam(it)] = map[string]int{}
 			}
-			votes[it.Date][m.kf.folder]++
+			votes[dayCam(it)][m.kf.folder]++
 		}
 	}
-	home := map[string]string{} // Datum → Ordner, in dem der Tag schon liegt
-	for d, v := range votes {
-		home[d] = mostCommon(v)
+	home := map[string]string{}     // Tag+Kamera → Ordner, in dem er schon liegt
+	homeDays := map[string]bool{}   // Tage, die schon (teilweise) importiert sind – für suggestEvents
+	dayEvent := map[string]string{} // Datum → Event-Ordner, in dem eine andere Kamera den Tag schon hat
+	for k, v := range votes {
+		home[k] = mostCommon(v)
+		day := k[:strings.IndexByte(k, '|')]
+		homeDays[day] = true
+		// Bei mehreren Events am selben Tag (selten) entscheidet der Name – sonst
+		// hinge das Ergebnis von der Reihenfolge der Map ab.
+		if ev := eventOf(home[k]); ev != "" && (dayEvent[day] == "" || ev < dayEvent[day]) {
+			dayEvent[day] = ev
+		}
 	}
 
 	// 3. Ziel für jedes Item.
@@ -342,9 +356,14 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		switch {
 		case event != "":
 			it.Folder = folderFor(it, event, starts, cfg)
-		case home[it.Date] != "":
-			it.Folder = home[it.Date]
+		case home[dayCam(it)] != "":
+			it.Folder = home[dayCam(it)]
 			event = eventOf(it.Folder)
+		case dayEvent[it.Date] != "":
+			// Eine andere Kamera hat den Tag schon in einem Event: dasselbe Event,
+			// aber im eigenen Kameraordner (beim Layout "Jahr" ist das derselbe Ordner).
+			event = dayEvent[it.Date]
+			it.Folder = folderFor(it, event, starts, cfg)
 		default:
 			it.Folder = folderFor(it, "", starts, cfg)
 		}
@@ -409,16 +428,26 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	}
 	p.ExportDirs = slices.Sorted(maps.Keys(exportDirs))
 	p.UnknownCameras = unknownCameras(p.Items, cfg)
-	p.Suggest = suggestEvents(p.Items, parentOf, p.Existing, events, home)
+	p.Suggest = suggestEvents(p.Items, parentOf, p.Existing, events, homeDays)
 	return p
 }
 
 // unknownCameras sammelt die Modelle mit neuen Dateien, die nicht in den
-// Einstellungen stehen. Dateien ganz ohne Modell (kein EXIF auf der ganzen
+// Einstellungen stehen. Als Ordnername schlägt es vor, wo die Kamera schon
+// Fotos hat, sonst den Namen aus der eingebauten Liste. Dateien ganz ohne Modell (kein EXIF auf der ganzen
 // Karte) blockieren nicht – für sie gibt es nichts hinzuzufügen.
 func unknownCameras(items []Item, cfg config.Config) []UnknownCamera {
 	count := map[string]int{}
+	where := map[string]map[string]int{} // Modell → Kameraordner, in dem seine Fotos schon liegen
 	for _, it := range items {
+		if it.Status == StatusDuplicate && !it.Verify && it.Model != "" {
+			if f := cameraFolderOf(it.Folder, cfg); f != "" {
+				if where[it.Model] == nil {
+					where[it.Model] = map[string]int{}
+				}
+				where[it.Model][f]++
+			}
+		}
 		// Vorhandene zählen nur, wenn der Import sie nachprüft (Verify) – findet er
 		// dabei einen Unterschied, kopiert er doch.
 		mayCopy := it.Status.copied() && (it.Status != StatusDuplicate || it.Verify)
@@ -428,7 +457,11 @@ func unknownCameras(items []Item, cfg config.Config) []UnknownCamera {
 	}
 	var r []UnknownCamera
 	for _, m := range slices.Sorted(maps.Keys(count)) {
-		r = append(r, UnknownCamera{Model: m, Name: config.SuggestName(m), Files: count[m]})
+		name := config.SuggestName(m)
+		if f := mostCommon(where[m]); f != "" {
+			name = f // Ordner, in dem die Fotos dieser Kamera schon liegen – dann bleibt alles beisammen
+		}
+		r = append(r, UnknownCamera{Model: m, Name: name, Files: count[m]})
 	}
 	return r
 }

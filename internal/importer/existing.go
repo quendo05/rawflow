@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
@@ -78,9 +79,13 @@ type workDirIndex struct {
 // (z. B. "Fujifilm X-T2\2024"): welche Event-Ordner es gibt und welche Dateien
 // schon importiert sind. Gelesen werden nur Namen, Größen und Datum, keine
 // Inhalte – deshalb ist das auch bei tausenden Fotos schnell.
-func scanWorkDir(workDir string, parents []string, exportFolder string) workDirIndex {
+//
+// parents sind die Ordner, in die diese Karte importiert: Ihre Event-Ordner
+// werden Ziele im Baum. others werden nur nach schon importierten Dateien
+// durchsucht – etwa der Ordner einer Kamera, die inzwischen anders heißt.
+func scanWorkDir(workDir string, parents, others []string, exportFolder string) workDirIndex {
 	idx := workDirIndex{files: map[string][]knownFile{}}
-	for _, parent := range parents {
+	for _, parent := range slices.Concat(parents, others) {
 		entries, err := os.ReadDir(filepath.Join(workDir, parent))
 		if err != nil {
 			continue // Ordner gibt es noch nicht – nichts zu erkennen
@@ -91,13 +96,71 @@ func scanWorkDir(workDir string, parents []string, exportFolder string) workDirI
 			}
 			folder := filepath.Join(parent, e.Name())
 			first, last, n := indexFolder(filepath.Join(workDir, folder), folder, exportFolder, idx.files)
-			if isEventFolderName(e.Name()) {
+			if isEventFolderName(e.Name()) && slices.Contains(parents, parent) {
 				idx.events = append(idx.events, ExistingEvent{Folder: folder, Event: e.Name(), First: first, Last: last, Files: n})
 			}
 		}
 	}
 	slices.SortFunc(idx.events, func(a, b ExistingEvent) int { return strings.Compare(a.Folder, b.Folder) })
 	return idx
+}
+
+// allParents liefert alle Elternordner der angegebenen Jahre, egal unter welchem
+// Kameranamen: "*\2024" bzw. "2024\*". So bleibt ein schon importiertes Foto
+// "vorhanden", auch wenn seine Kamera umbenannt oder entfernt wurde. Ordner, die
+// in parents schon vorkommen, fehlen (Windows: ohne Groß-/Kleinschreibung).
+func allParents(cfg config.Config, years, parents []string) []string {
+	var r []string
+	add := func(p string) {
+		if !slices.ContainsFunc(parents, func(q string) bool { return strings.EqualFold(p, q) }) {
+			r = append(r, p)
+		}
+	}
+	dirs := func(dir string) []string {
+		var names []string
+		entries, _ := os.ReadDir(dir) // fehlt der Ordner, gibt es dort auch nichts wiederzuerkennen
+		for _, e := range entries {
+			if e.IsDir() {
+				names = append(names, e.Name())
+			}
+		}
+		return names
+	}
+	switch cfg.Layout {
+	case config.LayoutYear:
+		// keine Kameraebene – parents enthält schon alle Jahre
+	case config.LayoutYearCamera:
+		for _, y := range years {
+			for _, cam := range dirs(filepath.Join(cfg.WorkDir, y)) {
+				add(filepath.Join(y, cam))
+			}
+		}
+	default:
+		cams := dirs(cfg.WorkDir)
+		for _, y := range years {
+			for _, cam := range cams {
+				add(filepath.Join(cam, y))
+			}
+		}
+	}
+	return r
+}
+
+// cameraFolderOf liefert den Kameraordner aus einem Ordner wie
+// "Fujifilm X-T2\2024\2024-07" (leer beim Layout ohne Kameraebene).
+func cameraFolderOf(folder string, cfg config.Config) string {
+	parts := strings.Split(folder, string(filepath.Separator))
+	switch {
+	case cfg.Layout == config.LayoutYear:
+		return ""
+	case cfg.Layout == config.LayoutYearCamera:
+		if len(parts) > 1 {
+			return parts[1]
+		}
+		return ""
+	default:
+		return parts[0]
+	}
 }
 
 // indexFolder nimmt alle Fotos/Videos eines Event-/Monatsordners in den Index
@@ -225,10 +288,10 @@ func sameModel(a, b string) bool { return a == "" || b == "" || a == b }
 // der Tag im Zeitraum dieses Events liegt (erstes bis letztes Foto) – z. B.
 // weil die Karte noch nicht formatiert war oder ein Tag vergessen wurde.
 // Tage, die schon (teilweise) importiert sind, haben ihren Ordner bereits (home).
-func suggestEvents(items []Item, parentOf map[string][]string, existing []ExistingEvent, events, home map[string]string) map[string]string {
+func suggestEvents(items []Item, parentOf map[string][]string, existing []ExistingEvent, events map[string]string, home map[string]bool) map[string]string {
 	out := map[string]string{}
 	for _, it := range items {
-		if strings.TrimSpace(events[it.Date]) != "" || home[it.Date] != "" || out[it.Date] != "" {
+		if strings.TrimSpace(events[it.Date]) != "" || home[it.Date] || out[it.Date] != "" {
 			continue
 		}
 		for _, ex := range existing {
