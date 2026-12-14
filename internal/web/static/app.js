@@ -527,12 +527,12 @@ function buildTree(plan) {
     if (isNew) { day.fresh++; day.bytes += it.size; }
     if (it.status === 'gelöscht') day.gone++;
   });
-  // Event-Ordner, die schon im Arbeitsordner liegen: auch ohne neue Dateien zeigen,
-  // damit man Tage hineinziehen kann.
+  // Event-Ordner, die schon im Arbeitsordner (oder nur auf dem NAS) liegen: auch
+  // ohne neue Dateien zeigen, damit man Tage hineinziehen kann.
   for (const ex of plan.existing || []) {
     const node = nodeAt(ex.folder);
     node.leaf = true;
-    node.exists = true;
+    node.exists = !ex.nas; // nur auf dem NAS: wird lokal erst angelegt
     node.existing = ex;
     if (!node.event) node.event = ex.event;
   }
@@ -632,22 +632,27 @@ function folderRow(node, depth) {
   const isOpen = isOpenNode(node);
   const hasContent = node.children.size > 0 || node.days.size > 0;
   const onlyExisting = node.existing && node.files === 0; // bestehendes Event ohne neue Dateien
-  const canRename = node.event && !node.exists; // bestehende Ordner werden nie umbenannt (Lightroom!)
+  // Bestehende Ordner werden nie umbenannt (Lightroom!) – auch nicht die vom NAS,
+  // sonst passt der Pfad beim Sync nicht mehr.
+  const canRename = node.event && !node.exists && !node.existing;
+  const onNAS = node.existing?.nas;
   const meta = [];
   if (node.event) meta.push(eventRange(node));
-  if (onlyExisting) meta.push(`vorhanden · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
+  if (onlyExisting) meta.push(`${onNAS ? 'auf dem NAS' : 'vorhanden'} · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const c = countNode(node);
   // Immer dasselbe Muster: "8 Tage · 220 Fotos", dazu der Status. Neue zeigt das grüne Schild.
   if (!onlyExisting) meta.push(summaryLabel(c));
-  if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}`);
+  if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}${onNAS ? ' auf dem NAS' : ''}`);
   const title = canRename ? 'Doppelklick zum Umbenennen'
+    : onNAS ? 'Liegt nur auf dem NAS – Tage hierher ziehen: Der Ordner wird lokal unter demselben Pfad angelegt, so passt er beim Sync'
     : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
   const allSkipped = !c.fresh && c.skip > 0; // Ordner entsteht diesmal nicht → abgeblendet
   const nothingNew = !c.fresh && (c.skip > 0 || c.gone > 0); // dann auch kein „neuer Ordner“
   const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${allSkipped ? ' skipped' : ''}${onlyExisting ? ' existing' : ''}`, depth, `
     <span class="chev">${hasContent ? (isOpen ? '▾' : '▸') : ''}</span>${ICON_FOLDER}
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
-    ${node.leaf && !node.exists && !nothingNew ? '<span class="badge outline">neuer Ordner</span>' : ''}
+    ${onNAS ? '<span class="badge outline nas">NAS</span>'
+      : node.leaf && !node.exists && !nothingNew ? '<span class="badge outline">neuer Ordner</span>' : ''}
     ${onlyExisting ? '' : newBadge(c)}
     <span class="meta num">${meta.filter(Boolean).join(' · ')}</span>`);
   if (hasContent) el.querySelector('.chev').onclick = () => toggleNode(node);
@@ -1064,6 +1069,8 @@ $('#scan').onclick = async () => {
     const took = ms < 1000 ? 'unter 1 s' : `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`;
     let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden (in ${took} gelesen).`;
     if (plan.unreadable) info += ` ${plural(plan.unreadable, 'Eintrag', 'Einträge')} nicht lesbar – Karte oder Lesegerät prüfen, sonst fehlen Fotos.`;
+    // Ohne NAS geht der Import trotzdem – nur dessen Event-Ordner fehlen als Ziel.
+    if (plan.nasError) info += ` Events vom NAS fehlen diesmal. ${plan.nasError}`;
     renderPlan(plan);
     const sug = Object.entries(plan.suggest || {}).filter(([d]) => !events[d]);
     if (sug.length) {

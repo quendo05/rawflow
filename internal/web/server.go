@@ -2,6 +2,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,55 @@ type Server struct {
 	scanID int             // zählt Scans hoch, damit der Browser Vorschaubilder cachen kann
 	card   string          // Karte des letzten Scans (siehe cardID)
 	job    *importer.Job
+
+	nasMu sync.Mutex // eigenes Schloss: Das NAS zu lesen kann dauern, s.mu soll frei bleiben
+	nas   nasEvents
+}
+
+// nasEvents merkt sich die zuletzt vom NAS gelesenen Event-Ordner.
+type nasEvents struct {
+	key    string // NAS-Ordner + Elternordner, für die gelesen wurde
+	events []importer.ExistingEvent
+	err    error
+}
+
+// nasEventsFor liefert die Event-Ordner im NAS-Ordner, in die diese Items passen.
+// Gelesen wird beim Einlesen der Karte (fresh) und wenn sich NAS-Ordner oder
+// Elternordner geändert haben (z. B. Kamera hinzugefügt) – nicht bei jedem Ziehen
+// in der Oberfläche. Auch ein Fehler wird gemerkt: Ist das NAS aus, soll nicht
+// jedes Neuplanen wieder auf den Timeout warten.
+func (s *Server) nasEventsFor(ctx context.Context, cfg config.Config, items []importer.Item, fresh bool) ([]importer.ExistingEvent, error) {
+	if cfg.ArchiveDir == "" || len(items) == 0 {
+		return nil, nil
+	}
+	parents := importer.Parents(items, cfg)
+	key := strings.Join(append([]string{cfg.ArchiveDir, cfg.ExportFolder}, parents...), "\x00")
+	s.nasMu.Lock()
+	defer s.nasMu.Unlock()
+	if !fresh && s.nas.key == key {
+		return s.nas.events, s.nas.err
+	}
+	events, err := archive.Events(ctx, cfg, parents)
+	if ctx.Err() != nil {
+		// Der Browser hat abgebrochen – das sagt nichts übers NAS, also nicht merken.
+		s.nas = nasEvents{}
+		return events, err
+	}
+	s.nas = nasEvents{key: key, events: events, err: err}
+	return events, err
+}
+
+// planWithNAS rechnet den Plan mit den Event-Ordnern vom NAS. Ist das NAS nicht
+// erreichbar, geht es ohne weiter – die Oberfläche sagt es dazu (NASError).
+func (s *Server) planWithNAS(ctx context.Context, items []importer.Item, cfg config.Config, req planRequest, fresh bool) importer.Plan {
+	opt := s.options(req)
+	events, err := s.nasEventsFor(ctx, cfg, items, fresh)
+	opt.NASEvents = events
+	plan := importer.BuildPlan(items, cfg, opt)
+	if err != nil {
+		plan.NASError = err.Error()
+	}
+	return plan
 }
 
 // New baut den HTTP-Handler mit allen Routen. hist darf nil sein.
@@ -243,7 +293,7 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	plan := importer.BuildPlan(items, cfg, s.options(req))
+	plan := s.planWithNAS(r.Context(), items, cfg, req, true)
 	card := cardID(src)
 	s.rememberCard(card, items, plan, unreadable == 0)
 	plan.Unreadable = unreadable
@@ -295,7 +345,7 @@ func (s *Server) postPlan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	plan := importer.BuildPlan(items, s.cfg.Get(), s.options(req))
+	plan := s.planWithNAS(r.Context(), items, s.cfg.Get(), req, false)
 	s.mu.Lock()
 	plan.ScanID = s.scanID
 	s.plan = plan
@@ -343,6 +393,9 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	// Ohne NAS-Events: Sie sind nur Ziele und Vorschläge in der Vorschau. Wohin
+	// ein Tag kommt, steht schon in req.Events.
+	cfg, opt := s.cfg.Get(), s.options(req)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.job != nil && s.job.Snapshot().Running {
@@ -358,7 +411,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Plan frisch berechnen – zwischen Vorschau und Start kann sich am Ziel etwas geändert haben.
-	plan := importer.BuildPlan(s.items, s.cfg.Get(), s.options(req))
+	plan := importer.BuildPlan(s.items, cfg, opt)
 	if u := plan.UnknownCameras; len(u) > 0 {
 		writeErr(w, http.StatusBadRequest, "Erst die Kamera hinzufügen: "+u[0].Name)
 		return
