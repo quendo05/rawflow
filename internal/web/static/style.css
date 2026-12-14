@@ -233,6 +233,10 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .panel-head h2 { margin: 0; font-size: 14px; }
 .panel-body { padding: 16px; }
 .panel-body > :last-child { margin-bottom: 0; }
+.input-row { display: flex; gap: 8px; }
+.input-row input { flex: 1; }
+#nas-status.ok { color: var(--accent); }
+#nas-status.error { color: var(--error); margin: 8px 0 0; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; }
 .grid-2 input, .grid-2 select, .grid-3 input { min-width: 0; width: 100%; }

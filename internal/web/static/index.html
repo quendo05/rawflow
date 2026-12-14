@@ -152,11 +152,16 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><h2>Archiv <span class="muted">(kommt in v2)</span></h2></div>
+        <div class="panel-head"><h2>NAS</h2></div>
         <div class="panel-body">
-          <label>NAS-Freigabe
-            <input name="archiveDir" placeholder="\\nas\fotos">
+          <label>NAS-Ordner
+            <span class="input-row">
+              <input name="archiveDir" placeholder="\\nas\fotos\ich">
+              <button type="button" id="nas-check">Prüfen</button>
+            </span>
+            <small>Dein eigener Ordner auf dem NAS. rawflow schreibt, verschiebt und löscht nur darin – Ordner daneben fasst es nie an.</small>
           </label>
+          <p id="nas-status" class="hint" hidden></p>
         </div>
       </div>
 
