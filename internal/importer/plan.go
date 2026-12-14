@@ -260,8 +260,9 @@ type Options struct {
 // BuildPlan berechnet für jedes Item den Zielpfad.
 //
 //   - Schon importierte Fotos werden über den Namen wiedererkannt (Details in
-//     findImported), egal in welchem Ordner sie liegen – auch nach dem Bearbeiten. Sie bleiben, wo sie sind: kein zweites
-//     Kopieren, kein Verschieben (das würde Lightroom-Kataloge kaputt machen).
+//     findImported), egal in welchem Ordner sie liegen – auch nach dem Bearbeiten.
+//     Sie bleiben, wo sie sind: kein zweites Kopieren, kein Verschieben (das würde
+//     Lightroom-Kataloge kaputt machen).
 //   - Neue Fotos eines Tages, der schon teilweise importiert ist, kommen in
 //     denselben Ordner wie die alten – außer der Tag bekommt ein Event.
 //   - Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
