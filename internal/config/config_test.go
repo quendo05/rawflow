@@ -2,6 +2,7 @@ package config
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -40,5 +41,26 @@ func TestKnownCameras(t *testing.T) {
 	}
 	if SuggestName("X-T2") != "Fujifilm X-T2" || SuggestName("Bastelkamera") != "Bastelkamera" {
 		t.Error("SuggestName")
+	}
+}
+
+// Ältere Einstellungsdateien ohne "nasSync" behalten den NAS-Abgleich;
+// ausgeschaltet bleibt er aus.
+func TestNASSyncDefault(t *testing.T) {
+	for _, c := range []struct {
+		json string
+		want bool
+	}{{`{"archiveDir":"N:\\Ich"}`, true}, {`{"nasSync":false}`, false}, {`{"nasSync":true}`, true}} {
+		path := filepath.Join(t.TempDir(), FileName)
+		if err := os.WriteFile(path, []byte(c.json), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Get().NASSync; got != c.want {
+			t.Errorf("%s: NASSync = %v, erwartet %v", c.json, got, c.want)
+		}
 	}
 }

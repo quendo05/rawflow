@@ -62,7 +62,16 @@ type nasEvents struct {
 // in der Oberfläche. Auch ein Fehler wird gemerkt: Ist das NAS aus, soll nicht
 // jedes Neuplanen wieder auf den Timeout warten.
 func (s *Server) nasEventsFor(ctx context.Context, cfg config.Config, items []importer.Item, fresh bool) ([]importer.ExistingEvent, error) {
-	if cfg.ArchiveDir == "" || len(items) == 0 {
+	if !cfg.NASSync || cfg.ArchiveDir == "" || len(items) == 0 {
+		// Merker leeren, damit nach dem Wiedereinschalten frisch gelesen wird.
+		// TryLock: Läuft gerade ein Lesen, wartet Neuplanen nicht darauf – das
+		// Ergebnis gehört dann ohnehin zu den aktuellen Einstellungen.
+		if s.nasMu.TryLock() {
+			s.nas = nasEvents{}
+			s.nasMu.Unlock()
+		}
+		// Ohne NAS-Ordner kein Hinweis beim Import: Das ist kein Fehler, sondern
+		// noch nicht eingerichtet – die NAS-Seite sagt es.
 		return nil, nil
 	}
 	parents := importer.Parents(items, cfg)
@@ -191,7 +200,9 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
-	var c config.Config
+	// Auf den Standardwerten aufsetzen wie Load: Fehlt ein Feld (z. B. "nasSync"
+	// von einer älteren Oberfläche), gilt sein Standard statt des Nullwerts.
+	c := config.Default()
 	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
 		writeErr(w, http.StatusBadRequest, "Ungültige Einstellungen: "+err.Error())
 		return

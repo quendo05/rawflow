@@ -41,8 +41,11 @@ type Config struct {
 	// Cameras sind die Kameras des Nutzers: EXIF-Modell → Ordnername ("X-T2" →
 	// "Fujifilm X-T2"). Nur Fotos dieser Modelle werden importiert.
 	Cameras map[string]string `json:"cameras"`
-	// ArchiveDir ist der eigene Ordner auf dem NAS, z. B. N:\Fotos\Ich (leer = kein NAS).
+	// ArchiveDir ist der eigene Ordner auf dem NAS, z. B. N:\Fotos\Ich (leer = noch nicht eingerichtet).
 	ArchiveDir string `json:"archiveDir"`
+	// NASSync schaltet den Abgleich mit dem NAS an (Standard) oder aus. Aus:
+	// rawflow greift nicht aufs NAS zu, ArchiveDir bleibt aber gespeichert.
+	NASSync bool `json:"nasSync"`
 }
 
 // Werte für NoEventGrouping.
@@ -76,6 +79,9 @@ func Default() Config {
 		// hier kämen nach dem Löschen wieder, weil json.Unmarshal in eine
 		// bestehende Map hineinmischt, statt sie zu ersetzen.
 		Cameras: map[string]string{},
+		// An: Ältere Einstellungsdateien ohne "nasSync" behalten den NAS-Abgleich,
+		// weil Load sie über diese Standardwerte liest.
+		NASSync: true,
 	}
 }
 

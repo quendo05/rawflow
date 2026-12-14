@@ -156,4 +156,38 @@ func TestPlanWithNAS(t *testing.T) {
 	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, false); !strings.Contains(p.NASError, "stimmt der Pfad") {
 		t.Errorf("anderer NAS-Ordner, der fehlt: NASError %q", p.NASError)
 	}
+	// Abgleich aus: kein Zugriff, kein Hinweis – auch wenn der Ordner fehlt.
+	off := cfg
+	off.NASSync = false
+	if p := s.planWithNAS(ctx, items, off, planRequest{}, true); p.NASError != "" || nasEvents(p) != 0 {
+		t.Errorf("Abgleich aus: %+v, %q", p.Existing, p.NASError)
+	}
+	// Wieder an: frisch lesen statt des gemerkten Fehlers von vorhin.
+	if err := os.MkdirAll(filepath.Join(cfg.ArchiveDir, "Fujifilm X-T2", "2024", "2024-07-20 Rom"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, false); p.NASError != "" || nasEvents(p) != 1 {
+		t.Errorf("nach Wiedereinschalten: %+v, %q – Merker nicht geleert?", p.Existing, p.NASError)
+	}
+	// An, aber noch kein Ordner eingestellt: kein Hinweis beim Import.
+	unset := cfg
+	unset.ArchiveDir = ""
+	if p := s.planWithNAS(ctx, items, unset, planRequest{}, true); p.NASError != "" {
+		t.Errorf("an ohne Ordner: NASError %q", p.NASError)
+	}
+}
+
+// Eine Anfrage ohne "nasSync" (ältere Oberfläche) schaltet den Abgleich nicht aus.
+func TestSaveKeepsNASSync(t *testing.T) {
+	h := newTestServer(t)
+	body, _ := json.Marshal(map[string]string{"workDir": t.TempDir()})
+	req := httptest.NewRequest("POST", "/api/config", bytes.NewReader(body))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var c config.Config
+	if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil || rec.Code != 200 || !c.NASSync {
+		t.Errorf("%d %s: NASSync = %v, erwartet true", rec.Code, rec.Body, c.NASSync)
+	}
 }
