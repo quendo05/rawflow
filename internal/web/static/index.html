@@ -12,6 +12,7 @@
   <h1><img class="logo" src="icon.svg" alt="">rawflow</h1>
   <nav>
     <button data-tab="import" class="active">Import</button>
+    <button data-tab="nas">NAS</button>
     <button data-tab="settings">Einstellungen</button>
   </nav>
 </header>
@@ -84,6 +85,25 @@
     </div>
   </section>
 
+  <section id="tab-nas" hidden>
+    <form id="nas-form">
+      <div class="panel">
+        <div class="panel-head"><h2>NAS-Ordner</h2></div>
+        <div class="panel-body">
+          <label>Dein Ordner auf dem NAS
+            <span class="input-row">
+              <input name="archiveDir" placeholder="N:\Fotos\Ich" autocomplete="off">
+              <button type="button" id="nas-check">Prüfen</button>
+              <button type="submit" id="nas-save" class="primary" disabled>Speichern</button>
+            </span>
+            <small>Darin liegen nur deine Fotoordner, wie oben im Arbeitsordner. rawflow schreibt, verschiebt und löscht nur hier – Ordner daneben fasst es nie an.</small>
+          </label>
+          <p id="nas-status" class="hint" hidden></p>
+        </div>
+      </div>
+    </form>
+  </section>
+
   <section id="tab-settings" hidden>
     <form id="settings">
       <div class="panel">
@@ -148,20 +168,6 @@
           <p class="muted">EXIF-Modell, wie es in der Datei steht, und der Ordnername, den rawflow dafür verwendet.</p>
           <table id="cameras"><thead><tr><th>EXIF-Modell</th><th>Ordnername</th><th></th></tr></thead><tbody></tbody></table>
           <p id="cameras-empty" class="empty" hidden>Keine Zuordnungen – Ordner heißen dann wie das EXIF-Modell.</p>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><h2>NAS</h2></div>
-        <div class="panel-body">
-          <label>NAS-Ordner
-            <span class="input-row">
-              <input name="archiveDir" placeholder="\\nas\fotos\ich">
-              <button type="button" id="nas-check">Prüfen</button>
-            </span>
-            <small>Dein eigener Ordner auf dem NAS. rawflow schreibt, verschiebt und löscht nur darin – Ordner daneben fasst es nie an.</small>
-          </label>
-          <p id="nas-status" class="hint" hidden></p>
         </div>
       </div>
 

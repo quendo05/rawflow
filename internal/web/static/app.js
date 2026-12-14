@@ -31,6 +31,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
   $('#tab-import').hidden = b.dataset.tab !== 'import';
+  $('#tab-nas').hidden = b.dataset.tab !== 'nas';
+  if (b.dataset.tab === 'nas') checkNAS(); // erst beim Öffnen: der Check legt kurz eine Testdatei auf dem NAS an
   $('#tab-settings').hidden = b.dataset.tab !== 'settings';
 }));
 
@@ -104,7 +106,7 @@ function cameraRow(model = '', name = '') {
 async function loadConfig() {
   config = await api('/api/config');
   const f = $('#settings');
-  for (const k of ['source', 'workDir', 'photoFolder', 'videoFolder', 'exportFolder', 'archiveDir']) f[k].value = config[k] ?? '';
+  for (const k of ['source', 'workDir', 'photoFolder', 'videoFolder', 'exportFolder']) f[k].value = config[k] ?? '';
   f.layout.value = config.layout || 'camera-year';
   f.noEventGrouping.value = config.noEventGrouping || 'month';
   renderStructureExample();
@@ -113,14 +115,15 @@ async function loadConfig() {
   updateCamerasEmpty();
   if (!$('#source').value) $('#source').value = config.source || '';
   setSaveState('clean');
-  checkNAS();
+  $('#nas-form').archiveDir.value = config.archiveDir ?? '';
+  $('#nas-save').disabled = true;
 }
 // checkNAS prüft den NAS-Ordner aus dem Formular (auch ungespeichert): erreichbar,
-// beschreibbar, nicht im Arbeitsordner. Der Server wartet höchstens ein paar Sekunden.
+// beschreibbar, nicht im Arbeitsordner, und ob oben nur Kameraordner liegen.
+// Der Server wartet höchstens ein paar Sekunden.
 let nasCheckSeq = 0;
 async function checkNAS() {
-  const f = $('#settings');
-  const dir = f.archiveDir.value.trim();
+  const dir = $('#nas-form').archiveDir.value.trim();
   const status = $('#nas-status');
   const seq = ++nasCheckSeq; // nur die letzte Prüfung zählt, falls mehrere unterwegs sind
   status.className = 'hint';
@@ -130,14 +133,41 @@ async function checkNAS() {
   $('#nas-check').disabled = true;
   let res;
   try {
-    res = await api('/api/archive/check', { archiveDir: dir, workDir: f.workDir.value.trim() });
+    res = await api('/api/archive/check', { archiveDir: dir });
   } catch (err) { res = { error: err.message }; }
   if (seq !== nasCheckSeq) return;
   $('#nas-check').disabled = false;
-  status.classList.add(res.ok ? 'ok' : 'error');
-  status.textContent = res.ok ? 'Erreichbar, rawflow darf dort schreiben.' : res.error;
+  status.classList.add(res.ok ? (res.foreign?.length ? 'warn' : 'ok') : 'error');
+  status.textContent = !res.ok ? res.error : res.foreign?.length
+    ? `Erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: ${shortList(res.foreign)}. Ist das wirklich dein eigener Ordner?`
+    : 'Erreichbar, rawflow darf dort schreiben.';
+}
+// "Papa, Backup, Musik, Filme, Scans und 12 weitere"
+function shortList(names, max = 5) {
+  const head = names.slice(0, max).join(', ');
+  return names.length > max ? `${head} und ${names.length - max} weitere` : head;
 }
 $('#nas-check').onclick = checkNAS;
+$('#nas-form').addEventListener('input', (e) => {
+  $('#nas-save').disabled = e.currentTarget.archiveDir.value.trim() === (config.archiveDir || '');
+});
+$('#nas-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    config = await api('/api/config', { ...config, archiveDir: f.archiveDir.value.trim() });
+    f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
+    $('#nas-save').disabled = true;
+    checkNAS();
+  } catch (err) {
+    nasCheckSeq++; // ein noch laufender Check soll diese Meldung nicht überschreiben
+    $('#nas-check').disabled = false;
+    const status = $('#nas-status');
+    status.hidden = false;
+    status.className = 'hint error';
+    status.textContent = `Nicht gespeichert: ${err.message}`;
+  }
+};
 $('#add-camera').onclick = () => { cameraRow().querySelector('input').focus(); markDirty(); };
 $('#settings').onsubmit = async (e) => {
   e.preventDefault();
@@ -151,13 +181,11 @@ $('#settings').onsubmit = async (e) => {
   try {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
-      layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
+      layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: config.archiveDir, cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value,
     });
-    f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
     setSaveState('clean');
-    checkNAS();
     // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
     if (lastPlan) applyEvents(() => {});
   } catch (err) { setSaveState('error', `Nicht gespeichert: ${err.message}`); }
