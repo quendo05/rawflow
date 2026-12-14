@@ -314,9 +314,18 @@ async function applyEvents(change) {
   }
 }
 
+// Tage, an denen nur früher importierte, gelöschte Fotos liegen (und die nicht
+// erneut importiert werden). Die sind für Events und Überspringen tabu: Es wird ja
+// nichts importiert. Erst "Gelöschte erneut importieren" macht sie wieder zu normalen Tagen.
+function goneOnly(date) {
+  const files = lastPlan.items.filter((i) => i.date === date);
+  return files.some((i) => i.status === 'gelöscht') && !files.some((i) => willCopy(i) || i.status === 'übersprungen');
+}
+const hasGone = (date) => restored.has(date) || lastPlan.items.some((i) => i.date === date && i.status === 'gelöscht');
+
 function assign(dates, name) {
   return applyEvents(() => {
-    for (const d of dates) {
+    for (const d of dates.filter((x) => !goneOnly(x))) {
       if (name) events[d] = name; else delete events[d];
     }
   });
@@ -574,7 +583,7 @@ function dayRow(day, depth) {
   const skip = skipped.has(day.date);
   const allGone = !c.fresh && c.gone > 0; // nur gelöschte Fotos: wirkt wie importiert, bleibt aber wählbar
   const badges = skip ? '<span class="badge skip" title="Wird diesmal nicht importiert und bleibt auf der Karte">übersprungen</span>'
-    : (restored.has(day.date) ? '<span class="badge outline" title="Früher gelöschte Fotos dieses Tages werden nochmal importiert">zurückgeholt</span>' : '')
+    : (restored.has(day.date) ? '<span class="badge outline" title="Früher importierte, lokal gelöschte Fotos dieses Tages werden nochmal importiert">wird erneut importiert</span>' : '')
       + newBadge(c)
       + (c.gone ? `<span class="badge gone" title="Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert">${c.gone} gelöscht</span>` : '');
   const el = row(`day fresh${skip ? ' skipped' : ''}${allGone ? ' gone' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
@@ -582,7 +591,7 @@ function dayRow(day, depth) {
     <span class="label">${fmtDay(day.date)}</span>
     ${badges}
     <span class="meta num">${countLabel(c)}${day.bytes ? ` · ${fmtBytes(day.bytes)}` : ''}${allGone && c.gone < c.photos + c.videos ? ' · bereits importiert' : ''}</span>`);
-  el.draggable = true;
+  el.draggable = !allGone; // gelöschte Tage erst nach "erneut importieren" in ein Event ziehen
   el.dataset.date = day.date;
   // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
   el.addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
@@ -707,16 +716,23 @@ function updateSelbar() {
   if (!n) return;
   $('#sel-count').textContent = plural(n, 'Tag', 'Tage'); // "ausgewählt" ergibt sich aus der Leiste
   $('#remove-event').disabled = ![...selected].some((d) => events[d]);
+  // Nur gelöschte Tage ausgewählt: Events und Überspringen ergeben keinen Sinn.
+  const onlyGone = [...selected].every(goneOnly);
+  $('#toggle-skip').disabled = onlyGone; // ausgegraut: gelöschte Fotos werden eh nicht importiert
+  for (const id of ['#event-name', '#make-event', '#remove-event']) {
+    $(id).disabled = onlyGone || (id === '#remove-event' && ![...selected].some((d) => events[d]));
+    $(id).title = onlyGone ? 'Gelöschte Fotos erst erneut importieren, dann in ein Event packen' : '';
+  }
+  $('#toggle-skip').title = onlyGone ? 'Gelöschte Fotos werden ohnehin nicht importiert' : 'Diese Tage diesmal nicht importieren';
   $('#toggle-skip').textContent = [...selected].every((d) => skipped.has(d)) ? 'Wieder aufnehmen' : 'Überspringen';
   // Zurückholen gibt es nur, wenn bei den ausgewählten Tagen etwas Gelöschtes dabei ist.
-  const goneDays = [...selected].filter((d) => restored.has(d) || lastPlan.items.some((i) => i.date === d && i.status === 'gelöscht'));
+  const goneDays = [...selected].filter(hasGone);
   $('#toggle-restore').hidden = goneDays.length === 0;
-  $('#toggle-restore').textContent = goneDays.length && goneDays.every((d) => restored.has(d)) ? 'Gelöschte nicht zurückholen' : 'Gelöschte zurückholen';
+  $('#toggle-restore').textContent = goneDays.length && goneDays.every((d) => restored.has(d)) ? 'Nicht erneut importieren' : 'Gelöschte erneut importieren';
   // Gehören alle ausgewählten Tage schon zum selben Event, den Namen vorschlagen.
   const names = new Set([...selected].map((d) => events[d] || ''));
   const input = $('#event-name');
   if (document.activeElement !== input) input.value = names.size === 1 ? [...names][0] : '';
-  $('#make-event').disabled = false;
 }
 
 $('#sel-actions').onsubmit = (e) => {
@@ -729,19 +745,22 @@ $('#remove-event').onclick = () => assign([...selected], '');
 // Überspringen schaltet um: Sind alle ausgewählten Tage schon übersprungen, kommen sie zurück.
 $('#toggle-skip').onclick = () => {
   const back = [...selected].every((d) => skipped.has(d));
-  for (const d of selected) if (back) skipped.delete(d); else skipped.add(d);
+  for (const d of [...selected].filter((x) => !goneOnly(x))) if (back) skipped.delete(d); else skipped.add(d);
   selected.clear();
   applyEvents(() => {});
 };
-// Zurückholen schaltet ebenso um – für alle ausgewählten Tage mit gelöschten Fotos.
-$('#toggle-restore').onclick = () => {
-  const days = [...selected].filter((d) => restored.has(d) || lastPlan.items.some((i) => i.date === d && i.status === 'gelöscht'));
+// "Erneut importieren" schaltet ebenso um – für alle ausgewählten Tage mit gelöschten Fotos.
+// Beim Zurücknehmen fliegen reine Gelöscht-Tage auch aus ihrem Event (sie werden ja nicht importiert).
+$('#toggle-restore').onclick = async () => {
+  const days = [...selected].filter(hasGone);
   const back = days.every((d) => restored.has(d));
   for (const d of days) if (back) restored.delete(d); else restored.add(d);
   selected.clear();
-  applyEvents(() => {});
+  await applyEvents(() => {});
+  // Zurückgenommen: Tage, die jetzt wieder nur Gelöschtes haben, gehören in kein Event.
+  const stale = days.filter((d) => events[d] && goneOnly(d));
+  if (stale.length) await applyEvents(() => stale.forEach((d) => { delete events[d]; }));
 };
-$('#clear-sel').onclick = () => { selected.clear(); showError('#sel-error', ''); renderPlan(lastPlan); };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && selected.size && !['INPUT', 'SELECT'].includes(e.target.tagName)) {
     selected.clear();
