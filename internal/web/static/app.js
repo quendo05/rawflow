@@ -919,6 +919,21 @@ $('#scan').onclick = async () => {
 let timer;
 let skippedDays = 0; // für die Meldung am Ende
 let madeFolders = {}; // Eventname → Ordnername, der beim Import entsteht
+let samples = []; // [Zeit, Bytes] der letzten Sekunden – daraus die Restzeit
+
+// Restzeit aus dem Tempo der letzten 20 s: reagiert auf langsamere Karten oder
+// Platten, springt aber nicht bei jeder Datei.
+function remaining(p) {
+  const now = performance.now();
+  samples.push([now, p.bytes]);
+  while (samples.length > 2 && now - samples[0][0] > 20000) samples.shift();
+  const [t0, b0] = samples[0];
+  if (now - t0 < 3000 || p.bytes <= b0) return 'Restzeit wird berechnet …';
+  const s = (p.totalBytes - p.bytes) / ((p.bytes - b0) / (now - t0)) / 1000;
+  if (s < 60) return `noch ca. ${Math.max(5, Math.ceil(s / 5) * 5)} s`;
+  if (s < 3600) return `noch ca. ${Math.round(s / 60)} min`;
+  return `noch ca. ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+}
 $('#start').onclick = async () => {
   const btn = $('#start');
   btn.disabled = true;
@@ -937,6 +952,7 @@ $('#start').onclick = async () => {
     $('#progress-title').textContent = 'Import läuft';
     $('#cancel').hidden = false;
     $('#cancel').disabled = false;
+    samples = [];
     timer = setInterval(poll, 500);
     poll();
   } catch (err) {
@@ -955,6 +971,7 @@ async function poll() {
   const errors = p.errors || [];
   $('#bar').value = p.totalBytes ? p.bytes / p.totalBytes : (p.total ? p.done / p.total : 0);
   let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} Dateien · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
+  if (!p.finished && p.totalBytes) text += ` · ${remaining(p)}`;
   if (p.current) text += ` · ${p.current}`;
   if (p.finished) {
     clearInterval(timer);
