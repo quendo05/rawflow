@@ -72,7 +72,7 @@ function renderStructureExample() {
 // --- Einstellungen ---
 let config = {};
 
-// Speicherzustand: Der Button ist nur aktiv, wenn es ungespeicherte Änderungen gibt.
+// Speicherzustand: Speichern und Abbrechen sind nur aktiv, wenn es ungespeicherte Änderungen gibt.
 function setSaveState(state, msg) {
   const label = $('#saved');
   label.classList.toggle('error', state === 'error');
@@ -83,6 +83,7 @@ function setSaveState(state, msg) {
     saving: 'Speichere …',
   }[state];
   $('#save').disabled = state !== 'dirty' && state !== 'error';
+  $('#discard').disabled = $('#save').disabled;
 }
 const markDirty = () => setSaveState('dirty');
 $('#settings').addEventListener('input', markDirty);
@@ -110,6 +111,13 @@ function cameraRow(model, name) {
 }
 async function loadConfig() {
   config = await api('/api/config');
+  fillSettings();
+  if (!$('#source').value) $('#source').value = config.source || '';
+  if (!$('#tab-nas').hidden) checkNAS();
+}
+// fillSettings schreibt die gespeicherten Einstellungen (config) ins Formular –
+// beim Laden und bei „Abbrechen“, das so alle ungespeicherten Änderungen verwirft.
+function fillSettings() {
   const f = $('#settings');
   for (const k of ['source', 'workDir', 'archiveDir', 'photoFolder', 'videoFolder', 'exportFolder']) f[k].value = config[k] ?? '';
   f.layout.value = config.layout || 'camera-year';
@@ -118,10 +126,9 @@ async function loadConfig() {
   $('#cam-rows').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
   updateCamerasEmpty();
-  if (!$('#source').value) $('#source').value = config.source || '';
   setSaveState('clean');
-  if (!$('#tab-nas').hidden) checkNAS();
 }
+$('#discard').onclick = fillSettings;
 // checkNAS prüft den gespeicherten NAS-Ordner: erreichbar, beschreibbar, nicht
 // im Arbeitsordner, und ob oben nur Fotoordner liegen. Der Server wartet
 // höchstens ein paar Sekunden, auch wenn das NAS aus ist.
