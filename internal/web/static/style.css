@@ -247,6 +247,17 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .example pre { margin: 0; }
 .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 #cameras td.actions { width: 1%; }
+#cameras .cam-model[readonly] { border-color: transparent; background: none; padding-left: 0; }
+.cam-search { max-width: 480px; margin-bottom: 8px; }
+.cam-search input { width: 100%; }
+#camera-list { max-height: 320px; overflow-y: auto; }
+.combo-list .ci-sub { color: var(--muted); font-size: 12px; margin-left: 8px; }
+.unknown-cams { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--surface); padding: 8px 16px; margin-bottom: 16px; }
+.uc-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; flex-wrap: wrap; }
+.uc-row .uc-text { flex: 1; min-width: 240px; }
+.uc-row label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; color: var(--muted); }
+.uc-row input { width: 200px; }
+.unknown-cams .muted { margin: 4px 0; font-size: 13px; }
 #cameras td { border-bottom: none; padding: 4px 8px 4px 0; }
 #cameras th { padding-left: 0; }
 .panel .empty { padding: 16px 0; text-align: left; }

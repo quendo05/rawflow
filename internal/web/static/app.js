@@ -93,9 +93,10 @@ function updateCamerasEmpty() {
   $('#cameras').hidden = empty;
   $('#cameras-empty').hidden = !empty;
 }
-function cameraRow(model = '', name = '') {
+function cameraRow(model, name) {
   const tr = document.createElement('tr');
-  tr.innerHTML = `<td><input class="cam-model" value="${esc(model)}" placeholder="z. B. X-T2"></td>
+  // Das Modell kommt aus der Liste oder von der Karte und muss exakt stimmen – nur der Ordnername ist frei.
+  tr.innerHTML = `<td><input class="cam-model" value="${esc(model)}" readonly tabindex="-1" title="EXIF-Modell, wie es in den Fotos steht"></td>
     <td><input class="cam-name" value="${esc(name)}" placeholder="z. B. Fujifilm X-T2"></td>
     <td class="actions"><button type="button" class="ghost" title="Zuordnung entfernen">Entfernen</button></td>`;
   tr.querySelector('button').onclick = () => { tr.remove(); updateCamerasEmpty(); markDirty(); };
@@ -168,7 +169,78 @@ $('#nas-form').onsubmit = async (e) => {
     status.textContent = `Nicht gespeichert: ${err.message}`;
   }
 };
-$('#add-camera').onclick = () => { cameraRow().querySelector('input').focus(); markDirty(); };
+// --- Kamerasuche ---
+// Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
+// wurden, dann die eingebaute Liste. Schon hinzugefügte fehlen.
+let knownCameras = [];
+api('/api/cameras').then((l) => { knownCameras = l; }).catch(() => {});
+let camMatches = [];
+let camActive = -1;
+function cameraCandidates(q) {
+  const have = new Set([...document.querySelectorAll('#cameras .cam-model')].map((i) => i.value));
+  const onCard = (lastPlan?.unknownCameras || []).map((u) => ({ model: u.model, name: u.name, card: true }));
+  const all = [...onCard, ...knownCameras.filter((c) => !onCard.some((o) => o.model === c.model))];
+  // Jedes Wort muss passen, Bindestriche und Leerzeichen egal: "sony a7", "xt2", "x-t2".
+  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return all.filter((c) => {
+    if (have.has(c.model)) return false;
+    const hay = `${c.name} ${c.model}`.toLowerCase();
+    return words.every((w) => hay.includes(w) || norm(hay).includes(norm(w)));
+  }).slice(0, 50);
+}
+function openCameraList() {
+  camMatches = cameraCandidates($('#camera-search').value);
+  camActive = camMatches.length ? 0 : -1;
+  $('#camera-list').innerHTML = camMatches.length
+    ? camMatches.map((c, i) => `<li data-i="${i}" role="option"><span class="ci-text">${esc(c.name)}<span class="ci-sub">${esc(c.model)}${c.card ? ' · auf der Karte' : ''}</span></span></li>`).join('')
+    : '<li class="empty">Nicht dabei? Lies eine Karte ein – rawflow erkennt die Kamera dann selbst.</li>';
+  markCamera();
+  $('#camera-list').hidden = false;
+  $('#camera-search').setAttribute('aria-expanded', 'true');
+}
+function closeCameraList() {
+  camMatches = []; // sonst fügt ein weiteres Enter die letzte Kamera nochmal hinzu
+  camActive = -1;
+  $('#camera-list').hidden = true;
+  $('#camera-search').setAttribute('aria-expanded', 'false');
+}
+function markCamera() {
+  $('#camera-list').querySelectorAll('li[data-i]').forEach((li) => li.classList.toggle('active', +li.dataset.i === camActive));
+  $('#camera-list li.active')?.scrollIntoView({ block: 'nearest' });
+}
+function pickCamera(i) {
+  const c = camMatches[i];
+  if (!c) return;
+  cameraRow(c.model, c.name);
+  markDirty();
+  $('#camera-search').value = '';
+  closeCameraList();
+}
+// Tippen in der Suche ist keine Änderung der Einstellungen.
+$('#camera-search').addEventListener('input', (e) => { e.stopPropagation(); openCameraList(); });
+$('#camera-search').addEventListener('change', (e) => e.stopPropagation());
+$('#camera-search').addEventListener('focus', openCameraList);
+$('#camera-search').addEventListener('blur', closeCameraList);
+$('#camera-list').addEventListener('mousedown', (e) => {
+  e.preventDefault(); // sonst verliert die Suche vorher den Fokus und die Liste schließt sich
+  const li = e.target.closest('li[data-i]');
+  if (li) pickCamera(+li.dataset.i);
+});
+$('#camera-search').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if ($('#camera-list').hidden) { openCameraList(); return; }
+    if (!camMatches.length) return;
+    camActive = (camActive + (e.key === 'ArrowDown' ? 1 : -1) + camMatches.length) % camMatches.length;
+    markCamera();
+  } else if (e.key === 'Enter') {
+    e.preventDefault(); // nicht das Einstellungsformular absenden
+    if (!$('#camera-list').hidden) pickCamera(camActive);
+  } else if (e.key === 'Escape') {
+    closeCameraList();
+  }
+});
 $('#settings').onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
@@ -913,11 +985,52 @@ function updateSummary(plan) {
   if (plan.deleted) parts.push(`${plural(plan.deleted, 'Datei', 'Dateien')} früher importiert und gelöscht`);
   if (plan.skipped) parts.push(`${plural(plan.skipped, 'Datei', 'Dateien')} übersprungen, bleiben auf der Karte`);
   $('#sum-detail').textContent = parts.join(' · ');
-  $('#start').disabled = nothing;
+  const unknown = plan.unknownCameras?.length;
+  if (unknown && !nothing) $('#sum-label').textContent += ' – erst die Kamera hinzufügen';
+  $('#start').disabled = nothing || !!unknown;
+}
+
+// Kameras auf der Karte, die noch nicht unter "Deine Kameras" stehen: Mit einem
+// Klick hinzufügen. Bis dahin importiert rawflow nichts (der Server prüft das auch).
+let unknownKey = '';
+function renderUnknownCameras(plan) {
+  const list = plan.unknownCameras || [];
+  const box = $('#unknown-cams');
+  // renderPlan läuft bei jedem Klick im Baum – neu aufbauen nur, wenn sich etwas
+  // geändert hat, sonst gingen ein angepasster Ordnername und der Fokus verloren.
+  const key = JSON.stringify(list);
+  if (key === unknownKey) return;
+  unknownKey = key;
+  box.hidden = !list.length;
+  box.innerHTML = list.map((u, i) => `<div class="uc-row">
+      <span class="uc-text"><strong>Neue Kamera erkannt:</strong> ${esc(u.model)} · ${plural(u.files, 'neue Datei', 'neue Dateien')}</span>
+      <label>Ordner <input data-i="${i}" value="${esc(u.name)}" autocomplete="off"></label>
+      <button type="button" data-i="${i}" class="primary">Hinzufügen</button>
+    </div>`).join('') + (list.length ? '<p class="muted">Importiert wird erst, wenn die Kamera hinzugefügt ist. Ändern kannst du das später in den Einstellungen.</p>' : '');
+  box.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => addCardCamera(list[+b.dataset.i].model, box.querySelector(`input[data-i="${b.dataset.i}"]`).value.trim());
+  });
+  box.querySelectorAll('input').forEach((inp) => {
+    inp.onkeydown = (e) => { if (e.key === 'Enter') box.querySelector(`button[data-i="${inp.dataset.i}"]`).click(); };
+  });
+}
+async function addCardCamera(model, name) {
+  try {
+    name = name || model;
+    config = await api('/api/config', { ...config, cameras: { ...config.cameras, [model]: name } });
+    // Nur die Zeile in den Einstellungen ergänzen – loadConfig würde ungespeicherte
+    // Eingaben dort und im NAS-Tab verwerfen.
+    const clean = $('#save').disabled;
+    const row = [...document.querySelectorAll('#cameras tbody tr')].find((tr) => tr.querySelector('.cam-model').value === model);
+    if (row) row.querySelector('.cam-name').value = name; else cameraRow(model, name);
+    if (clean) setSaveState('clean');
+    await applyEvents(() => {});
+  } catch (err) { showError('#sum-error', err.message); }
 }
 
 function renderPlan(plan) {
   lastPlan = plan;
+  renderUnknownCameras(plan);
   $('#preview').hidden = false;
   // Nur Tage mit neuen Dateien lassen sich auswählen und verschieben.
   const dates = new Set((plan.items || []).filter((i) => i.status !== 'vorhanden').map((i) => i.date));
