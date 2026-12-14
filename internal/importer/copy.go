@@ -60,19 +60,24 @@ func Start(plan Plan, h *History, card string) *Job {
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &Job{cancel: cancel}
 	// Schon importierte Dateien zählen gar nicht erst mit – sie werden nicht angefasst.
-	// Nur die, bei denen bloß Name + Größe passen, prüft der Import per Hash nach.
-	total, skipped := 0, 0
+	// Nur die, bei denen bloß Name + Größe passen, prüft der Import per Hash nach;
+	// ihr Lesen zählt für den Fortschritt wie eine Kopie.
+	total, skipped, totalBytes := 0, 0, plan.Bytes
 	for _, it := range plan.Items {
 		if !it.Status.copied() {
 			continue // übersprungen oder gelöscht: zählt weder als kopiert noch als vorhanden
 		}
-		if it.Status == StatusDuplicate && !it.Verify {
+		switch {
+		case it.Status == StatusDuplicate && !it.Verify:
 			skipped++
-		} else {
+		case it.Status == StatusDuplicate:
+			total++
+			totalBytes += it.Size
+		default:
 			total++
 		}
 	}
-	j.p = Progress{Running: true, Total: total, Skipped: skipped, TotalBytes: plan.Bytes}
+	j.p = Progress{Running: true, Total: total, Skipped: skipped, TotalBytes: totalBytes}
 	go j.run(ctx, plan, h, card)
 	return j
 }
@@ -105,21 +110,21 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 		}
 		j.update(func(p *Progress) { p.Current = it.Name })
 
+		countBytes := func(n int64) { j.update(func(p *Progress) { p.Bytes += n }) }
 		if it.Status == StatusDuplicate {
 			// Name + Größe passen, das Datum nicht – per Hash klären.
-			same, err := sameContent(it.Src, it.Dest)
+			same, err := sameContent(it.Src, it.Dest, countBytes)
 			if err == nil && same {
 				h.Add(card, time.Now(), it)
 				j.update(func(p *Progress) { p.Done++; p.Skipped++ })
 				continue
 			}
 			// anderes Foto mit zufällig gleichem Namen (z. B. Zähler übergelaufen)
-			it.Dest = uniqueName(it.Fallback, nil) // eine nil-Map zu lesen ist erlaubt und liefert false
+			it.Dest = uniqueName(it.Fallback, nil)                  // eine nil-Map zu lesen ist erlaubt und liefert false
+			j.update(func(p *Progress) { p.TotalBytes += it.Size }) // wird nun doch kopiert
 		}
 
-		err := copyVerified(it.Src, it.Dest, func(n int64) {
-			j.update(func(p *Progress) { p.Bytes += n })
-		})
+		err := copyVerified(it.Src, it.Dest, countBytes)
 		if err == nil {
 			h.Add(card, time.Now(), it)
 		}
@@ -189,7 +194,7 @@ func copyVerified(src, dst string, onBytes func(int64)) error {
 	}
 	srcSum := h.Sum(nil)
 
-	dstSum, err := hashFile(tmp)
+	dstSum, err := hashFile(tmp, nil)
 	if err != nil {
 		os.Remove(tmp)
 		return err
@@ -214,25 +219,27 @@ func copyVerified(src, dst string, onBytes func(int64)) error {
 	return nil
 }
 
-func hashFile(path string) ([]byte, error) {
+// hashFile liefert die SHA-256 einer Datei; onBytes (darf nil sein) meldet den Lesefortschritt.
+func hashFile(path string, onBytes func(int64)) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := io.Copy(&countingWriter{w: h, on: onBytes}, f); err != nil {
 		return nil, err
 	}
 	return h.Sum(nil), nil
 }
 
-func sameContent(a, b string) (bool, error) {
-	ha, err := hashFile(a)
+// sameContent vergleicht zwei Dateien per Hash; onBytes zählt das Lesen von a.
+func sameContent(a, b string, onBytes func(int64)) (bool, error) {
+	ha, err := hashFile(a, onBytes)
 	if err != nil {
 		return false, err
 	}
-	hb, err := hashFile(b)
+	hb, err := hashFile(b, nil)
 	if err != nil {
 		return false, err
 	}
