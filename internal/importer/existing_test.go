@@ -94,7 +94,8 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 		t.Fatalf("sollte als unsicheres Duplikat markiert sein: %+v", it)
 	}
 	pr := runJob(t, p)
-	if pr.Copied != 1 || pr.Skipped != 0 || len(pr.Errors) > 0 {
+	// Hash-Prüfung (3 Byte) + Kopie (3 Byte): Der Balken endet genau bei 100 %.
+	if pr.Copied != 1 || pr.Skipped != 0 || len(pr.Errors) > 0 || pr.Bytes != 6 || pr.TotalBytes != 6 {
 		t.Errorf("progress %+v", pr)
 	}
 	if b, err := os.ReadFile(filepath.Join(month, "DSCF0001_1.JPG")); err != nil || string(b) != "neu" {
