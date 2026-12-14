@@ -232,3 +232,69 @@ func TestUnsureMatchKeepsDayFolder(t *testing.T) {
 		t.Errorf("DSCF0002 landet in %q, want %q", b.Dest, want)
 	}
 }
+
+// Wird eine Kamera entfernt oder ihr Ordnername geändert, bleiben ihre schon
+// importierten Fotos "vorhanden" – und neue landen dort, wo der Tag schon liegt.
+// Der Vorschlag für die Kamera ist der Ordner, in dem ihre Fotos liegen.
+func TestRenamedCameraStaysRecognised(t *testing.T) {
+	cfg := testConfig()
+	cfg.WorkDir = t.TempDir()
+	shot := time.Date(2024, 7, 13, 18, 22, 1, 0, time.Local)
+	// "Fuji" statt "Fujifilm X-T2" aus der Liste: So zeigt der Test, dass der
+	// Vorschlag aus dem vorhandenen Ordner kommt.
+	old := filepath.Join(cfg.WorkDir, "Fuji", "2024", "2024-07", "RAW", "DSCF0001.RAF")
+	writeFile(t, old, "abc", shot)
+	items := []Item{
+		{Name: "DSCF0001.RAF", Size: 3, Model: "X-T2", Date: "2024-07-13", Taken: shot, ModTime: shot},
+		{Name: "DSCF0002.RAF", Size: 3, Model: "X-T2", Date: "2024-07-13", Taken: shot, ModTime: shot},
+	}
+	h := &History{}
+	h.Add("", time.Now(), items[0])
+
+	cfg.Cameras = map[string]string{} // Kamera entfernt
+	p := BuildPlan(items, cfg, Options{History: h})
+	if a := p.Items[0]; a.Status != StatusDuplicate || a.Dest != old {
+		t.Fatalf("ohne Kamera: %+v, erwartet vorhanden in %s", a, old)
+	}
+	if want := []UnknownCamera{{Model: "X-T2", Name: "Fuji", Files: 1}}; !slices.Equal(p.UnknownCameras, want) {
+		t.Fatalf("Vorschlag: %+v, erwartet %+v", p.UnknownCameras, want)
+	}
+	if len(p.Existing) != 0 {
+		t.Errorf("Ordner unter fremdem Kameranamen sind keine Ziele: %+v", p.Existing)
+	}
+
+	cfg.Cameras = map[string]string{"X-T2": "Fuji X-T2"} // umbenannt
+	p = BuildPlan(items, cfg, Options{History: h})
+	if a := p.Items[0]; a.Status != StatusDuplicate {
+		t.Fatalf("umbenannt: %+v", a)
+	}
+	if b := p.Items[1]; b.Status != StatusNew || b.Folder != filepath.Join("Fuji", "2024", "2024-07") {
+		t.Errorf("neues Foto vom selben Tag: %+v, erwartet im alten Ordner", b)
+	}
+}
+
+// Zwei Kameras, gleiche Dateinamen (zwei Fujis zählen beide DSCFxxxx): Das Foto
+// der zweiten Kamera ist neu, selbst bei gleicher Aufnahmesekunde. Es landet im
+// eigenen Kameraordner – im selben Event wie die erste Kamera an diesem Tag.
+func TestSameNameTwoCameras(t *testing.T) {
+	cfg := testConfig()
+	cfg.WorkDir = t.TempDir()
+	cfg.Cameras["X-T3"] = "Fujifilm X-T3"
+	shot := time.Date(2024, 7, 13, 18, 22, 1, 0, time.Local)
+	japan := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024", "2024-07-13 Japan", "RAW")
+	writeFile(t, filepath.Join(japan, "DSCF0001.JPG"), "x-t2", shot)
+	writeFile(t, filepath.Join(japan, "DSCF0002.RAF"), "x-t2 raw", shot) // sicher importiert (Größe + Zeit)
+	mc := &MetaCache{readFile: func(string) (meta.Info, error) { return meta.Info{Model: "X-T2", Taken: shot}, nil }}
+	items := []Item{
+		{Name: "DSCF0001.JPG", Size: 5, Model: "X-T3", Date: "2024-07-13", Taken: shot, ModTime: shot},
+		{Name: "DSCF0002.RAF", Size: 8, Model: "X-T2", Date: "2024-07-13", Taken: shot, ModTime: shot},
+	}
+	p := BuildPlan(items, cfg, Options{Meta: mc})
+	if b := p.Items[1]; b.Status != StatusDuplicate || b.Verify {
+		t.Fatalf("X-T2-Foto: %+v, erwartet sicher vorhanden", b)
+	}
+	want := filepath.Join(cfg.WorkDir, "Fujifilm X-T3", "2024", "2024-07-13 Japan", "RAW", "DSCF0001.JPG")
+	if a := p.Items[0]; a.Status != StatusNew || a.Dest != want {
+		t.Fatalf("X-T3-Foto: %+v, erwartet neu in %s", a, want)
+	}
+}
