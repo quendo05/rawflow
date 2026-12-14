@@ -50,7 +50,7 @@ Optionen: `-addr 127.0.0.1:8080` (fester Port), `-no-browser`, `-config <pfad>`.
 
 ## Bauen
 
-Voraussetzung: [Go](https://go.dev/dl/) ≥ 1.23.
+Voraussetzung: [Go](https://go.dev/dl/) ≥ 1.24.
 
 ```powershell
 go test ./...
