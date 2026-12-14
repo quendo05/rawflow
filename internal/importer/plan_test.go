@@ -124,6 +124,7 @@ func TestExistingEvents(t *testing.T) {
 	put(filepath.Join("RAW", "DSCF0001.RAF"), "2024-07-13")
 	put(filepath.Join("RAW", "DSCF0002.RAF"), "2024-07-15")
 	put(filepath.Join("Export", "DSCF0001.jpg"), "2024-09-01") // darf den Zeitraum nicht verlängern
+	put(filepath.Join("RAW", "DSCF0002.JPG"), "2024-12-01")    // in Lightroom bearbeitet – auch nicht
 	if err := os.MkdirAll(filepath.Join(base, "2024-07"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestExistingEvents(t *testing.T) {
 		t.Fatalf("existing: got %+v, want genau den Event-Ordner", p.Existing)
 	}
 	ex := p.Existing[0]
-	if ex.Event != event || ex.First != "2024-07-13" || ex.Last != "2024-07-15" || ex.Files != 2 {
+	if ex.Event != event || ex.First != "2024-07-13" || ex.Last != "2024-07-15" || ex.Files != 3 {
 		t.Errorf("existing: got %+v", ex)
 	}
 	if p.Suggest["2024-07-14"] != event || p.Suggest["2024-07-20"] != "" {
