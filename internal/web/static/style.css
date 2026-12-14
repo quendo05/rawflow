@@ -87,6 +87,7 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .ci-bar { flex: none; width: 96px; height: 6px; margin-left: auto; border-radius: 3px; background: var(--line); overflow: hidden; }
 .ci-bar span { display: block; height: 100%; background: var(--accent); }
 input, select { font: inherit; padding: 4px 8px; height: 32px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); min-width: 224px; }
+input:disabled { opacity: .5; cursor: not-allowed; }
 input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 option { background: var(--surface); color: var(--fg); }
 
@@ -278,7 +279,14 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .cam-search input { width: 100%; }
 #camera-list { max-height: 320px; overflow-y: auto; }
 .combo-list .ci-sub { color: var(--muted); font-size: 12px; margin-left: 8px; }
-.unknown-cams { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--surface); padding: 8px 16px; margin-bottom: 16px; }
+.unknown-cams, .notice { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--surface); padding: 8px 16px; margin-bottom: 16px; }
+.notice:not([hidden]) { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.notice-text { flex: 1; min-width: 280px; }
+.notice strong { color: var(--warn); }
+.notice .muted { margin-top: 4px; font-size: 13px; }
+.nas-setting { display: flex; flex-direction: column; gap: 8px; }
+label.check { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
+label.check input { min-width: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .uc-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; flex-wrap: wrap; }
 .uc-row .uc-text { flex: 1; min-width: 240px; }
 .uc-row label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; color: var(--muted); }

@@ -37,6 +37,15 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
+      <!-- NAS-Abgleich an, aber NAS nicht erreichbar: Import geht trotzdem -->
+      <div id="nas-banner" class="notice" role="status" hidden>
+        <div class="notice-text">
+          <strong>NAS nicht erreichbar</strong> – Event-Ordner vom NAS fehlen diesmal. In den Arbeitsordner importieren geht trotzdem.
+          <div id="nas-banner-detail" class="muted"></div>
+        </div>
+        <button type="button" id="nas-retry">Erneut versuchen</button>
+        <button type="button" id="nas-banner-settings" class="ghost">Einstellungen</button>
+      </div>
       <!-- Modelle auf der Karte, die noch nicht unter "Deine Kameras" stehen -->
       <div id="unknown-cams" class="unknown-cams" hidden></div>
       <!-- Was passiert beim Import? Immer sichtbar über dem Baum. -->
@@ -115,10 +124,13 @@
             <input name="workDir" placeholder="E:\Fotos">
             <small>Hierhin wird importiert.</small>
           </label>
-          <label>NAS-Ordner
-            <input name="archiveDir" placeholder="N:\Fotos\Ich" autocomplete="off">
-            <small>Dein eigener Ordner auf dem NAS. rawflow schreibt, verschiebt und löscht nur darin – Ordner daneben fasst es nie an. Leer = kein NAS.</small>
-          </label>
+          <div class="nas-setting">
+            <label class="check"><input type="checkbox" name="nasSync"> Mit dem NAS abgleichen</label>
+            <label>NAS-Ordner
+              <input name="archiveDir" placeholder="N:\Fotos\Ich" autocomplete="off">
+              <small>Dein eigener Ordner auf dem NAS. rawflow schreibt, verschiebt und löscht nur darin – Ordner daneben fasst es nie an.</small>
+            </label>
+          </div>
         </div>
       </div>
 
