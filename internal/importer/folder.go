@@ -59,6 +59,11 @@ func eventOf(folder string) string {
 	return ""
 }
 
+// CameraFolder ist der Ordnername, unter dem Fotos eines Kameramodells landen.
+func CameraFolder(cfg config.Config, model string) string {
+	return sanitize(cfg.CameraName(model))
+}
+
 // subDir hängt einen Unterordner an (RAW, Video, Export). Leerer Name = kein Unterordner.
 func subDir(dir, name string) string {
 	if s := sanitize(name); s != "" {

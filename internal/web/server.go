@@ -165,25 +165,29 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 // archiveCheck ist das Ergebnis von postArchiveCheck. Ein nicht erreichbares NAS
 // ist kein Fehler der Anfrage, sondern ein Zustand – darum immer 200.
 type archiveCheck struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	OK      bool     `json:"ok"`
+	Error   string   `json:"error,omitempty"`
+	Foreign []string `json:"foreign,omitempty"` // siehe archive.Check
 }
 
 // postArchiveCheck prüft einen NAS-Ordner, auch einen noch nicht gespeicherten
-// aus dem Formular. Er braucht höchstens archive.CheckTimeout.
+// aus dem Formular. Arbeitsordner, Layout und Kameras kommen aus den gespeicherten
+// Einstellungen – Ungespeichertes im Einstellungen-Tab zählt noch nicht. Er braucht höchstens archive.CheckTimeout.
 func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ArchiveDir string `json:"archiveDir"`
-		WorkDir    string `json:"workDir"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if err := archive.Check(r.Context(), req.ArchiveDir, req.WorkDir); err != nil {
+	cfg := s.cfg.Get()
+	cfg.ArchiveDir = req.ArchiveDir
+	foreign, err := archive.Check(r.Context(), cfg)
+	if err != nil {
 		writeJSON(w, archiveCheck{Error: err.Error()})
 		return
 	}
-	writeJSON(w, archiveCheck{OK: true})
+	writeJSON(w, archiveCheck{OK: true, Foreign: foreign})
 }
 
 // getDrives schlägt mögliche Quellen vor: Karten mit DCIM-Ordner, samt Kurzinfo.
