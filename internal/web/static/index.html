@@ -37,15 +37,6 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
-      <!-- NAS-Abgleich an, aber NAS nicht erreichbar: Import geht trotzdem -->
-      <div id="nas-banner" class="notice" role="status" hidden>
-        <div class="notice-text">
-          <strong>NAS nicht erreichbar</strong> – Event-Ordner vom NAS fehlen diesmal. In den Arbeitsordner importieren geht trotzdem.
-          <div id="nas-banner-detail" class="muted"></div>
-        </div>
-        <button type="button" id="nas-retry">Erneut versuchen</button>
-        <button type="button" id="nas-banner-settings" class="ghost">Einstellungen</button>
-      </div>
       <!-- Modelle auf der Karte, die noch nicht unter "Deine Kameras" stehen -->
       <div id="unknown-cams" class="unknown-cams" hidden></div>
       <!-- Was passiert beim Import? Immer sichtbar über dem Baum. -->
@@ -53,6 +44,12 @@
         <div class="summary-text">
           <div><strong id="sum-new" class="num"></strong> <span id="sum-label"></span></div>
           <div id="sum-detail" class="muted"></div>
+          <!-- NAS-Abgleich an, aber NAS nicht erreichbar: Import geht trotzdem, nur ohne Event-Ordner vom NAS -->
+          <div id="nas-line" class="nas-line" role="status" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 14.6 13.5H1.4Z"/><path d="M8 6.2v3.3M8 11.6v.1"/></svg>
+            <span><span id="nas-line-text"></span> <span id="nas-line-hint" class="muted"></span></span>
+            <button type="button" id="nas-retry" class="link">Erneut prüfen</button>
+          </div>
         </div>
         <button id="start" class="primary">Importieren</button>
       </div>
@@ -100,11 +97,11 @@
     <div class="panel">
       <div class="panel-head">
         <h2>NAS</h2>
-        <button type="button" id="nas-check">Erneut prüfen</button>
+        <button type="button" id="nas-check">Jetzt prüfen</button>
       </div>
       <div class="panel-body">
         <p id="nas-status" class="nas-status"></p>
-        <p id="nas-path" class="muted mono" hidden></p>
+        <p id="nas-path" class="muted" hidden><span id="nas-dir" class="mono"></span> <span id="nas-when"></span></p>
         <button type="button" id="nas-settings" hidden>NAS-Ordner in den Einstellungen ändern</button>
         <p class="hint">Hier gleichst du bald deinen Arbeitsordner mit dem NAS ab: Erst siehst du eine Vorschau, kopiert wird erst nach „Synchronisieren“.</p>
       </div>
