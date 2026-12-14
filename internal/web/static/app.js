@@ -89,20 +89,24 @@ $('#settings').addEventListener('input', markDirty);
 $('#settings').addEventListener('change', markDirty);
 
 function updateCamerasEmpty() {
-  const empty = !$('#cameras tbody').children.length;
+  const empty = !$('#cam-rows').children.length;
   $('#cameras').hidden = empty;
   $('#cameras-empty').hidden = !empty;
 }
+const ICON_TRASH = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><g class="lid"><path d="M2.5 4h11"/><path d="M6 4V2.8h4V4"/></g><path d="M3.8 4l.7 9.2h7l.7-9.2"/><path d="M6.6 6.5v4.5M9.4 6.5v4.5"/></svg>';
 function cameraRow(model, name) {
-  const tr = document.createElement('tr');
+  const row = document.createElement('div');
+  row.className = 'cam-row';
   // Das Modell kommt aus der Liste oder von der Karte und muss exakt stimmen – nur der Ordnername ist frei.
-  tr.innerHTML = `<td><input class="cam-model" value="${esc(model)}" readonly tabindex="-1" title="EXIF-Modell, wie es in den Fotos steht"></td>
-    <td><input class="cam-name" value="${esc(name)}" placeholder="z. B. Fujifilm X-T2"></td>
-    <td class="actions"><button type="button" class="ghost" title="Zuordnung entfernen">Entfernen</button></td>`;
-  tr.querySelector('button').onclick = () => { tr.remove(); updateCamerasEmpty(); markDirty(); };
-  $('#cameras tbody').append(tr);
+  row.innerHTML = `<div class="cam-pair">
+      <input class="cam-model" value="${esc(model)}" readonly tabindex="-1" aria-label="EXIF-Modell" title="EXIF-Modell, wie es in den Fotos steht">
+      <input class="cam-name" value="${esc(name)}" placeholder="z. B. Fujifilm X-T2" aria-label="Ordnername für ${esc(model)}">
+    </div>
+    <button type="button" class="icon-btn danger" data-tip="Entfernen" aria-label="${esc(model)} entfernen">${ICON_TRASH}</button>`;
+  row.querySelector('button').onclick = () => { row.remove(); updateCamerasEmpty(); markDirty(); };
+  $('#cam-rows').append(row);
   updateCamerasEmpty();
-  return tr;
+  return row;
 }
 async function loadConfig() {
   config = await api('/api/config');
@@ -111,7 +115,7 @@ async function loadConfig() {
   f.layout.value = config.layout || 'camera-year';
   f.noEventGrouping.value = config.noEventGrouping || 'month';
   renderStructureExample();
-  $('#cameras tbody').innerHTML = '';
+  $('#cam-rows').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
   updateCamerasEmpty();
   if (!$('#source').value) $('#source').value = config.source || '';
@@ -239,9 +243,9 @@ $('#settings').onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
   const cameras = {};
-  document.querySelectorAll('#cameras tbody tr').forEach((tr) => {
-    const m = tr.querySelector('.cam-model').value.trim();
-    if (m) cameras[m] = tr.querySelector('.cam-name').value.trim();
+  document.querySelectorAll('#cam-rows .cam-row').forEach((row) => {
+    const m = row.querySelector('.cam-model').value.trim();
+    if (m) cameras[m] = row.querySelector('.cam-name').value.trim();
   });
   setSaveState('saving');
   try {
@@ -1016,7 +1020,7 @@ async function addCardCamera(model, name) {
     // Nur die Zeile in den Einstellungen ergänzen – loadConfig würde dort
     // ungespeicherte Eingaben verwerfen.
     const clean = $('#save').disabled;
-    const row = [...document.querySelectorAll('#cameras tbody tr')].find((tr) => tr.querySelector('.cam-model').value === model);
+    const row = [...document.querySelectorAll('#cam-rows .cam-row')].find((r) => r.querySelector('.cam-model').value === model);
     if (row) row.querySelector('.cam-name').value = name; else cameraRow(model, name);
     if (clean) setSaveState('clean');
     await applyEvents(() => {});
