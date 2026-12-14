@@ -219,6 +219,8 @@ type archiveCheck struct {
 	OK      bool     `json:"ok"`
 	Error   string   `json:"error,omitempty"`
 	Foreign []string `json:"foreign,omitempty"` // siehe archive.Check
+	// Lookalike: fremde Namen, die fast wie ein Kameraordner heißen → dieser Kameraordner.
+	Lookalike map[string]string `json:"lookalike,omitempty"`
 }
 
 // postArchiveCheck prüft den übergebenen NAS-Ordner (die NAS-Seite schickt den
@@ -238,7 +240,7 @@ func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, archiveCheck{Error: err.Error()})
 		return
 	}
-	writeJSON(w, archiveCheck{OK: true, Foreign: foreign})
+	writeJSON(w, archiveCheck{OK: true, Foreign: foreign, Lookalike: archive.Lookalikes(cfg, foreign)})
 }
 
 // getCameras liefert die eingebaute Kameraliste für die Suche in den Einstellungen.

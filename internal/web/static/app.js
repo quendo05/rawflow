@@ -150,12 +150,23 @@ async function checkNAS() {
   if (seq !== nasCheckSeq) return;
   $('#nas-check').disabled = false;
   status.classList.add(res.ok ? (res.foreign?.length ? 'warn' : 'ok') : 'error');
-  status.textContent = !res.ok ? res.error : res.foreign?.length
-    ? `NAS erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: ${shortList(res.foreign)}. Ist das wirklich dein eigener Ordner?`
-    : 'NAS erreichbar – rawflow darf dort schreiben.';
-  // Bei falschem Pfad oder fremden Ordnern direkt zur Einstellung.
+  // Fast gleich heißende Kameraordner zuerst: Das ist kein fremder Ordner, nur
+  // eine andere Schreibweise. Lösen lässt es sich nur auf dem NAS – den Namen der
+  // Kamera zu ändern hülfe nicht, der lokale Ordner hieße weiter wie bisher.
+  const alike = Object.entries(res.lookalike || {});
+  const others = (res.foreign || []).filter((n) => !res.lookalike?.[n]);
+  if (!res.ok) status.textContent = res.error;
+  else if (alike.length) {
+    status.textContent = alike.map(([found, want]) => `Auf dem NAS heißt der Kameraordner „${found}“, bei dir „${want}“.`).join(' ')
+      + ` Der Sync würde daneben einen zweiten Ordner anlegen. Benenne den Ordner auf dem NAS im Explorer um, damit beide gleich heißen, und prüf dann erneut.`
+      + (others.length ? ` Außerdem liegt hier: ${shortList(others)}.` : '');
+  } else if (others.length) {
+    status.textContent = `NAS erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: ${shortList(others)}. Ist das wirklich dein eigener Ordner?`;
+  } else status.textContent = 'NAS erreichbar – rawflow darf dort schreiben.';
+  // Bei falschem Pfad oder fremden Ordnern direkt zur Einstellung – nicht bei
+  // bloß anders geschriebenen Kameraordnern, die löst die Einstellung nicht.
   $('#nas-settings').textContent = 'NAS-Ordner in den Einstellungen ändern';
-  $('#nas-settings').hidden = res.ok && !res.foreign?.length;
+  $('#nas-settings').hidden = res.ok && !others.length;
 }
 $('#nas-settings').onclick = () => {
   document.querySelector('nav button[data-tab="settings"]').click();
