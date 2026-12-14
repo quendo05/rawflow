@@ -666,7 +666,8 @@ function thumbsRow(day, depth) {
   box.className = 'thumbs';
   box.style.paddingLeft = `${depth * 24 + 8 + 20}px`;
   // In gemischten Tagen markieren, was schon da ist; bei alten Tagen ist eh alles vorhanden.
-  const mixed = (day.fresh > 0 && day.fresh < day.files.length) || day.gone > 0;
+  // Gelöschte Kacheln sind immer markiert (eigene Klasse), die übrigen bleiben dann normal.
+  const mixed = day.fresh > 0 && day.fresh < day.files.length;
   for (const g of photoGroups(day.files)) box.append(tile(g, mixed));
   return box;
 }
