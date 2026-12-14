@@ -7,8 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/quendo05/rawflow/internal/config"
 )
 
 func TestValidatePaths(t *testing.T) {
@@ -55,8 +58,8 @@ func TestCheck(t *testing.T) {
 	work := filepath.Join(base, "Fotos")
 	ctx := context.Background()
 
-	if err := Check(ctx, nas, work); err != nil {
-		t.Fatalf("erreichbarer Ordner: %v", err)
+	if foreign, err := Check(ctx, config.Config{ArchiveDir: nas, WorkDir: work}); err != nil || foreign != nil {
+		t.Fatalf("erreichbarer Ordner: %v, %v", foreign, err)
 	}
 	if left, _ := os.ReadDir(nas); len(left) != 0 {
 		t.Fatalf("Testdatei liegen geblieben: %v", left)
@@ -70,7 +73,7 @@ func TestCheck(t *testing.T) {
 		"Datei statt Ordner": {file, ErrUnreachable},
 		"im Arbeitsordner":   {filepath.Join(work, "NAS"), ErrOverlap},
 	} {
-		if err := Check(ctx, c.dir, work); !errors.Is(err, c.want) {
+		if _, err := Check(ctx, config.Config{ArchiveDir: c.dir, WorkDir: work}); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, erwartet %v", name, err, c.want)
 		}
 	}
@@ -83,7 +86,7 @@ func TestCheckTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	err := check(ctx, "egal", func(string) error { <-block; return nil })
+	_, err := check(ctx, "egal", func(string) ([]string, error) { <-block; return nil, nil })
 	if !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("Fehler %v, erwartet ErrUnreachable", err)
 	}
@@ -171,5 +174,65 @@ func TestRootRefusesLinkOutside(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(other, "neu.raf")); err == nil {
 		t.Fatal("Datei daneben angelegt")
+	}
+}
+
+// Liegt im NAS-Ordner mehr als Kameraordner – etwa weil die ganze Freigabe mit
+// dem Ordner der Familie gewählt wurde –, meldet Check das, ohne abzulehnen.
+func TestCheckForeign(t *testing.T) {
+	base := t.TempDir()
+	work, nas := filepath.Join(base, "Fotos"), filepath.Join(base, "NAS")
+	for _, d := range []string{
+		filepath.Join(work, "Fujifilm X-T2"),
+		filepath.Join(nas, "Fujifilm X-T2"), filepath.Join(nas, "Papa"), filepath.Join(nas, ".zfs"), filepath.Join(nas, "$RECYCLE.BIN"),
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"desktop.ini", "notiz.txt"} {
+		if err := os.WriteFile(filepath.Join(nas, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foreign, err := Check(context.Background(), config.Config{ArchiveDir: nas, WorkDir: work, Layout: config.LayoutCameraYear})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(foreign)
+	if want := []string{"Papa", "notiz.txt"}; !slices.Equal(foreign, want) {
+		t.Fatalf("fremd: %v, erwartet %v", foreign, want)
+	}
+}
+
+func TestExpectedTop(t *testing.T) {
+	work := t.TempDir()
+	if err := os.Mkdir(filepath.Join(work, "Kamera von früher"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cams := map[string]string{"X-T2": "Fujifilm X-T2", "Odd": "Marke: Modell."}
+	cases := []struct {
+		layout string
+		name   string
+		want   bool
+	}{
+		{config.LayoutCameraYear, "Fujifilm X-T2", true},
+		{config.LayoutCameraYear, "fujifilm x-t2", true},     // Windows: Schreibweise egal
+		{config.LayoutCameraYear, "Marke_ Modell", true},     // so legt der Import den Ordner an
+		{config.LayoutCameraYear, "Unbekannt", true},         // Fotos ohne Kameramodell
+		{config.LayoutCameraYear, "KAMERA VON FRÜHER", true}, // liegt im Arbeitsordner
+		{config.LayoutCameraYear, "2024", false},
+		{config.LayoutCameraYear, "Papa", false},
+		{config.LayoutYearCamera, "2024", true},
+		{config.LayoutYearCamera, "Fujifilm X-T2", false},
+		{config.LayoutYear, "2024", true},
+		{config.LayoutYear, "20245", false},
+		{config.LayoutYear, "Kamera von früher", true},
+	}
+	for _, c := range cases {
+		known := ExpectedTop(config.Config{WorkDir: work, Layout: c.layout, Cameras: cams})
+		if got := known(c.name); got != c.want {
+			t.Errorf("%s: %q = %v, erwartet %v", c.layout, c.name, got, c.want)
+		}
 	}
 }

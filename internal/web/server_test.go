@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,14 +97,19 @@ func TestArchiveSettings(t *testing.T) {
 	if rec := post("/api/config", map[string]string{"workDir": work, "archiveDir": nas}); rec.Code != 200 {
 		t.Fatalf("gültiger NAS-Ordner abgelehnt: %d %s", rec.Code, rec.Body)
 	}
+	// Geprüft wird gegen den gespeicherten Arbeitsordner: Ein Ordner darin ist ein Fehler.
+	if err := os.Mkdir(filepath.Join(nas, "Papa"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
-		dir string
-		ok  bool
-	}{{nas, true}, {"", false}, {filepath.Join(nas, "fehlt"), false}} {
-		rec := post("/api/archive/check", map[string]string{"workDir": work, "archiveDir": c.dir})
+		dir     string
+		ok      bool
+		foreign string
+	}{{nas, true, "Papa"}, {"", false, ""}, {filepath.Join(nas, "fehlt"), false, ""}, {filepath.Join(work, "NAS"), false, ""}} {
+		rec := post("/api/archive/check", map[string]string{"archiveDir": c.dir})
 		var res archiveCheck
-		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 200 || res.OK != c.ok {
-			t.Errorf("Check(%q) = %d %s, ok erwartet %v", c.dir, rec.Code, rec.Body, c.ok)
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 200 || res.OK != c.ok || strings.Join(res.Foreign, ",") != c.foreign {
+			t.Errorf("Check(%q) = %d %s, ok erwartet %v, fremd %q", c.dir, rec.Code, rec.Body, c.ok, c.foreign)
 		}
 	}
 }
