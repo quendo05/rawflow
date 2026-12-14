@@ -214,6 +214,7 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 :root { --gone: color-mix(in srgb, var(--warn) 65%, var(--muted)); }
 .badge.gone { color: var(--gone); background: none; border: 1px solid currentColor; line-height: 18px; }
 .gone-count { color: var(--gone); }
+.badge.nas { color: var(--muted); background: none; border: 1px solid currentColor; line-height: 18px; }
 .badge.warn { color: var(--warn); background: none; border: 1px solid currentColor; line-height: 18px; }
 
 /* Fortschritt */

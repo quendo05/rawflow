@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/importer"
 )
 
 func newTestServer(t *testing.T) http.Handler {
@@ -111,5 +113,47 @@ func TestArchiveSettings(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 200 || res.OK != c.ok || strings.Join(res.Foreign, ",") != c.foreign {
 			t.Errorf("Check(%q) = %d %s, ok erwartet %v, fremd %q", c.dir, rec.Code, rec.Body, c.ok, c.foreign)
 		}
+	}
+}
+
+// Der Plan bekommt die Event-Ordner vom NAS – gelesen beim Einlesen der Karte
+// (fresh), sonst aus dem Merker. Fehlt der NAS-Ordner, steht es in NASError.
+func TestPlanWithNAS(t *testing.T) {
+	cfg := config.Default()
+	cfg.WorkDir = t.TempDir()
+	cfg.ArchiveDir = t.TempDir()
+	cfg.Cameras = map[string]string{"X-T2": "Fujifilm X-T2"}
+	japan := filepath.Join(cfg.ArchiveDir, "Fujifilm X-T2", "2024", "2024-07-13 Japan")
+	if err := os.MkdirAll(japan, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	items := []importer.Item{{Name: "DSCF0001.RAF", Size: 1, Model: "X-T2", Date: "2024-07-14"}}
+	s := &Server{}
+	ctx := context.Background()
+	nasEvents := func(p importer.Plan) int {
+		n := 0
+		for _, ex := range p.Existing {
+			if ex.NAS {
+				n++
+			}
+		}
+		return n
+	}
+
+	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, true); nasEvents(p) != 1 || p.NASError != "" {
+		t.Fatalf("beim Einlesen: %+v, %q", p.Existing, p.NASError)
+	}
+	if err := os.Remove(japan); err != nil {
+		t.Fatal(err)
+	}
+	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, false); nasEvents(p) != 1 {
+		t.Error("Neuplanen hat das NAS erneut gelesen statt den Merker zu nehmen")
+	}
+	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, true); nasEvents(p) != 0 {
+		t.Error("neues Einlesen hat das NAS nicht erneut gelesen")
+	}
+	cfg.ArchiveDir = filepath.Join(cfg.ArchiveDir, "fehlt")
+	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, false); !strings.Contains(p.NASError, "stimmt der Pfad") {
+		t.Errorf("anderer NAS-Ordner, der fehlt: NASError %q", p.NASError)
 	}
 }
