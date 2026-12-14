@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -295,5 +296,28 @@ func TestEvents(t *testing.T) {
 	cfg.ArchiveDir = filepath.Join(cfg.ArchiveDir, "gibtsnicht")
 	if _, err := Events(ctx, cfg, []string{parent}); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "stimmt der Pfad") {
 		t.Errorf("Ordner fehlt: %v", err)
+	}
+}
+
+// "Fujifilm XT-2" auf dem NAS ist kein fremder Ordner, nur anders geschrieben.
+func TestLookalikes(t *testing.T) {
+	cfg := config.Default()
+	cfg.Cameras = map[string]string{"X-T2": "Fujifilm X-T2"}
+	got := Lookalikes(cfg, []string{"Fujifilm XT-2", "fujifilm x t2", "Papa", "Fujifilm X-T3", "---"})
+	want := map[string]string{"Fujifilm XT-2": "Fujifilm X-T2", "fujifilm x t2": "Fujifilm X-T2"}
+	if !maps.Equal(got, want) {
+		t.Errorf("Lookalikes = %v, erwartet %v", got, want)
+	}
+	// Zwei Kameras, die vereinfacht gleich heißen: kein Hinweis statt eines zufälligen.
+	two := cfg
+	two.Cameras = map[string]string{"X-T2": "Fujifilm X-T2", "XT2": "Fujifilm XT2"}
+	if got := Lookalikes(two, []string{"Fujifilm XT-2"}); got != nil {
+		t.Errorf("mehrdeutig: %v, erwartet nichts", got)
+	}
+	for _, l := range []string{config.LayoutYearCamera, config.LayoutYear} {
+		cfg.Layout = l
+		if got := Lookalikes(cfg, []string{"Fujifilm XT-2"}); got != nil {
+			t.Errorf("Layout %s: %v, erwartet nichts (Kameras liegen unter den Jahren)", l, got)
+		}
 	}
 }
