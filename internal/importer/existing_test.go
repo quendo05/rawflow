@@ -3,10 +3,12 @@ package importer
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/meta"
 )
 
 // writeFile legt eine Datei mit Inhalt und Änderungsdatum an.
@@ -97,6 +99,70 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(month, "DSCF0001_1.JPG")); err != nil || string(b) != "neu" {
 		t.Errorf("neues Foto sollte als DSCF0001_1.JPG landen: %q, %v", b, err)
+	}
+
+	// Dieselbe Karte nochmal: Die Kopie mit _1 wird wiedererkannt, nichts wird kopiert.
+	p = BuildPlan(items, cfg, Options{})
+	if it := p.Items[0]; it.Status != StatusDuplicate || it.Verify || it.Dest != filepath.Join(month, "DSCF0001_1.JPG") {
+		t.Fatalf("DSCF0001_1.JPG nicht wiedererkannt: %+v", it)
+	}
+	if pr := runJob(t, p); pr.Copied != 0 || pr.Skipped != 1 {
+		t.Errorf("zweiter Import: %+v", pr)
+	}
+}
+
+func TestNameKeys(t *testing.T) {
+	cases := map[string][]string{
+		"DSCF0001.RAF":   {"dscf0001.raf"},
+		"DSCF0001_1.RAF": {"dscf0001_1.raf", "dscf0001.raf"},
+		"IMG_1234.CR3":   {"img_1234.cr3", "img.cr3"}, // harmloser Zweitname
+		"_1.JPG":         {"_1.jpg"},
+	}
+	for name, want := range cases {
+		if got := nameKeys(name); !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
+}
+
+// In Lightroom bearbeitete Fotos (andere Größe, neues Datum) werden über die
+// EXIF-Aufnahmezeit erkannt; gleicher Name mit anderer Aufnahmezeit ist ein anderes Foto.
+func TestEditedPhotoRecognised(t *testing.T) {
+	cfg := config.Default()
+	cfg.WorkDir = t.TempDir()
+	month := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024", "2024-07", "RAW")
+	shot := time.Date(2024, 7, 13, 18, 22, 1, 0, time.Local)
+	edited := filepath.Join(month, "DSCF0005.JPG")
+	other := filepath.Join(month, "DSCF0006.JPG")
+	writeFile(t, edited, "mit Lightroom-Metadaten", shot.AddDate(0, 4, 0))
+	writeFile(t, other, "xyz", shot.AddDate(-1, 0, 0))
+
+	reads := 0
+	mc := &MetaCache{readFile: func(path string) (meta.Info, error) {
+		reads++
+		taken := shot
+		if path == other {
+			taken = shot.AddDate(-1, 0, 0) // Zähler übergelaufen: anderes Foto
+		}
+		return meta.Info{Model: "X-T2", Taken: taken}, nil
+	}}
+	items := []Item{
+		{Name: "DSCF0005.JPG", Size: 3, Model: "X-T2", Date: "2024-07-13", Taken: shot, ModTime: shot},
+		{Name: "DSCF0006.JPG", Size: 3, Model: "X-T2", Date: "2024-07-13", Taken: shot.Add(time.Second), ModTime: shot},
+	}
+	h := &History{}
+	h.Add("", time.Now(), items[0]) // stand schon in der Historie – darf trotzdem nicht "gelöscht" sein
+	for range 2 {
+		p := BuildPlan(items, cfg, Options{History: h, Meta: mc})
+		if a := p.Items[0]; a.Status != StatusDuplicate || a.Verify || !a.Edited || a.Dest != edited {
+			t.Errorf("bearbeitetes Foto: %+v", a)
+		}
+		if b := p.Items[1]; b.Status != StatusConflict || b.Verify || b.Dest != filepath.Join(month, "DSCF0006_1.JPG") {
+			t.Errorf("anderes Foto mit gleichem Namen: %+v", b)
+		}
+	}
+	if reads != 2 {
+		t.Errorf("%d Dateiköpfe gelesen, der Cache sollte beim zweiten Plan greifen", reads)
 	}
 }
 
