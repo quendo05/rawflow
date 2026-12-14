@@ -299,7 +299,9 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	for i, it := range p.Items {
 		kf, sure, ok := findImported(it, idx.files)
 		found[i] = match{kf, sure, ok}
-		if ok {
+		// Nur sichere Treffer bestimmen den Ordner des Tages: Ein bloß gleicher Name
+		// (Zähler übergelaufen) zöge sonst neue Fotos in einen alten Ordner.
+		if sure {
 			if votes[it.Date] == nil {
 				votes[it.Date] = map[string]int{}
 			}
