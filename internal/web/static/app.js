@@ -32,7 +32,7 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
   $('#tab-import').hidden = b.dataset.tab !== 'import';
   $('#tab-nas').hidden = b.dataset.tab !== 'nas';
-  if (b.dataset.tab === 'nas') checkNAS(); // erst beim Öffnen: der Check legt kurz eine Testdatei auf dem NAS an
+  if (b.dataset.tab === 'nas') maybeCheckNAS();
   $('#tab-settings').hidden = b.dataset.tab !== 'settings';
 }));
 
@@ -113,7 +113,7 @@ async function loadConfig() {
   config = await api('/api/config');
   fillSettings();
   if (!$('#source').value) $('#source').value = config.source || '';
-  if (!$('#tab-nas').hidden) checkNAS();
+  if (!$('#tab-nas').hidden) maybeCheckNAS();
 }
 // Den NAS-Tab gibt es nur, solange der Abgleich (gespeichert) an ist.
 function updateNASTab() {
@@ -142,13 +142,26 @@ $('#discard').onclick = fillSettings;
 // im Arbeitsordner, und ob oben nur Fotoordner liegen. Der Server wartet
 // höchstens ein paar Sekunden, auch wenn das NAS aus ist.
 let nasCheckSeq = 0;
+let nasCheckedKey = null; // Einstellungen der letzten Prüfung (null = in dieser Sitzung noch nie)
+// Das Ergebnis hängt außer vom NAS-Ordner auch von Arbeitsordner, Layout und
+// Kameras ab (welche Namen oben erwartet sind).
+const nasCheckKey = () => JSON.stringify([config?.archiveDir || '', config?.workDir, config?.layout, config?.cameras]);
+// maybeCheckNAS prüft beim Öffnen der NAS-Seite nur, wenn es nötig ist: das erste
+// Mal in dieser Sitzung oder nachdem sich der NAS-Ordner geändert hat. Sonst
+// bleibt das letzte Ergebnis mit Uhrzeit stehen – jede Prüfung weckt das NAS und
+// legt kurz eine Testdatei an. Neu prüfen geht jederzeit mit „Jetzt prüfen“.
+function maybeCheckNAS() {
+  if (nasCheckKey() !== nasCheckedKey) checkNAS();
+}
 async function checkNAS() {
   const dir = config?.archiveDir || '';
   const status = $('#nas-status');
   const seq = ++nasCheckSeq; // nur die letzte Prüfung zählt, falls mehrere unterwegs sind
+  nasCheckedKey = nasCheckKey();
   status.className = 'nas-status';
   $('#nas-path').hidden = !dir;
-  $('#nas-path').textContent = dir;
+  $('#nas-dir').textContent = dir;
+  $('#nas-when').textContent = '';
   $('#nas-check').hidden = !dir;
   if (!dir) {
     status.textContent = 'Noch kein NAS-Ordner eingestellt.';
@@ -165,6 +178,7 @@ async function checkNAS() {
   } catch (err) { res = { error: err.message }; }
   if (seq !== nasCheckSeq) return;
   $('#nas-check').disabled = false;
+  $('#nas-when').textContent = `geprüft um ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
   status.classList.add(res.ok ? (res.foreign?.length ? 'warn' : 'ok') : 'error');
   // Fast gleich heißende Kameraordner zuerst: Das ist kein fremder Ordner, nur
   // eine andere Schreibweise. Lösen lässt es sich nur auf dem NAS – den Namen der
@@ -1060,26 +1074,27 @@ async function addCardCamera(model, name) {
   } catch (err) { showError('#sum-error', err.message); }
 }
 
-// renderNASBanner zeigt über dem Baum, wenn das NAS beim Einlesen nicht
+// renderNASLine zeigt in der Zusammenfassung, wenn das NAS beim Einlesen nicht
 // erreichbar war. Der Server merkt sich das bis zum nächsten Einlesen.
-function renderNASBanner(plan) {
-  $('#nas-banner').hidden = !plan.nasError;
+function renderNASLine(plan) {
+  $('#nas-line').hidden = !plan.nasError;
   if (!plan.nasError) return;
-  // Der Titel sagt schon "nicht erreichbar" – darunter nur noch der Grund.
-  const why = plan.nasError.replace(/^NAS-Ordner nicht erreichbar: /, '');
-  $('#nas-banner-detail').textContent = why.charAt(0).toUpperCase() + why.slice(1);
+  // "NAS-Ordner nicht erreichbar: Q: ist nicht verbunden – Netzlaufwerk …":
+  // vorne der Grund (in Warnfarbe), hinter dem Gedankenstrich der Tipp (grau).
+  const msg = plan.nasError.replace(/^NAS-Ordner nicht erreichbar: /, '');
+  const [why, ...tip] = msg.split(' – ');
+  $('#nas-line-text').textContent = `NAS nicht erreichbar: ${sentence(why)}`;
+  $('#nas-line-hint').textContent = tip.length ? sentence(tip.join(' – ')) : '';
 }
-$('#nas-retry').onclick = () => $('#scan').click(); // neu einlesen = NAS neu lesen
-$('#nas-banner-settings').onclick = () => {
-  document.querySelector('nav button[data-tab="settings"]').click();
-  const f = $('#settings');
-  (f.archiveDir.disabled ? f.nasSync : f.archiveDir).focus();
-};
+// sentence: groß anfangen, mit Satzzeichen enden ("den Ordner …" → "Den Ordner ….").
+const sentence = (s) => s.replace(/^./, (c) => c.toUpperCase()) + (/[.?!…]$/.test(s) ? '' : '.');
+// Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
+$('#nas-retry').onclick = () => { if (!$('#scan').disabled) $('#scan').click(); };
 $('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = !e.target.checked; });
 
 function renderPlan(plan) {
   lastPlan = plan;
-  renderNASBanner(plan);
+  renderNASLine(plan);
   renderUnknownCameras(plan);
   $('#preview').hidden = false;
   // Nur Tage mit neuen Dateien lassen sich auswählen und verschieben.
