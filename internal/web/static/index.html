@@ -37,11 +37,12 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
-      <!-- NAS-Abgleich an, aber NAS nicht erreichbar: Import geht trotzdem, nur ohne Event-Ordner vom NAS -->
+      <!-- NAS-Abgleich an: mit welchem Ordner abgeglichen wird – oder warum das NAS nicht erreichbar war -->
       <div id="nas-line" class="nas-line" role="status" hidden>
-        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 14.6 13.5H1.4Z"/><path d="M8 6.2v3.3M8 11.6v.1"/></svg>
+        <svg class="icon-warn" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 14.6 13.5H1.4Z"/><path d="M8 6.2v3.3M8 11.6v.1"/></svg>
+        <svg class="icon-ok" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg>
         <span id="nas-line-text"></span>
-        <span class="muted">Import geht trotzdem, nur ohne Event-Ordner vom NAS.</span>
+        <span id="nas-line-more" class="muted"></span>
         <button type="button" id="nas-retry">Erneut prüfen</button>
       </div>
       <!-- Modelle auf der Karte, die noch nicht unter "Deine Kameras" stehen -->

@@ -140,8 +140,8 @@ func TestPlanWithNAS(t *testing.T) {
 		return n
 	}
 
-	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, true); nasEvents(p) != 1 || p.NASError != "" {
-		t.Fatalf("beim Einlesen: %+v, %q", p.Existing, p.NASError)
+	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, true); nasEvents(p) != 1 || p.NASError != "" || p.NASDir != cfg.ArchiveDir {
+		t.Fatalf("beim Einlesen: %+v, Fehler %q, Ordner %q", p.Existing, p.NASError, p.NASDir)
 	}
 	if err := os.Remove(japan); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestPlanWithNAS(t *testing.T) {
 	// Abgleich aus: kein Zugriff, kein Hinweis – auch wenn der Ordner fehlt.
 	off := cfg
 	off.NASSync = false
-	if p := s.planWithNAS(ctx, items, off, planRequest{}, true); p.NASError != "" || nasEvents(p) != 0 {
+	if p := s.planWithNAS(ctx, items, off, planRequest{}, true); p.NASError != "" || p.NASDir != "" || nasEvents(p) != 0 {
 		t.Errorf("Abgleich aus: %+v, %q", p.Existing, p.NASError)
 	}
 	// Wieder an: frisch lesen statt des gemerkten Fehlers von vorhin.
@@ -172,7 +172,7 @@ func TestPlanWithNAS(t *testing.T) {
 	// An, aber noch kein Ordner eingestellt: kein Hinweis beim Import.
 	unset := cfg
 	unset.ArchiveDir = ""
-	if p := s.planWithNAS(ctx, items, unset, planRequest{}, true); p.NASError != "" {
+	if p := s.planWithNAS(ctx, items, unset, planRequest{}, true); p.NASError != "" || p.NASDir != "" {
 		t.Errorf("an ohne Ordner: NASError %q", p.NASError)
 	}
 }

@@ -134,6 +134,9 @@ type Plan struct {
 	// NASError setzt der Server, wenn der NAS-Ordner nicht lesbar war: Dann fehlen
 	// dessen Event-Ordner als Ziele.
 	NASError string `json:"nasError,omitempty"`
+	// NASDir setzt der Server, wenn er die Event-Ordner im NAS-Ordner lesen konnte:
+	// Die Oberfläche zeigt dann schwarz auf weiß, mit welchem Ordner abgeglichen wird.
+	NASDir string `json:"nasDir,omitempty"`
 }
 
 // UnknownCamera ist ein Kameramodell auf der Karte, das der Nutzer noch nicht hinzugefügt hat.
