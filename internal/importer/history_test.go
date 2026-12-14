@@ -120,6 +120,16 @@ func TestHistorySync(t *testing.T) {
 }
 
 // Eine kaputte Datei wird beiseitegelegt statt überschrieben.
+// Eine leere History{} (Nullwert) muss benutzbar sein, ohne LoadHistory.
+func TestHistoryZero(t *testing.T) {
+	var h History
+	it := Item{Name: "a.JPG", Size: 1, ModTime: time.Now()}
+	h.Add("", time.Now(), it)
+	if !h.Has(it) || h.Len() != 1 {
+		t.Errorf("Nullwert: has=%v len=%d", h.Has(it), h.Len())
+	}
+}
+
 func TestHistoryBroken(t *testing.T) {
 	path := filepath.Join(t.TempDir(), HistoryFile)
 	if err := os.WriteFile(path, []byte("{kaputt"), 0o644); err != nil {

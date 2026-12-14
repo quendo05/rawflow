@@ -54,7 +54,7 @@ func LoadHistory(path string) (*History, error) {
 		return h, nil
 	}
 	if err != nil {
-		return h, err
+		return h, fmt.Errorf("Import-Historie lesen: %w", err)
 	}
 	var list []HistoryEntry
 	if err := json.Unmarshal(data, &list); err != nil {
@@ -70,10 +70,10 @@ func LoadHistory(path string) (*History, error) {
 }
 
 // find liefert den Index des passenden Eintrags oder -1.
-// Passt, wenn Name + Größe gleich sind und die Zeit auf 2 s stimmt (FAT-Genauigkeit).
+// Passt, wenn Name + Größe gleich sind und die Zeit stimmt (sameTime).
 func (h *History) find(k string, t time.Time) int {
 	for i, e := range h.entries[k] {
-		if e.Time.Sub(t).Abs() < 2*time.Second {
+		if sameTime(e.Time, t) {
 			return i
 		}
 	}
@@ -97,6 +97,9 @@ func (h *History) Add(card string, now time.Time, items ...Item) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.entries == nil { // auch eine leere History{} ist benutzbar
+		h.entries = map[string][]HistoryEntry{}
+	}
 	for _, it := range items {
 		k := fileKey(it.Name, it.Size)
 		if i := h.find(k, it.ModTime); i >= 0 {
@@ -127,29 +130,23 @@ func (h *History) Sync(card string, onCard []Item, now time.Time) {
 		present[k] = append(present[k], it.ModTime)
 	}
 	onThisCard := func(k string, e HistoryEntry) bool {
-		for _, t := range present[k] {
-			if e.Time.Sub(t).Abs() < 2*time.Second {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(present[k], func(t time.Time) bool { return sameTime(e.Time, t) })
 	}
 	for k, list := range h.entries {
-		list = slices.DeleteFunc(list, func(e HistoryEntry) bool {
-			if onThisCard(k, e) {
-				return false
+		kept := list[:0] // filtert an Ort und Stelle, ohne neue Liste
+		for _, e := range list {
+			switch {
+			case onThisCard(k, e):
+				e.Card, e.Seen = card, now
+			case card != "" && e.Card == card, now.Sub(e.Seen) > historyMaxAge:
+				continue // von dieser Karte verschwunden oder zu lange nicht gesehen
 			}
-			return (card != "" && e.Card == card) || now.Sub(e.Seen) > historyMaxAge
-		})
-		for i := range list {
-			if onThisCard(k, list[i]) {
-				list[i].Card, list[i].Seen = card, now
-			}
+			kept = append(kept, e)
 		}
-		if len(list) == 0 {
+		if len(kept) == 0 {
 			delete(h.entries, k)
 		} else {
-			h.entries[k] = list
+			h.entries[k] = kept
 		}
 	}
 }
