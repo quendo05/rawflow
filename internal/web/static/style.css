@@ -248,8 +248,31 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .example-title { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .example pre { margin: 0; }
 .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-#cameras td.actions { width: 1%; }
-#cameras .cam-model[readonly] { border-color: transparent; background: none; padding-left: 0; }
+/* Kamerazeile: Modell und Ordnername in einer Box, getrennt durch eine Linie.
+   Das Modell ist fest (grau hinterlegt), nur der Ordnername lässt sich ändern. */
+.cam-list { margin: 8px 0; }
+.cam-head, .cam-row { display: grid; grid-template-columns: 200px 1fr 40px; align-items: center; }
+.cam-head { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 0 4px; }
+.cam-head span { padding-left: 9px; }
+.cam-row { margin-bottom: 8px; }
+.cam-pair { grid-column: 1 / 3; display: grid; grid-template-columns: 200px 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.cam-pair:focus-within { border-color: var(--accent); outline: 2px solid var(--accent-soft); }
+.cam-pair input { min-width: 0; width: 100%; border: none; border-radius: 0; background: none; }
+.cam-pair input:focus { outline: none; }
+.cam-pair .cam-model { background: var(--bg); color: var(--muted); border-right: 1px solid var(--line); cursor: default; }
+
+/* Löschen als Mülleimer: rot beim Hover, der Deckel hebt sich leicht. Der Hinweis
+   "Entfernen" erscheint erst nach kurzem Verweilen, damit er nicht flackert. */
+.icon-btn { position: relative; justify-self: end; width: 32px; padding: 0; display: grid; place-items: center; border-color: transparent; background: none; color: var(--muted); }
+.icon-btn svg { width: 16px; height: 16px; overflow: visible; }
+.icon-btn .lid { transform-box: fill-box; transform-origin: right bottom; transition: transform .15s ease; }
+.icon-btn.danger:hover, .icon-btn.danger:focus-visible { color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent); }
+.icon-btn.danger:hover .lid, .icon-btn.danger:focus-visible .lid { transform: translateY(-1.5px) rotate(12deg); }
+.icon-btn[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); right: 0; padding: 4px 8px; border-radius: 4px; background: var(--fg); color: var(--bg); font-size: 12px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s ease 0s; }
+.icon-btn[data-tip]:hover::after, .icon-btn[data-tip]:focus-visible::after { opacity: 1; transition-delay: .6s; }
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn .lid, .icon-btn[data-tip]::after { transition: none; }
+}
 .cam-search { max-width: 480px; margin-bottom: 8px; }
 .cam-search input { width: 100%; }
 #camera-list { max-height: 320px; overflow-y: auto; }
@@ -260,8 +283,6 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .uc-row label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; color: var(--muted); }
 .uc-row input { width: 200px; }
 .unknown-cams .muted { margin: 4px 0; font-size: 13px; }
-#cameras td { border-bottom: none; padding: 4px 8px 4px 0; }
-#cameras th { padding-left: 0; }
 .panel .empty { padding: 16px 0; text-align: left; }
 
 /* Speicherleiste: immer sichtbar am unteren Rand */

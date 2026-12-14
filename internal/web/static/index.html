@@ -172,7 +172,10 @@
                    role="combobox" aria-controls="camera-list" aria-expanded="false" aria-autocomplete="list">
             <ul id="camera-list" class="combo-list" role="listbox" hidden></ul>
           </div>
-          <table id="cameras"><thead><tr><th>EXIF-Modell</th><th>Ordnername</th><th></th></tr></thead><tbody></tbody></table>
+          <div id="cameras" class="cam-list">
+            <div class="cam-head" aria-hidden="true"><span>EXIF-Modell</span><span>Ordnername</span></div>
+            <div id="cam-rows"></div>
+          </div>
           <p id="cameras-empty" class="empty" hidden>Noch keine Kamera. Such oben nach deiner – oder lies eine Karte ein, dann erkennt rawflow sie selbst.</p>
         </div>
       </div>
