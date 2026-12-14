@@ -1082,12 +1082,11 @@ function renderNASLine(plan) {
   // "NAS-Ordner nicht erreichbar: Q: ist nicht verbunden – Netzlaufwerk …":
   // vorne der Grund (in Warnfarbe), hinter dem Gedankenstrich der Tipp (grau).
   const msg = plan.nasError.replace(/^NAS-Ordner nicht erreichbar: /, '');
+  // Sichtbar bleibt nur der Grund; der Tipp dahinter steht im Tooltip.
   const [why, ...tip] = msg.split(' – ');
-  $('#nas-line-text').textContent = `NAS nicht erreichbar: ${sentence(why)}`;
-  $('#nas-line-hint').textContent = tip.length ? sentence(tip.join(' – ')) : '';
+  $('#nas-line-text').textContent = `NAS nicht erreichbar: ${why.replace(/[.]$/, '')}`;
+  $('#nas-line').title = tip.length ? tip.join(' – ').replace(/^./, (c) => c.toUpperCase()) : '';
 }
-// sentence: groß anfangen, mit Satzzeichen enden ("den Ordner …" → "Den Ordner ….").
-const sentence = (s) => s.replace(/^./, (c) => c.toUpperCase()) + (/[.?!…]$/.test(s) ? '' : '.');
 // Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
 $('#nas-retry').onclick = () => { if (!$('#scan').disabled) $('#scan').click(); };
 $('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = !e.target.checked; });

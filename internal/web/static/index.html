@@ -37,6 +37,13 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
+      <!-- NAS-Abgleich an, aber NAS nicht erreichbar: Import geht trotzdem, nur ohne Event-Ordner vom NAS -->
+      <div id="nas-line" class="nas-line" role="status" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 14.6 13.5H1.4Z"/><path d="M8 6.2v3.3M8 11.6v.1"/></svg>
+        <span id="nas-line-text"></span>
+        <span class="muted">Import geht trotzdem, nur ohne Event-Ordner vom NAS.</span>
+        <button type="button" id="nas-retry">Erneut prüfen</button>
+      </div>
       <!-- Modelle auf der Karte, die noch nicht unter "Deine Kameras" stehen -->
       <div id="unknown-cams" class="unknown-cams" hidden></div>
       <!-- Was passiert beim Import? Immer sichtbar über dem Baum. -->
@@ -44,12 +51,6 @@
         <div class="summary-text">
           <div><strong id="sum-new" class="num"></strong> <span id="sum-label"></span></div>
           <div id="sum-detail" class="muted"></div>
-          <!-- NAS-Abgleich an, aber NAS nicht erreichbar: Import geht trotzdem, nur ohne Event-Ordner vom NAS -->
-          <div id="nas-line" class="nas-line" role="status" hidden>
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 14.6 13.5H1.4Z"/><path d="M8 6.2v3.3M8 11.6v.1"/></svg>
-            <span><span id="nas-line-text"></span> <span id="nas-line-hint" class="muted"></span></span>
-            <button type="button" id="nas-retry" class="link">Erneut prüfen</button>
-          </div>
         </div>
         <button id="start" class="primary">Importieren</button>
       </div>
