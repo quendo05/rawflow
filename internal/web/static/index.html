@@ -37,6 +37,8 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
+      <!-- Modelle auf der Karte, die noch nicht unter "Deine Kameras" stehen -->
+      <div id="unknown-cams" class="unknown-cams" hidden></div>
       <!-- Was passiert beim Import? Immer sichtbar über dem Baum. -->
       <div class="summary">
         <div class="summary-text">
@@ -161,13 +163,17 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2>Kameranamen</h2>
-          <button type="button" id="add-camera">Kamera hinzufügen</button>
+          <h2>Deine Kameras</h2>
         </div>
         <div class="panel-body">
-          <p class="muted">EXIF-Modell, wie es in der Datei steht, und der Ordnername, den rawflow dafür verwendet.</p>
+          <p class="muted">Nur Fotos dieser Kameras werden importiert. Den Ordnernamen kannst du frei wählen.</p>
+          <div class="combo cam-search">
+            <input id="camera-search" placeholder="Kamera suchen und hinzufügen, z. B. X-T2 oder Sony" autocomplete="off"
+                   role="combobox" aria-controls="camera-list" aria-expanded="false" aria-autocomplete="list">
+            <ul id="camera-list" class="combo-list" role="listbox" hidden></ul>
+          </div>
           <table id="cameras"><thead><tr><th>EXIF-Modell</th><th>Ordnername</th><th></th></tr></thead><tbody></tbody></table>
-          <p id="cameras-empty" class="empty" hidden>Keine Zuordnungen – Ordner heißen dann wie das EXIF-Modell.</p>
+          <p id="cameras-empty" class="empty" hidden>Noch keine Kamera. Such oben nach deiner – oder lies eine Karte ein, dann erkennt rawflow sie selbst.</p>
         </div>
       </div>
 
