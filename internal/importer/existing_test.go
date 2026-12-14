@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -348,5 +349,29 @@ func TestNASEventSuggested(t *testing.T) {
 	p = BuildPlan(items, cfg, Options{NASEvents: nas, Events: map[string]string{"2024-07-14": "2024-07-13 Japan"}})
 	if got := p.Items[0].Folder; got != japan {
 		t.Errorf("Ordner: %s, erwartet %s (derselbe Pfad wie auf dem NAS)", got, japan)
+	}
+}
+
+// Tage nur mit lokal gelöschten Fotos bekommen keinen NAS-Ordner vorgeschlagen,
+// einen lokalen aber schon (dort stimmt "gelöscht").
+func TestSuggestSkipsDeletedOnlyForNAS(t *testing.T) {
+	parent := filepath.Join("Fujifilm X-T2", "2026")
+	items := []Item{
+		{Name: "a.RAF", Date: "2026-11-13", Status: StatusDeleted},
+		{Name: "b.RAF", Date: "2026-11-14", Status: StatusDeleted},
+		{Name: "c.RAF", Date: "2026-11-14", Status: StatusNew},
+	}
+	parentOf := map[string][]string{"2026-11-13": {parent}, "2026-11-14": {parent}}
+	newDays := map[string]bool{"2026-11-14": true}
+	nas := []ExistingEvent{{Folder: filepath.Join(parent, "2026-11-12 Herbst"), Event: "2026-11-12 Herbst", First: "2026-11-12", Last: "2026-11-17", NAS: true}}
+	got := suggestEvents(items, parentOf, nas, nil, nil, newDays)
+	if want := map[string]string{"2026-11-14": "2026-11-12 Herbst"}; !maps.Equal(got, want) {
+		t.Errorf("NAS-Ordner: %v, erwartet %v (13.11. hat nur gelöschte Fotos)", got, want)
+	}
+	local := slices.Clone(nas)
+	local[0].NAS = false
+	got = suggestEvents(items, parentOf, local, nil, nil, newDays)
+	if want := map[string]string{"2026-11-13": "2026-11-12 Herbst", "2026-11-14": "2026-11-12 Herbst"}; !maps.Equal(got, want) {
+		t.Errorf("lokaler Ordner: %v, erwartet %v", got, want)
 	}
 }

@@ -434,7 +434,14 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	}
 	p.ExportDirs = slices.Sorted(maps.Keys(exportDirs))
 	p.UnknownCameras = unknownCameras(p.Items, cfg)
-	p.Suggest = suggestEvents(p.Items, parentOf, p.Existing, events, homeDays)
+	newDays := map[string]bool{} // Tage, an denen (vielleicht) etwas kopiert wird
+	for _, it := range p.Items {
+		// Verify: nur Name + Größe gleich – ist der Inhalt anders, wird kopiert.
+		if it.Status == StatusNew || it.Status == StatusConflict || it.Status == StatusDuplicate && it.Verify {
+			newDays[it.Date] = true
+		}
+	}
+	p.Suggest = suggestEvents(p.Items, parentOf, p.Existing, events, homeDays, newDays)
 	return p
 }
 
