@@ -92,14 +92,18 @@ func (s *Server) nasEventsFor(ctx context.Context, cfg config.Config, items []im
 }
 
 // planWithNAS rechnet den Plan mit den Event-Ordnern vom NAS. Ist das NAS nicht
-// erreichbar, geht es ohne weiter – die Oberfläche sagt es dazu (NASError).
+// erreichbar, geht es ohne weiter – die Oberfläche sagt es dazu (NASError). Hat
+// das Lesen geklappt, steht der Ordner in NASDir.
 func (s *Server) planWithNAS(ctx context.Context, items []importer.Item, cfg config.Config, req planRequest, fresh bool) importer.Plan {
 	opt := s.options(req)
 	events, err := s.nasEventsFor(ctx, cfg, items, fresh)
 	opt.NASEvents = events
 	plan := importer.BuildPlan(items, cfg, opt)
-	if err != nil {
+	switch {
+	case err != nil:
 		plan.NASError = err.Error()
+	case cfg.NASSync && cfg.ArchiveDir != "" && len(items) > 0:
+		plan.NASDir = filepath.Clean(cfg.ArchiveDir) // gelesen hat nasEventsFor genau diesen Ordner
 	}
 	return plan
 }

@@ -282,9 +282,12 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .combo-list .ci-sub { color: var(--muted); font-size: 12px; margin-left: 8px; }
 .unknown-cams { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--surface); padding: 8px 16px; margin-bottom: 16px; }
 /* NAS-Hinweis: eine schmale Statuszeile über der Zusammenfassung */
-.nas-line:not([hidden]) { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 6px 8px 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; }
+.nas-line:not([hidden]) { display: flex; align-items: center; gap: 8px; min-height: 42px; box-sizing: border-box; margin-top: 16px; padding: 6px 8px 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; }
 .nas-line svg { width: 14px; height: 14px; flex: none; color: var(--warn); }
 #nas-line-text { color: var(--warn); white-space: nowrap; }
+.nas-line .icon-ok, .nas-line.ok .icon-warn { display: none; }
+.nas-line.ok .icon-ok { display: block; color: var(--accent); }
+.nas-line.ok #nas-line-text { color: var(--fg); }
 .nas-line .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nas-line button { height: 28px; padding: 0 12px; font-size: 13px; }
 .nas-setting { display: flex; flex-direction: column; gap: 8px; }

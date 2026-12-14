@@ -1074,11 +1074,27 @@ async function addCardCamera(model, name) {
   } catch (err) { showError('#sum-error', err.message); }
 }
 
-// renderNASLine zeigt in der Zusammenfassung, wenn das NAS beim Einlesen nicht
-// erreichbar war. Der Server merkt sich das bis zum nächsten Einlesen.
+// renderNASLine zeigt über der Zusammenfassung, mit welchem NAS-Ordner
+// abgeglichen wird – oder warum das NAS beim Einlesen nicht erreichbar war. Der
+// Server merkt sich das bis zum nächsten Einlesen. NAS-Abgleich aus: keine Zeile.
 function renderNASLine(plan) {
-  $('#nas-line').hidden = !plan.nasError;
-  if (!plan.nasError) return;
+  const line = $('#nas-line');
+  line.hidden = !plan.nasError && !plan.nasDir;
+  line.classList.toggle('ok', !plan.nasError);
+  $('#nas-retry').hidden = !plan.nasError;
+  line.title = '';
+  if (!plan.nasError) {
+    if (!plan.nasDir) return;
+    const onlyNAS = (plan.existing || []).filter((e) => e.nas).length;
+    $('#nas-line-text').textContent = `NAS verbunden: ${plan.nasDir}`;
+    const one = onlyNAS === 1;
+    $('#nas-line-more').textContent = onlyNAS
+      ? `${plural(onlyNAS, 'Event-Ordner', 'Event-Ordner')} ${one ? 'liegt' : 'liegen'} nur auf dem NAS und ${one ? 'steht' : 'stehen'} als Ziel bereit.`
+      : 'Hierhin wird später synchronisiert.';
+    line.title = $('#nas-line-more').textContent; // falls die Zeile abgeschnitten ist
+    return;
+  }
+  $('#nas-line-more').textContent = 'Import geht trotzdem, nur ohne Event-Ordner vom NAS.';
   // "NAS-Ordner nicht erreichbar: Q: ist nicht verbunden – Netzlaufwerk …":
   // vorne der Grund (in Warnfarbe), hinter dem Gedankenstrich der Tipp (grau).
   const msg = plan.nasError.replace(/^NAS-Ordner nicht erreichbar: /, '');
