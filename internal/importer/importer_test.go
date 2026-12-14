@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,5 +49,27 @@ func TestImportAndDuplicates(t *testing.T) {
 	again := BuildPlan(items, cfg, Options{Events: map[string]string{"2024-07-13": "Test"}})
 	if again.Dupes != 1 || again.New != 0 {
 		t.Fatalf("second plan: %+v", again)
+	}
+}
+
+// Eine Datei am Ziel wird nie ersetzt – auch wenn ein Plan es verlangen würde.
+func TestCopyNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "karte.JPG"), filepath.Join(dir, "bearbeitet.JPG")
+	writeFile(t, src, "original", time.Now())
+	writeFile(t, dst, "aus Lightroom", time.Now())
+	if err := copyVerified(src, dst, nil); !errors.Is(err, errExists) {
+		t.Fatalf("got %v, want errExists", err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "aus Lightroom" {
+		t.Errorf("Ziel wurde überschrieben: %q", b)
+	}
+	if _, err := os.Stat(dst + ".part"); !os.IsNotExist(err) {
+		t.Errorf(".part blieb liegen: %v", err)
+	}
+	for _, s := range []Status{StatusSkipped, StatusDeleted, Status("bearbeitet")} {
+		if s.copied() {
+			t.Errorf("%q darf nicht kopiert werden", s)
+		}
 	}
 }

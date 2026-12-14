@@ -144,6 +144,9 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 // in der Oberfläche, deshalb (gegen die Go-Konvention) deutsch und großgeschrieben.
 var errChecksum = errors.New("Prüfsumme stimmt nicht – Kopie verworfen")
 
+// errExists: Am Ziel liegt schon eine Datei. Sie wird nie überschrieben.
+var errExists = errors.New("Ziel existiert schon – nichts überschrieben")
+
 // copyVerified kopiert src nach dst und prüft danach per SHA-256, dass die
 // Kopie auf der Platte identisch ist. Ablauf:
 //  1. Quelle lesen, gleichzeitig hashen (io.TeeReader) und in dst.part schreiben
@@ -194,6 +197,13 @@ func copyVerified(src, dst string, onBytes func(int64)) error {
 	if !bytes.Equal(srcSum, dstSum) {
 		os.Remove(tmp)
 		return errChecksum
+	}
+	// Nie eine vorhandene Datei ersetzen – os.Rename täte das unter Windows still,
+	// etwa mit einem in Lightroom bearbeiteten Foto. yagni: Zwischen Prüfung und
+	// Rename bleibt ein kleines Zeitfenster; bei einem Import zur Zeit egal.
+	if _, err := os.Lstat(dst); err == nil {
+		os.Remove(tmp)
+		return errExists
 	}
 	if err := os.Rename(tmp, dst); err != nil {
 		os.Remove(tmp)
