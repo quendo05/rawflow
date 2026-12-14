@@ -104,7 +104,7 @@ func check(ctx context.Context, archiveDir string, run func(string) ([]string, e
 		return r.foreign, r.err
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, fmt.Errorf("%w: keine Antwort nach %s – NAS eingeschaltet und verbunden?", ErrUnreachable, CheckTimeout)
+			return nil, fmt.Errorf("%w: keine Antwort nach %s – ist das NAS eingeschaltet und mit dem Netzwerk verbunden?", ErrUnreachable, CheckTimeout)
 		}
 		return nil, fmt.Errorf("%w: Prüfung abgebrochen", ErrUnreachable)
 	}
@@ -113,12 +113,8 @@ func check(ctx context.Context, archiveDir string, run func(string) ([]string, e
 // probe macht die eigentlichen Zugriffe für Check.
 func probe(dir string, known func(string) bool) ([]string, error) {
 	st, err := os.Stat(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		// Die rohe Windows-Meldung ("GetFileAttributesEx …") hilft hier niemandem.
-		return nil, fmt.Errorf("%w: %s gibt es nicht – NAS verbunden, Pfad richtig?", ErrUnreachable, dir)
-	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return nil, explainStatErr(dir, err, func(p string) error { _, err := os.Stat(p); return err })
 	}
 	if !st.IsDir() {
 		return nil, fmt.Errorf("%w: %s ist kein Ordner", ErrUnreachable, dir)
@@ -130,14 +126,34 @@ func probe(dir string, known func(string) bool) ([]string, error) {
 	defer root.Close()
 	name := ".rawflow-check-" + randomHex()
 	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, fs.ErrPermission) {
+		return nil, fmt.Errorf("%w (%s) – bist du am NAS mit dem richtigen Benutzer angemeldet?", ErrNotWritable, dir)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotWritable, err)
+		return nil, fmt.Errorf("%w: %w", ErrNotWritable, err) // z. B. Datenträger voll – die Ursache zählt
 	}
 	f.Close()
 	if err := root.Remove(name); err != nil {
 		return nil, fmt.Errorf("Testdatei %s im NAS-Ordner nicht löschbar: %w", name, err)
 	}
 	return foreignEntries(root, known)
+}
+
+// explainStatErr übersetzt einen Fehler beim Öffnen des NAS-Ordners in einen
+// Hinweis, was zu tun ist. Ist schon das Laufwerk oder die Freigabe weg (NAS aus,
+// Netzlaufwerk getrennt – Windows meldet das mit ganz verschiedenen Codes), liegt
+// es an der Verbindung; sonst am Pfad. stat ist austauschbar für den Test.
+func explainStatErr(dir string, err error, stat func(string) error) error {
+	if vol := filepath.VolumeName(dir); vol != "" {
+		if stat(vol+string(filepath.Separator)) != nil {
+			return fmt.Errorf("%w: %s ist nicht verbunden – Netzlaufwerk im Explorer verbinden und prüfen, ob das NAS läuft", ErrUnreachable, vol)
+		}
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		// Die rohe Windows-Meldung ("GetFileAttributesEx …") hilft hier niemandem.
+		return fmt.Errorf("%w: den Ordner %s gibt es nicht – stimmt der Pfad in den Einstellungen?", ErrUnreachable, dir)
+	}
+	return fmt.Errorf("%w: %w", ErrUnreachable, err)
 }
 
 // foreignEntries listet die Namen oben im NAS-Ordner, die known nicht kennt.

@@ -3,11 +3,13 @@ package archive
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -234,5 +236,41 @@ func TestExpectedTop(t *testing.T) {
 		if got := known(c.name); got != c.want {
 			t.Errorf("%s: %q = %v, erwartet %v", c.layout, c.name, got, c.want)
 		}
+	}
+}
+
+// Die Meldung sagt, ob es an der Verbindung oder am Pfad liegt – auch bei den
+// Fehlercodes, mit denen Windows ein ausgeschaltetes NAS meldet.
+func TestExplainStatErr(t *testing.T) {
+	offline := errors.New("Der Netzwerkpfad wurde nicht gefunden") // ERROR_BAD_NETPATH, kein ErrNotExist
+	up := func(string) error { return nil }
+	down := func(string) error { return offline }
+	cases := []struct {
+		name string
+		dir  string
+		err  error
+		stat func(string) error
+		want string
+	}{
+		{"Laufwerk weg", `X:\Fotos`, offline, down, "X: ist nicht verbunden"},
+		{"Freigabe weg", `\\nas\fotos\Ich`, offline, down, "ist nicht verbunden"},
+		{"Ordner fehlt", `X:\Fotoz`, fs.ErrNotExist, up, "stimmt der Pfad"},
+		{"sonst", `X:\Fotos`, offline, up, offline.Error()},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if runtime.GOOS != "windows" && c.dir[0] != '/' {
+				t.Skip("Laufwerke und Freigaben gibt es nur unter Windows")
+			}
+			err := explainStatErr(c.dir, c.err, c.stat)
+			if !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%v, erwartet %q", err, c.want)
+			}
+		})
+	}
+	// Echt, ohne Laufwerksbuchstaben: Ordner fehlt in einem vorhandenen Ordner.
+	_, err := Check(context.Background(), config.Config{ArchiveDir: filepath.Join(t.TempDir(), "Ich")})
+	if err == nil || !strings.Contains(err.Error(), "stimmt der Pfad") {
+		t.Errorf("Ordner fehlt: %v", err)
 	}
 }

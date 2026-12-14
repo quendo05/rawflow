@@ -171,9 +171,9 @@ type archiveCheck struct {
 	Foreign []string `json:"foreign,omitempty"` // siehe archive.Check
 }
 
-// postArchiveCheck prüft einen NAS-Ordner, auch einen noch nicht gespeicherten
-// aus dem Formular. Arbeitsordner, Layout und Kameras kommen aus den gespeicherten
-// Einstellungen – Ungespeichertes im Einstellungen-Tab zählt noch nicht. Er braucht höchstens archive.CheckTimeout.
+// postArchiveCheck prüft den übergebenen NAS-Ordner (die NAS-Seite schickt den
+// gespeicherten). Arbeitsordner, Layout und Kameras kommen aus den gespeicherten
+// Einstellungen. Er braucht höchstens archive.CheckTimeout.
 func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ArchiveDir string `json:"archiveDir"`
