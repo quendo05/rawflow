@@ -145,3 +145,23 @@ func TestSkipDays(t *testing.T) {
 		t.Errorf("alles übersprungen: Ordner %q", got)
 	}
 }
+
+// Ein bloß gleicher Name (Zähler übergelaufen) zieht den Tag nicht in den alten Ordner.
+func TestUnsureMatchKeepsDayFolder(t *testing.T) {
+	cfg := config.Default()
+	cfg.WorkDir = t.TempDir()
+	card := t.TempDir()
+	july := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
+	writeFile(t, filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-03", "RAW", "DSCF0001.RAF"), "alt", july.AddDate(0, -4, 0))
+	writeFile(t, filepath.Join(card, "DSCF0001.RAF"), "neu", july)
+	writeFile(t, filepath.Join(card, "DSCF0002.RAF"), "neu", july)
+	items, _ := Scan(card, cfg)
+	p := BuildPlan(items, cfg, Options{})
+	want := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07", "RAW")
+	if a := p.Items[0]; !a.Verify || filepath.Dir(a.Fallback) != want {
+		t.Errorf("DSCF0001: verify %v, fallback %q, want in %q", a.Verify, a.Fallback, want)
+	}
+	if b := p.Items[1]; filepath.Dir(b.Dest) != want {
+		t.Errorf("DSCF0002 landet in %q, want %q", b.Dest, want)
+	}
+}
