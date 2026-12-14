@@ -161,11 +161,13 @@ type planRequest struct {
 	Events  map[string]string `json:"events"`
 	Skip    []string          `json:"skip"`    // Tage, die diesmal nicht importiert werden
 	Restore []string          `json:"restore"` // Tage, deren gelöschte Fotos trotzdem kommen
+	// RestoreFiles: einzelne gelöschte Dateien (Pfad auf der Karte), die trotzdem kommen.
+	RestoreFiles []string `json:"restoreFiles"`
 }
 
 // options übersetzt die Anfrage in die Plan-Optionen des Importers.
 func (s *Server) options(r planRequest) importer.Options {
-	return importer.Options{Events: r.Events, Skip: toSet(r.Skip), Restore: toSet(r.Restore), History: s.hist}
+	return importer.Options{Events: r.Events, Skip: toSet(r.Skip), Restore: toSet(r.Restore), RestoreFiles: toSet(r.RestoreFiles), History: s.hist}
 }
 
 // toSet macht aus der Liste eine Menge (map[string]bool) zum schnellen Nachschlagen.

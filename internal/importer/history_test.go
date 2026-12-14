@@ -64,8 +64,14 @@ func TestHistoryDeleted(t *testing.T) {
 
 	// Ausdrücklich zurückholen.
 	p = BuildPlan(items, cfg, Options{History: h, Restore: map[string]bool{"2024-07-13": true}})
-	if b := p.Items[1]; b.Status != StatusNew || p.New != 1 || p.Deleted != 0 {
+	if b := p.Items[1]; b.Status != StatusNew || !b.Reimport || p.New != 1 || p.Deleted != 0 {
 		t.Errorf("restore: b=%s, new %d, deleted %d", b.Status, p.New, p.Deleted)
+	}
+
+	// Einzeln zurückholen: nur genau diese Datei.
+	p = BuildPlan(items, cfg, Options{History: h, RestoreFiles: map[string]bool{items[1].Src: true}})
+	if b := p.Items[1]; b.Status != StatusNew || !b.Reimport || p.New != 1 {
+		t.Errorf("restore file: b=%s reimport=%v, new %d", b.Status, b.Reimport, p.New)
 	}
 
 	// Ohne Historie (nil) ist b.JPG einfach neu.
