@@ -32,7 +32,8 @@ var staticFS embed.FS
 // Server hält den Zustand zwischen den Requests: letzter Scan und laufender Job.
 type Server struct {
 	cfg  *config.Store
-	hist *importer.History // was schon einmal importiert wurde (nil = keine Historie)
+	hist *importer.History  // was schon einmal importiert wurde (nil = keine Historie)
+	exif importer.MetaCache // Aufnahmezeiten im Arbeitsordner, damit Neuplanen schnell bleibt
 
 	mu     sync.Mutex
 	items  []importer.Item // Ergebnis des letzten Scans
@@ -167,7 +168,7 @@ type planRequest struct {
 
 // options übersetzt die Anfrage in die Plan-Optionen des Importers.
 func (s *Server) options(r planRequest) importer.Options {
-	return importer.Options{Events: r.Events, Skip: toSet(r.Skip), Restore: toSet(r.Restore), RestoreFiles: toSet(r.RestoreFiles), History: s.hist}
+	return importer.Options{Events: r.Events, Skip: toSet(r.Skip), Restore: toSet(r.Restore), RestoreFiles: toSet(r.RestoreFiles), History: s.hist, Meta: &s.exif}
 }
 
 // toSet macht aus der Liste eine Menge (map[string]bool) zum schnellen Nachschlagen.

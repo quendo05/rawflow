@@ -68,7 +68,11 @@ type Item struct {
 	// aber auf Wunsch (Options.Restore/RestoreFiles) nochmal kopiert.
 	Reimport bool `json:"reimport,omitempty"`
 
+	// Edited: schon importiert, aber seitdem verändert (z. B. in Lightroom). Bleibt unangetastet.
+	Edited bool `json:"edited,omitempty"`
+
 	ModTime  time.Time `json:"-"` // Änderungsdatum auf der Karte, zum Wiedererkennen
+	Taken    time.Time `json:"-"` // Aufnahmezeit (EXIF), zum Wiedererkennen bearbeiteter Fotos
 	Verify   bool      `json:"-"` // Duplikat nur über Name + Größe erkannt → Import prüft per Hash
 	Fallback string    `json:"-"` // Ziel, falls die Hash-Prüfung einen Unterschied findet
 }
@@ -162,6 +166,7 @@ func Scan(source string, cfg config.Config) ([]Item, error) {
 			Date:         m.Taken.Format("2006-01-02"),
 			DateFromFile: m.DateFromFile,
 			ModTime:      fi.ModTime(),
+			Taken:        m.Taken,
 			Orientation:  m.Orientation,
 		})
 		return nil
@@ -248,13 +253,14 @@ type Options struct {
 	Restore map[string]bool   // Tage, deren gelöschte Fotos trotzdem importiert werden
 	// RestoreFiles: einzelne gelöschte Dateien (Pfad auf der Karte), die trotzdem kommen.
 	RestoreFiles map[string]bool
-	History      *History // nil = keine Historie, nichts gilt als gelöscht
+	History      *History   // nil = keine Historie, nichts gilt als gelöscht
+	Meta         *MetaCache // nil = Dateiköpfe im Arbeitsordner ohne Cache lesen
 }
 
 // BuildPlan berechnet für jedes Item den Zielpfad.
 //
-//   - Schon importierte Fotos werden über Name + Größe + Datum wiedererkannt,
-//     egal in welchem Ordner sie liegen. Sie bleiben, wo sie sind: kein zweites
+//   - Schon importierte Fotos werden über den Namen wiedererkannt (Details in
+//     findImported), egal in welchem Ordner sie liegen – auch nach dem Bearbeiten. Sie bleiben, wo sie sind: kein zweites
 //     Kopieren, kein Verschieben (das würde Lightroom-Kataloge kaputt machen).
 //   - Neue Fotos eines Tages, der schon teilweise importiert ist, kommen in
 //     denselben Ordner wie die alten – außer der Tag bekommt ein Event.
@@ -290,22 +296,18 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	p.Existing = idx.events
 
 	// 2. Was ist schon importiert? Daraus ergibt sich pro Tag ein fester Ordner.
-	type match struct {
-		kf       knownFile
-		sure, ok bool
-	}
 	found := make([]match, len(items))
 	votes := map[string]map[string]int{} // Datum → Ordner → Anzahl importierter Fotos
 	for i, it := range p.Items {
-		kf, sure, ok := findImported(it, idx.files)
-		found[i] = match{kf, sure, ok}
+		m := findImported(it, idx.files, opt.Meta)
+		found[i] = m
 		// Nur sichere Treffer bestimmen den Ordner des Tages: Ein bloß gleicher Name
 		// (Zähler übergelaufen) zöge sonst neue Fotos in einen alten Ordner.
-		if sure {
+		if m.sure {
 			if votes[it.Date] == nil {
 				votes[it.Date] = map[string]int{}
 			}
-			votes[it.Date][kf.folder]++
+			votes[it.Date][m.kf.folder]++
 		}
 	}
 	home := map[string]string{} // Datum → Ordner, in dem der Tag schon liegt
@@ -340,7 +342,7 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 			// Schon importiert: bleibt, wo es liegt.
 			it.Status = StatusDuplicate
 			it.Folder, it.Event, it.FolderExists = m.kf.folder, eventOf(m.kf.folder), true
-			it.Dest = m.kf.path
+			it.Dest, it.Edited = m.kf.path, m.edited
 			if !m.sure {
 				// Nur Name + Größe passen – der Import prüft per Hash und kopiert sonst hierhin.
 				it.Verify, it.Fallback = true, dest
