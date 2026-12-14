@@ -126,16 +126,20 @@ type Plan struct {
 	Suggest map[string]string `json:"suggest"`
 	// ScanID setzt der Server: gehört zu den Vorschaubild-Adressen (/api/thumb?scan=…).
 	ScanID int `json:"scanId"`
+	// Unreadable setzt er nach dem Scan: so viele Dateien/Ordner der Karte waren nicht lesbar.
+	Unreadable int `json:"unreadable,omitempty"`
 }
 
 // Scan liest alle unterstützten Dateien unter source samt Metadaten.
 // Das ist der langsame Teil (jede Datei wird geöffnet), daher getrennt von BuildPlan.
-func Scan(source string, cfg config.Config) ([]Item, error) {
-	var items []Item
+// Unlesbare Ordner und Dateien bremsen den Scan nicht, werden aber in unreadable
+// gezählt: Dann ist das Bild der Karte unvollständig (siehe History.Sync).
+func Scan(source string, cfg config.Config) (items []Item, unreadable int, err error) {
 	// filepath.WalkDir ruft die übergebene Funktion für jeden Eintrag auf.
 	// Funktionen sind in Go "first-class": man kann sie als Wert übergeben.
-	err := filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
+			unreadable++
 			return nil // unlesbare Ordner überspringen statt abzubrechen
 		}
 		if d.IsDir() {
@@ -151,10 +155,12 @@ func Scan(source string, cfg config.Config) ([]Item, error) {
 		}
 		fi, err := d.Info()
 		if err != nil {
+			unreadable++
 			return nil
 		}
 		m, err := meta.Read(path)
 		if err != nil {
+			unreadable++
 			return nil
 		}
 		items = append(items, Item{
@@ -173,7 +179,7 @@ func Scan(source string, cfg config.Config) ([]Item, error) {
 	})
 	fillMissingModels(items)
 	slices.SortFunc(items, func(a, b Item) int { return strings.Compare(a.Src, b.Src) })
-	return items, err
+	return items, unreadable, err
 }
 
 // fillMissingModels: Videos haben oft kein lesbares Kameramodell. Wir nehmen

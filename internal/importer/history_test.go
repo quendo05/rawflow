@@ -19,7 +19,7 @@ func TestHistoryDeleted(t *testing.T) {
 	day := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
 	writeFile(t, filepath.Join(card, "a.JPG"), "aaa", day)
 	writeFile(t, filepath.Join(card, "b.JPG"), "bbb", day.Add(time.Hour))
-	items, err := Scan(card, cfg)
+	items, _, err := Scan(card, cfg)
 	if err != nil || len(items) != 2 {
 		t.Fatalf("scan: %v, %d items", err, len(items))
 	}

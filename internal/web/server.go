@@ -194,14 +194,15 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Quelle nicht gefunden: "+src)
 		return
 	}
-	items, err := importer.Scan(src, cfg)
+	items, unreadable, err := importer.Scan(src, cfg)
 	if err != nil && len(items) == 0 {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	plan := importer.BuildPlan(items, cfg, s.options(req))
 	card := cardID(src)
-	s.rememberCard(card, items, plan)
+	s.rememberCard(card, items, plan, unreadable == 0)
+	plan.Unreadable = unreadable
 	s.mu.Lock()
 	s.card = card
 	s.items = items
@@ -215,8 +216,9 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 // rememberCard gleicht die Historie mit der eingelesenen Karte ab: Was schon im
 // Arbeitsordner liegt, wird nachgetragen (so ist auch alles drin, was vor der
 // Historie importiert wurde), und Einträge, die von dieser Karte verschwunden
-// sind, fliegen raus.
-func (s *Server) rememberCard(card string, items []importer.Item, plan importer.Plan) {
+// sind, fliegen raus – aber nur, wenn die Karte vollständig lesbar war (complete).
+// Sonst sähen nicht gelesene Fotos aus wie verschwundene.
+func (s *Server) rememberCard(card string, items []importer.Item, plan importer.Plan, complete bool) {
 	if s.hist == nil {
 		return
 	}
@@ -229,7 +231,9 @@ func (s *Server) rememberCard(card string, items []importer.Item, plan importer.
 		}
 	}
 	s.hist.Add(card, now, imported...)
-	s.hist.Sync(card, items, now)
+	if complete {
+		s.hist.Sync(card, items, now)
+	}
 	if err := s.hist.Save(); err != nil {
 		log.Printf("Import-Historie speichern: %v", err)
 	}

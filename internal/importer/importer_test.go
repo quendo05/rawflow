@@ -21,7 +21,7 @@ func TestImportAndDuplicates(t *testing.T) {
 
 	cfg := config.Default()
 	cfg.WorkDir = t.TempDir()
-	items, err := Scan(filepath.Dir(card), cfg)
+	items, _, err := Scan(filepath.Dir(card), cfg)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("scan: %v, %d items", err, len(items))
 	}
