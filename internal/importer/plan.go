@@ -60,6 +60,9 @@ type Item struct {
 	Folder       string `json:"folder"`
 	FolderExists bool   `json:"folderExists"` // Ordner gibt es schon am Ziel
 	Event        string `json:"event"`
+	// Reimport: laut Historie schon einmal importiert und lokal gelöscht, wird
+	// aber auf Wunsch (Options.Restore/RestoreFiles) nochmal kopiert.
+	Reimport bool `json:"reimport,omitempty"`
 
 	ModTime  time.Time `json:"-"` // Änderungsdatum auf der Karte, zum Wiedererkennen
 	Verify   bool      `json:"-"` // Duplikat nur über Name + Größe erkannt → Import prüft per Hash
@@ -239,7 +242,9 @@ type Options struct {
 	Events  map[string]string // Datum → Eventname
 	Skip    map[string]bool   // Tage, die diesmal nicht importiert werden
 	Restore map[string]bool   // Tage, deren gelöschte Fotos trotzdem importiert werden
-	History *History          // nil = keine Historie, nichts gilt als gelöscht
+	// RestoreFiles: einzelne gelöschte Dateien (Pfad auf der Karte), die trotzdem kommen.
+	RestoreFiles map[string]bool
+	History      *History // nil = keine Historie, nichts gilt als gelöscht
 }
 
 // BuildPlan berechnet für jedes Item den Zielpfad.
@@ -253,7 +258,7 @@ type Options struct {
 //     Ein Name, der schon wie ein Ordner aussieht ("2024-07-13 Japan"), zeigt
 //     auf einen bestehenden Event-Ordner.
 //   - Früher importierte, lokal gelöschte Fotos (laut Historie) werden nicht
-//     nochmal kopiert – außer ihr Tag steht in Restore.
+//     nochmal kopiert – außer ihr Tag steht in Restore oder die Datei in RestoreFiles.
 //   - Neue Dateien auf übersprungenen Tagen bekommen ihren Ordner wie sonst auch
 //     (damit die Vorschau gleich bleibt), werden aber nicht kopiert.
 func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
@@ -347,11 +352,14 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 			folderExists[it.Folder] = exists
 		}
 		it.FolderExists = exists
-		if !opt.Restore[it.Date] && opt.History.Has(it) {
-			it.Status, it.Dest = StatusDeleted, dest
-			p.Deleted++
-			p.Items[i] = it
-			continue
+		if opt.History.Has(it) {
+			if !opt.Restore[it.Date] && !opt.RestoreFiles[it.Src] {
+				it.Status, it.Dest = StatusDeleted, dest
+				p.Deleted++
+				p.Items[i] = it
+				continue
+			}
+			it.Reimport = true
 		}
 		if skip[it.Date] {
 			it.Status, it.Dest = StatusSkipped, dest
