@@ -897,6 +897,7 @@ $('#scan').onclick = async () => {
     const ms = performance.now() - t0;
     const took = ms < 1000 ? 'unter 1 s' : `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`;
     let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden (in ${took} gelesen).`;
+    if (plan.unreadable) info += ` ${plural(plan.unreadable, 'Eintrag', 'Einträge')} nicht lesbar – Karte oder Lesegerät prüfen, sonst fehlen Fotos.`;
     renderPlan(plan);
     const sug = Object.entries(plan.suggest || {}).filter(([d]) => !events[d]);
     if (sug.length) {

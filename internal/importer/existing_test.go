@@ -47,7 +47,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 	writeFile(t, filepath.Join(card, "a.JPG"), "aaa", day)
 	writeFile(t, filepath.Join(card, "b.JPG"), "bbb", day.Add(time.Hour))
 	writeFile(t, filepath.Join(month, "a.JPG"), "aaa", day)
-	items, err := Scan(card, cfg)
+	items, _, err := Scan(card, cfg)
 	if err != nil || len(items) != 2 {
 		t.Fatalf("scan: %v, %d items", err, len(items))
 	}
@@ -88,7 +88,7 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 	writeFile(t, filepath.Join(month, "DSCF0001.JPG"), "alt", time.Date(2024, 7, 2, 12, 0, 0, 0, time.Local))
 	writeFile(t, filepath.Join(card, "DSCF0001.JPG"), "neu", time.Date(2024, 7, 28, 12, 0, 0, 0, time.Local))
 
-	items, _ := Scan(card, cfg)
+	items, _, _ := Scan(card, cfg)
 	p := BuildPlan(items, cfg, Options{})
 	if it := p.Items[0]; it.Status != StatusDuplicate || !it.Verify {
 		t.Fatalf("sollte als unsicheres Duplikat markiert sein: %+v", it)
@@ -176,7 +176,7 @@ func TestSkipDays(t *testing.T) {
 	writeFile(t, filepath.Join(card, "a.JPG"), "aaa", d13)
 	writeFile(t, filepath.Join(card, "b.JPG"), "bbb", d13.AddDate(0, 0, 1))
 	writeFile(t, filepath.Join(card, "c.JPG"), "ccc", d13.AddDate(0, 0, 2))
-	items, err := Scan(card, cfg)
+	items, _, err := Scan(card, cfg)
 	if err != nil || len(items) != 3 {
 		t.Fatalf("scan: %v, %d items", err, len(items))
 	}
@@ -221,7 +221,7 @@ func TestUnsureMatchKeepsDayFolder(t *testing.T) {
 	writeFile(t, filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-03", "RAW", "DSCF0001.RAF"), "alt", july.AddDate(0, -4, 0))
 	writeFile(t, filepath.Join(card, "DSCF0001.RAF"), "neu", july)
 	writeFile(t, filepath.Join(card, "DSCF0002.RAF"), "neu", july)
-	items, _ := Scan(card, cfg)
+	items, _, _ := Scan(card, cfg)
 	p := BuildPlan(items, cfg, Options{})
 	want := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07", "RAW")
 	if a := p.Items[0]; !a.Verify || filepath.Dir(a.Fallback) != want {
