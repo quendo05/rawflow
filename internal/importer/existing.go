@@ -103,8 +103,10 @@ func scanWorkDir(workDir string, parents []string, exportFolder string) workDirI
 // indexFolder nimmt alle Fotos/Videos eines Event-/Monatsordners in den Index
 // auf und liefert ältestes und neuestes Datum. Der Export-Ordner zählt nicht
 // mit – Exporte entstehen erst später und sind keine Originale von der Karte.
+// Der Zeitraum kommt aus RAWs und Videos: In JPGs schreibt Lightroom, dann wäre
+// ihr Datum der Tag der Bearbeitung. Nur ohne RAWs und Videos zählen die JPGs.
 func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile) (first, last string, n int) {
-	var lo, hi time.Time
+	var originals, all span
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -132,11 +134,9 @@ func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile)
 		for _, k := range nameKeys(d.Name()) {
 			files[k] = append(files[k], kf)
 		}
-		if lo.IsZero() || t.Before(lo) {
-			lo = t
-		}
-		if t.After(hi) {
-			hi = t
+		all.add(t)
+		if k := meta.KindOf(path); k == meta.KindRAW || k == meta.KindVideo {
+			originals.add(t)
 		}
 		n++
 		return nil
@@ -144,7 +144,23 @@ func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile)
 	if n == 0 {
 		return "", "", 0
 	}
-	return lo.Format("2006-01-02"), hi.Format("2006-01-02"), n
+	s := originals
+	if s.lo.IsZero() {
+		s = all
+	}
+	return s.lo.Format("2006-01-02"), s.hi.Format("2006-01-02"), n
+}
+
+// span ist ein Zeitraum von lo bis hi; der Nullwert ist leer.
+type span struct{ lo, hi time.Time }
+
+func (s *span) add(t time.Time) {
+	if s.lo.IsZero() || t.Before(s.lo) {
+		s.lo = t
+	}
+	if t.After(s.hi) {
+		s.hi = t
+	}
 }
 
 // sameTime vergleicht Änderungszeiten auf 2 s genau: FAT/exFAT-Karten speichern
