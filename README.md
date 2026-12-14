@@ -27,7 +27,7 @@ E:\Fotos\
 - Bestehende Event-Ordner werden erkannt: Fotos lassen sich nachträglich dazulegen, Tage im Zeitraum eines Events werden automatisch zugeordnet
 - Einzelne Tage lassen sich überspringen: Sie bleiben auf der Karte und erscheinen beim nächsten Einlesen wieder als neu
 - Import-Historie: Lokal gelöschte Fotos (Ausschuss) gelten beim nächsten Einlesen nicht wieder als neu,
-  sondern als „gelöscht“ – erneut importiert werden sie nur auf Wunsch. Die Historie (`rawflow.history.json` neben der
+  sondern als „gelöscht“ – erneut importiert werden sie nur auf Wunsch, einzeln über die Kachel oder für ganze Tage. Die Historie (`rawflow.history.json` neben der
   Config) räumt sich selbst auf: Was von einer Karte verschwindet, fliegt raus (Karten erkennt rawflow
   an der Seriennummer – manche Kameras wie die X-T2 vergeben keine, dann gilt nur die nächste Regel);
   Einträge, die 6 Monate auf keiner Karte mehr gesehen wurden, verschwinden ebenfalls

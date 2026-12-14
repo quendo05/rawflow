@@ -7,7 +7,9 @@ const skipped = new Set();
 // Tage, deren früher importierte und lokal gelöschte Fotos trotzdem nochmal kommen sollen.
 // Auch das gilt nur bis zum nächsten Einlesen.
 const restored = new Set();
-const planBody = (extra) => ({ ...extra, events, skip: [...skipped], restore: [...restored] });
+// Einzelne Dateien (Pfad auf der Karte), die erneut importiert werden – per Kachel gewählt.
+const restoredFiles = new Set();
+const planBody = (extra) => ({ ...extra, events, skip: [...skipped], restore: [...restored], restoreFiles: [...restoredFiles] });
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -321,7 +323,33 @@ function goneOnly(date) {
   const files = lastPlan.items.filter((i) => i.date === date);
   return files.some((i) => i.status === 'gelöscht') && !files.some((i) => willCopy(i) || i.status === 'übersprungen');
 }
-const hasGone = (date) => restored.has(date) || lastPlan.items.some((i) => i.date === date && i.status === 'gelöscht');
+const hasGone = (date) => lastPlan.items.some((i) => i.date === date && (i.status === 'gelöscht' || i.reimport));
+// Noch etwas Gelöschtes übrig, das nicht erneut importiert wird?
+const stillGone = (date) => lastPlan.items.some((i) => i.date === date && i.status === 'gelöscht');
+
+// Tage, die nach dem Zurücknehmen wieder nur Gelöschtes haben, gehören in kein Event.
+async function dropGoneEvents(days) {
+  const stale = days.filter((d) => events[d] && goneOnly(d));
+  if (stale.length) await applyEvents(() => stale.forEach((d) => { delete events[d]; }));
+}
+
+// Kachel-Button: ein Foto (RAW + JPG gemeinsam) erneut importieren oder das zurücknehmen.
+async function toggleReimport(g) {
+  const date = g.files[0].date;
+  const srcs = g.files.map((f) => f.src);
+  if (g.files.some((f) => f.reimport)) {
+    if (restored.has(date)) {
+      // Der ganze Tag war gewählt: in Einzelwahl umwandeln, damit nur dieses Foto rausfällt.
+      restored.delete(date);
+      lastPlan.items.filter((i) => i.date === date && i.reimport).forEach((i) => restoredFiles.add(i.src));
+    }
+    srcs.forEach((x) => restoredFiles.delete(x));
+  } else {
+    srcs.forEach((x) => restoredFiles.add(x));
+  }
+  await applyEvents(() => {});
+  await dropGoneEvents([date]);
+}
 
 function assign(dates, name) {
   return applyEvents(() => {
@@ -526,7 +554,8 @@ function countDay(day) {
   const fresh = groups.filter((g) => g.files.some(willCopy)).length;
   const skip = groups.filter((g) => g.files.some((f) => f.status === 'übersprungen')).length;
   const gone = groups.filter((g) => g.files.some((f) => f.status === 'gelöscht')).length;
-  return { photos: groups.length - videos, videos, fresh, skip, gone, files: day.files.length };
+  const again = groups.filter((g) => g.files.some((f) => f.reimport)).length; // werden erneut importiert
+  return { photos: groups.length - videos, videos, fresh, skip, gone, again, files: day.files.length };
 }
 
 // Dasselbe für einen Ordner samt Unterordnern.
@@ -583,8 +612,8 @@ function dayRow(day, depth) {
   const skip = skipped.has(day.date);
   const allGone = !c.fresh && c.gone > 0; // nur gelöschte Fotos: wirkt wie importiert, bleibt aber wählbar
   const badges = skip ? '<span class="badge skip" title="Wird diesmal nicht importiert und bleibt auf der Karte">übersprungen</span>'
-    : (restored.has(day.date) ? '<span class="badge outline" title="Früher importierte, lokal gelöschte Fotos dieses Tages werden nochmal importiert">wird erneut importiert</span>' : '')
-      + newBadge(c)
+    : (c.again ? `<span class="badge outline" title="Früher importiert und lokal gelöscht – wird nochmal kopiert">${c.again === c.photos + c.videos ? 'wird erneut importiert' : `${c.again} erneut`}</span>` : '')
+      + newBadge({ ...c, fresh: c.fresh - c.again }) // erneut importierte zählen nicht doppelt als „neu“
       + (c.gone ? `<span class="badge gone" title="Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert">${c.gone} gelöscht</span>` : '');
   const el = row(`day fresh${skip ? ' skipped' : ''}${allGone ? ' gone' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
@@ -653,18 +682,22 @@ function tile(g, showStatus) {
   const done = !g.files.some(willCopy); // schon importiert oder übersprungen
   const conflict = g.files.some((f) => f.status === 'konflikt');
   const gone = g.files.some((f) => f.status === 'gelöscht');
+  const again = g.files.some((f) => f.reimport);
   const estimated = g.files.some((f) => f.dateFromFile);
   const el = document.createElement('figure');
   // gelöscht: nur Bild und Name abgeblendet, das Schild bleibt kräftig (siehe CSS)
-  el.className = `tile${gone ? ' gone' : showStatus ? (done ? ' old' : ' new') : ''}`;
+  el.className = `tile${gone ? ' gone' : again ? ' new' : showStatus ? (done ? ' old' : ' new') : ''}`;
   el.title = g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n');
   el.innerHTML = `
     <div class="thumb">${isVideo ? ICON_VIDEO : `<img loading="lazy" decoding="async" alt=""${[3, 6, 8].includes(src.orientation) ? ` class="rot${src.orientation}"` : ''} src="/api/thumb?scan=${lastPlan.scanId}&i=${src.idx}">`}</div>
     <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${exts.join('+')}</span></figcaption>
-    ${showStatus && !done ? '<span class="tile-badge new">neu</span>' : ''}
+    ${again ? '<span class="tile-badge new" title="Früher importiert und lokal gelöscht – wird nochmal kopiert">erneut</span>' : showStatus && !done ? '<span class="tile-badge new">neu</span>' : ''}
     ${gone ? '<span class="tile-badge gone" title="Schon einmal importiert und lokal gelöscht">gelöscht</span>' : ''}
+    ${gone ? '<button type="button" class="tile-action" title="Wurde schon einmal importiert und lokal gelöscht. Klicken, um es beim nächsten Import wieder zu kopieren.">↺ Erneut importieren</button>' : ''}
+    ${again ? '<button type="button" class="tile-action" title="Doch nicht erneut importieren – bleibt gelöscht">↶ Rückgängig</button>' : ''}
     ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
     ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`;
+  el.querySelector('.tile-action')?.addEventListener('click', (e) => { e.stopPropagation(); toggleReimport(g); });
   // Kein Vorschaubild in der Datei → neutrales Feld statt kaputtem Bild.
   el.querySelector('img')?.addEventListener('error', (e) => { e.target.remove(); el.querySelector('.thumb').classList.add('empty'); });
   return el;
@@ -728,7 +761,7 @@ function updateSelbar() {
   // Zurückholen gibt es nur, wenn bei den ausgewählten Tagen etwas Gelöschtes dabei ist.
   const goneDays = [...selected].filter(hasGone);
   $('#toggle-restore').hidden = goneDays.length === 0;
-  $('#toggle-restore').textContent = goneDays.length && goneDays.every((d) => restored.has(d)) ? 'Nicht erneut importieren' : 'Gelöschte erneut importieren';
+  $('#toggle-restore').textContent = goneDays.length && !goneDays.some(stillGone) ? 'Nicht erneut importieren' : 'Gelöschte erneut importieren';
   // Gehören alle ausgewählten Tage schon zum selben Event, den Namen vorschlagen.
   const names = new Set([...selected].map((d) => events[d] || ''));
   const input = $('#event-name');
@@ -753,13 +786,16 @@ $('#toggle-skip').onclick = () => {
 // Beim Zurücknehmen fliegen reine Gelöscht-Tage auch aus ihrem Event (sie werden ja nicht importiert).
 $('#toggle-restore').onclick = async () => {
   const days = [...selected].filter(hasGone);
-  const back = days.every((d) => restored.has(d));
-  for (const d of days) if (back) restored.delete(d); else restored.add(d);
+  // Ist bei allen Tagen schon alles Gelöschte gewählt, nimmt der Klick es zurück (auch Einzelwahl).
+  const back = !days.some(stillGone);
+  for (const d of days) {
+    if (!back) { restored.add(d); continue; }
+    restored.delete(d);
+    lastPlan.items.filter((i) => i.date === d).forEach((i) => restoredFiles.delete(i.src));
+  }
   selected.clear();
   await applyEvents(() => {});
-  // Zurückgenommen: Tage, die jetzt wieder nur Gelöschtes haben, gehören in kein Event.
-  const stale = days.filter((d) => events[d] && goneOnly(d));
-  if (stale.length) await applyEvents(() => stale.forEach((d) => { delete events[d]; }));
+  await dropGoneEvents(days);
 };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && selected.size && !['INPUT', 'SELECT'].includes(e.target.tagName)) {
@@ -852,6 +888,7 @@ $('#scan').onclick = async () => {
   showError('#sum-error', '');
   skipped.clear();
   restored.clear();
+  restoredFiles.clear();
   try {
     const t0 = performance.now();
     const plan = await api('/api/scan', planBody({ source: $('#source').value.trim() }));
