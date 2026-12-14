@@ -187,6 +187,10 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .tile.old { opacity: .45; }
 .tile.gone .thumb, .tile.gone figcaption { opacity: .45; }
 .tile-badge + .tile-badge { top: 24px; }
+/* Erneut importieren: erscheint beim Drüberfahren unten auf dem Bild */
+.tile-action { position: absolute; left: 4px; right: 4px; bottom: 26px; height: 24px; padding: 0 8px; font-size: 12px; border-radius: 4px; background: var(--surface); visibility: hidden; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile:hover .tile-action, .tile-action:focus-visible { visibility: visible; }
+.tile-action:hover { background: var(--surface); color: var(--accent); border-color: var(--accent); }
 .node.done .label, .node.done .ico { opacity: .5; }
 /* Übersprungene Tage: zurückgenommen, aber weiter anklickbar (zum Wieder-Aufnehmen). */
 .node.skipped .label, .node.skipped .ico, .node.skipped .meta,
