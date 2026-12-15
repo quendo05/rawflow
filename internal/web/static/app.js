@@ -181,7 +181,8 @@ function fillSettings() {
   const f = $('#settings');
   for (const k of ['source', 'workDir', 'archiveDir', 'photoFolder', 'videoFolder', 'exportFolder']) f[k].value = config[k] ?? '';
   f.nasSync.checked = config.nasSync !== false;
-  f.archiveDir.disabled = !f.nasSync.checked;
+  f.archiveDir.disabled = f.deletePreselect.disabled = !f.nasSync.checked;
+  f.deletePreselect.checked = !!config.deletePreselect;
   updateNASTab();
   f.layout.value = config.layout || 'camera-year';
   f.noEventGrouping.value = config.noEventGrouping || 'month';
@@ -324,6 +325,7 @@ async function previewSync(keep = null) {
     status.textContent = 'Vergleiche Arbeitsordner und NAS …';
     list.hidden = true;
     $('#sync-actions').hidden = true;
+    $('#delete-panel').hidden = true;
   });
   let res;
   try {
@@ -347,6 +349,7 @@ async function previewSync(keep = null) {
   if (res.error) {
     status.classList.add('error');
     status.textContent = res.error;
+    $('#delete-panel').hidden = true;
     return;
   }
   // "3 Dateien kopieren, 1 ersetzen" – das Substantiv nur beim ersten Teil.
@@ -370,6 +373,7 @@ async function previewSync(keep = null) {
       + ` <span class="muted">(Stand ${time})</span>`;
   }
   renderSyncFolders(res.folders || [], keep);
+  renderDelete(res);
 }
 
 function renderSyncFolders(folders, keep = null) {
@@ -460,10 +464,158 @@ $('#sync-start').onclick = async () => {
 };
 
 // followSync zeigt den laufenden Sync an, bis er fertig ist.
-function followSync() {
+// --- Auf dem NAS löschen ---
+// Vorschläge kommen mit jeder Vorschau (res.delete): Dateien, die der Sync
+// gebracht hat und die lokal fehlen. JPG + RAF mit gleichem Namen sind eine
+// Kachel; gelöscht wird erst nach Nachfrage, und zwar als Job wie der Sync.
+let delPreview = 0; // Nummer der Vorschau – die Vorschaubilder gehen nur per Nummer
+let delFiles = [];
+let delTotal = 0; // Aufnahmen (Kacheln)
+
+function renderDelete(res) {
+  delPreview = res.previewId || 0;
+  delFiles = res.delete || [];
+  const empty = res.emptyFolders || [];
+  $('#delete-panel').hidden = !delFiles.length && !empty.length && !res.deleteBlocked;
+  $('#delete-blocked').hidden = !res.deleteBlocked;
+  $('#delete-blocked-text').textContent = res.deleteBlocked || '';
+  const groups = new Map(); // Ordner (klein) → { folder, shots: Map(Aufnahme → { base, files }) }
+  delFiles.forEach((d, i) => {
+    const gk = (d.folder + '|' + d.nasFolder).toLowerCase();
+    if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), shots: new Map() });
+    const name = d.path.split(/[\\/]/).at(-1);
+    const base = name.replace(/\.[^.]*$/, '');
+    const sk = (d.path.slice(0, -name.length) + base).toLowerCase();
+    const shots = groups.get(gk).shots;
+    if (!shots.has(sk)) shots.set(sk, { base, files: [] });
+    shots.get(sk).files.push({ ...d, i, name });
+  });
+  delTotal = [...groups.values()].reduce((n, g) => n + g.shots.size, 0);
+  const pre = !!config?.deletePreselect;
+  let html = groups.size + (empty.length ? 1 : 0) > 1 ? '<label class="check sync-all"><input type="checkbox" id="delete-all"> Alle</label>' : '';
+  for (const g of groups.values()) {
+    const parts = g.folder.split(/[\\/]/);
+    const bytes = [...g.shots.values()].flatMap((s) => s.files).reduce((n, f) => n + f.size, 0);
+    html += `<div class="delete-group"><label class="check delete-head"><input type="checkbox" class="del-pick-folder">
+      <span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong>
+      ${g.was ? `<span class="muted">liegt auf dem NAS noch in ${esc(g.was)}</span>` : ''}
+      <span class="meta">${plural(g.shots.size, 'Foto', 'Fotos')} · ${fmtBytes(bytes)}</span></label><div class="thumbs">`;
+    for (const s of g.shots.values()) {
+      const img = s.files.find((f) => f.kind !== 'video');
+      // Liegt im selben Ordner noch eine Datei mit dem Namen (verschoben + bearbeitet?): nie vorab anhaken.
+      const elsewhere = s.files.find((f) => f.elsewhere)?.elsewhere;
+      const title = s.files.map((f) => `${f.path} · ${fmtBytes(f.size)}`).join('\n')
+        + (elsewhere ? `\nIm selben Ordner liegt lokal noch ${elsewhere}` : '');
+      html += `<label class="tile del-tile" title="${esc(title)}">
+        <input type="checkbox" class="del-pick" data-i="${s.files.map((f) => f.i).join(',')}"${pre && !elsewhere ? ' checked' : ''} aria-label="${esc(s.base)} löschen">
+        <div class="thumb">${img ? `<img loading="lazy" decoding="async" alt="" src="/api/archive/thumb?p=${delPreview}&i=${img.i}">` : ICON_VIDEO}</div>
+        <figcaption><span class="mono">${esc(s.base)}</span><span class="ext">${esc(s.files.map((f) => f.name.split('.').pop().toUpperCase()).join('+'))}</span></figcaption>
+        ${elsewhere ? '<span class="tile-badge warn">noch lokal?</span>' : ''}
+      </label>`;
+    }
+    html += '</div></div>';
+  }
+  if (empty.length) {
+    html += `<div class="delete-group"><div class="delete-head"><strong>Leere Ordner</strong><span class="meta">nur auf dem NAS, nichts mehr darin</span></div>
+      <ul class="delete-empty">${empty.map((f) => `<li><label class="check"><input type="checkbox" class="del-pick-empty" data-folder="${esc(f)}"${pre ? ' checked' : ''}> <span class="mono">${esc(f)}</span></label></li>`).join('')}</ul></div>`;
+  }
+  const list = $('#delete-list');
+  list.innerHTML = html;
+  list.hidden = !html;
+  list.querySelectorAll('img').forEach((img) => img.addEventListener('error', () => {
+    img.parentNode.classList.add('empty'); // kein eingebettetes Vorschaubild
+    img.remove();
+  }));
+  $('#delete-actions').hidden = !html;
+  const intro = [];
+  if (delTotal) intro.push(`${plural(delTotal, 'Foto', 'Fotos')} hast du lokal gelöscht – ${delTotal === 1 ? 'es liegt' : 'sie liegen'} noch auf dem NAS.`);
+  if (empty.length) intro.push(`${plural(empty.length, 'leerer Ordner liegt', 'leere Ordner liegen')} nur noch auf dem NAS.`);
+  $('#delete-intro').textContent = intro.join(' ');
+  $('#delete-intro').hidden = !intro.length;
+  updateDeleteSelection();
+}
+
+// renamedFrom: alter Ordnername auf dem NAS, wenn der Ordner lokal umbenannt wurde.
+function renamedFrom(d) {
+  return d.nasFolder.toLowerCase() === d.folder.toLowerCase() ? '' : d.nasFolder.split(/[\\/]/).at(-1);
+}
+
+// pickedDelete: angehakte Dateien (Einträge aus delFiles) und leere Ordner.
+function pickedDelete() {
+  const files = [...document.querySelectorAll('#delete-list .del-pick:checked')]
+    .flatMap((c) => c.dataset.i.split(',').map((i) => delFiles[+i]));
+  const folders = [...document.querySelectorAll('#delete-list .del-pick-empty:checked')].map((c) => c.dataset.folder);
+  return { files, folders };
+}
+
+function updateDeleteSelection() {
+  const list = $('#delete-list');
+  const tri = (box, items) => {
+    const on = items.filter((c) => c.checked).length;
+    box.checked = on > 0 && on === items.length;
+    box.indeterminate = on > 0 && on < items.length;
+  };
+  list.querySelectorAll('.delete-group').forEach((g) => {
+    const box = g.querySelector('.del-pick-folder');
+    if (box) tri(box, [...g.querySelectorAll('.del-pick')]);
+  });
+  const all = $('#delete-all');
+  if (all) tri(all, [...list.querySelectorAll('.del-pick, .del-pick-empty')]);
+  const { files, folders } = pickedDelete();
+  const shots = list.querySelectorAll('.del-pick:checked').length;
+  const parts = [];
+  if (delTotal) parts.push(`${shots.toLocaleString('de-DE')} von ${plural(delTotal, 'Foto', 'Fotos')} ausgewählt`);
+  if (files.length) parts.push(`${plural(files.length, 'Datei', 'Dateien')} · ${fmtBytes(files.reduce((n, f) => n + f.size, 0))}`);
+  if (folders.length) parts.push(plural(folders.length, 'leerer Ordner', 'leere Ordner'));
+  $('#delete-selection').textContent = parts.join(' · ');
+  const btn = $('#delete-start');
+  btn.textContent = files.length ? `${plural(files.length, 'Datei', 'Dateien')} löschen` : folders.length ? 'Ordner entfernen' : 'Löschen';
+  btn.disabled = (!files.length && !folders.length) || !!syncTimer;
+}
+
+$('#delete-list').addEventListener('change', (e) => {
+  const set = (boxes) => boxes.forEach((c) => { c.checked = e.target.checked; });
+  if (e.target.id === 'delete-all') set($('#delete-list').querySelectorAll('.del-pick, .del-pick-empty'));
+  else if (e.target.classList.contains('del-pick-folder')) set(e.target.closest('.delete-group').querySelectorAll('.del-pick'));
+  updateDeleteSelection();
+});
+
+$('#delete-start').onclick = async () => {
+  const { files, folders } = pickedDelete();
+  if ((!files.length && !folders.length) || syncTimer || isBusy($('#sync-preview'))) return;
+  const byFolder = new Map();
+  for (const d of files) {
+    const name = d.nasFolder.split(/[\\/]/).at(-1) + (renamedFrom(d) ? ` (lokal jetzt ${d.folder.split(/[\\/]/).at(-1)})` : '');
+    if (!byFolder.has(name)) byFolder.set(name, []);
+    byFolder.get(name).push(d.path.split(/[\\/]/).slice(-2).join('\\')); // RAW\DSCF0001.RAF
+  }
+  const groups = [...byFolder].map(([folder, list]) => ({ folder, files: list }));
+  if (folders.length) groups.push({ folder: 'Leere Ordner', files: folders });
+  let text = files.length
+    ? `Bist du sicher, dass du ${plural(files.length, 'Datei', 'Dateien')} auf dem NAS löschen willst?`
+    : `${plural(folders.length, 'Leeren Ordner', 'Leere Ordner')} auf dem NAS entfernen?`;
+  if (files.length && folders.length) text += ` Dazu ${plural(folders.length, 'leerer Ordner', 'leere Ordner')}.`;
+  if (files.length) text += ' Ohne Snapshot auf dem NAS ist das endgültig – rawflow hat keinen Papierkorb.';
+  if (files.length >= 50) text += ' Das sind viele: Prüf lieber nochmal, ob du lokal wirklich so viel aussortiert hast.';
+  if (!(await confirmDialog({ text, groups, ok: $('#delete-start').textContent }))) return;
+  if (syncTimer) return;
+  syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // Sync-Auswahl bleibt danach stehen
+  $('#delete-start').disabled = true;
+  try {
+    await api('/api/archive/delete', { files: files.map((d) => d.path), folders });
+  } catch (err) {
+    $('#delete-intro').textContent = err.message;
+    updateDeleteSelection();
+    return;
+  }
+  followSync(true);
+};
+
+
+function followSync(deleting = false) {
   $('#sync-progress').hidden = false;
   $('#sync-progress').className = 'panel job';
-  $('#sync-progress-title').textContent = 'Sync läuft';
+  $('#sync-progress-title').textContent = deleting ? 'Löschen läuft' : 'Sync läuft';
   // Wie bei "Jetzt prüfen": Der Spinner kommt sofort und bleibt mindestens LOADING_MIN.
   syncShown = showLoading(() => $('#sync-progress-title').classList.add('loading'), true);
   syncEnding = false;
@@ -472,6 +624,7 @@ function followSync() {
   $('#sync-cancel').textContent = 'Abbrechen';
   $('#sync-preview').disabled = true;
   $('#sync-start').disabled = true;
+  $('#delete-start').disabled = true;
   syncSamples = [];
   clearInterval(syncTimer);
   syncTimer = setInterval(pollSync, 500);
@@ -500,15 +653,18 @@ async function pollSync() {
     $('#sync-cancel').hidden = true;
     if (!p.cancelled) $('#sync-bar').value = 1;
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
+    const what = p.deleting ? 'Löschen' : 'Sync';
     $('#sync-progress').className = `panel job ${state}`;
     $('#sync-progress-title').textContent = {
-      done: 'Sync abgeschlossen',
-      failed: `Sync mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
-      cancelled: 'Sync abgebrochen',
+      done: `${what} abgeschlossen`,
+      failed: `${what} mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
+      cancelled: `${what} abgebrochen`,
     }[state];
-    const parts = [[p.copied, 'kopiert'], [p.replaced, 'ersetzt'], [p.moved, 'verschoben'], [p.skipped, 'schon da']]
+    const parts = (p.deleting
+      ? [[p.deleted, 'gelöscht'], [p.kept, 'nicht gelöscht, weil sich etwas geändert hat'], [p.foldersRemoved, p.foldersRemoved === 1 ? 'leerer Ordner entfernt' : 'leere Ordner entfernt']]
+      : [[p.copied, 'kopiert'], [p.replaced, 'ersetzt'], [p.moved, 'verschoben'], [p.skipped, 'schon da']])
       .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString('de-DE')} ${w}`);
-    text = parts.length ? parts.join(' · ') : 'Nichts übertragen.';
+    text = parts.length ? parts.join(' · ') : p.deleting ? 'Nichts gelöscht.' : 'Nichts übertragen.';
     if (p.copied || p.replaced) text += ' – jede Kopie per SHA-256 geprüft';
     text += ` · Dauer ${fmtDuration(p.seconds)}`;
     $('#sync-preview').disabled = false;
@@ -662,6 +818,7 @@ $('#settings').onsubmit = async (e) => {
       layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value, nasSync: f.nasSync.checked,
+      deletePreselect: f.deletePreselect.checked,
     });
     await done();
     saving = false;
@@ -1474,7 +1631,7 @@ function renderNASLine(plan) {
 }
 // Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
 $('#nas-retry').onclick = () => scanCard(true); // "Erneut prüfen": sofort sichtbar, dass es prüft
-$('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = !e.target.checked; });
+$('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = $('#settings').deletePreselect.disabled = !e.target.checked; });
 
 function renderPlan(plan) {
   lastPlan = plan;
@@ -1567,7 +1724,8 @@ function remaining(p, samples) {
 
 // progressLine: Fortschritt eines laufenden Imports oder Syncs.
 function progressLine(p, samples) {
-  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} Dateien · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
+  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} Dateien`;
+  if (!p.deleting) text += ` · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
   if (!p.finished && p.totalBytes) text += ` · ${remaining(p, samples)}`;
   if (p.current) text += ` · ${p.current}`;
   return text;
@@ -1643,4 +1801,4 @@ async function poll() {
 
 loadConfig().then(loadDrives);
 // Läuft noch ein Sync (Seite neu geladen), gleich wieder anzeigen.
-api('/api/archive/sync/status').then((p) => { if (p.running) followSync(); }).catch(() => {});
+api('/api/archive/sync/status').then((p) => { if (p.running) followSync(p.deleting); }).catch(() => {});
