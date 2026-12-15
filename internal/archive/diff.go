@@ -106,8 +106,13 @@ type DeleteFile struct {
 	// Emptied: Ihr Unterordner (RAW\, Video\ …) ist lokal leer oder fehlt, der
 	// Fotoordner selbst ist aber da. Meist bewusst ausgeräumt – vielleicht aber
 	// auch nur woandershin verschoben. Deshalb nie vorab angehakt.
-	Emptied   bool   `json:"emptied,omitempty"`
-	NASFolder string `json:"nasFolder"` // Fotoordner auf dem NAS (anders als Folder nach einem Umbenennen); bis hierhin räumt das Löschen leere Ordner weg
+	Emptied bool `json:"emptied,omitempty"`
+	// FolderEmpty: Im ganzen Fotoordner sieht rawflow lokal keine Datei mehr. Ist
+	// er nach dem Löschen auch auf dem NAS weg, räumt rawflow ihn lokal weg – aber
+	// nur, wenn wirklich nichts außer leeren Ordnern und Krümeln darin liegt
+	// (pruneDir); versteckte Ordner oder Verknüpfungen halten ihn.
+	FolderEmpty bool   `json:"folderEmpty,omitempty"`
+	NASFolder   string `json:"nasFolder"` // Fotoordner auf dem NAS (anders als Folder nach einem Umbenennen); bis hierhin räumt das Löschen leere Ordner weg
 }
 
 // Diff vergleicht Arbeitsordner und NAS-Ordner und sagt pro Datei, was ein Sync
@@ -353,7 +358,7 @@ func deletable(local, nas Tree, synced, used map[string]bool, localFolder map[st
 		}
 		out = append(out, DeleteFile{Path: n.Path, Folder: target, Size: n.Size, Time: n.ModTime, Kind: meta.KindOf(n.Path),
 			Elsewhere: byName[strings.ToLower(target+"|"+filepath.Base(n.Path))], NASFolder: n.Folder,
-			Emptied: !filesIn[strings.ToLower(filepath.Join(target, sub))]})
+			Emptied: !filesIn[strings.ToLower(filepath.Join(target, sub))], FolderEmpty: !filesIn[strings.ToLower(target)]})
 	}
 	slices.SortFunc(out, func(a, b DeleteFile) int { return cmp.Compare(a.Path, b.Path) })
 	return out
