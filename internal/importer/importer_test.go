@@ -52,7 +52,7 @@ func TestCopyNeverOverwrites(t *testing.T) {
 	src, dst := filepath.Join(dir, "karte.JPG"), filepath.Join(dir, "bearbeitet.JPG")
 	writeFile(t, src, "original", time.Now())
 	writeFile(t, dst, "aus Lightroom", time.Now())
-	if err := copyVerified(src, dst, nil); !errors.Is(err, errExists) {
+	if _, err := CopyVerified(Local, src, dst, false, nil); !errors.Is(err, errExists) {
 		t.Fatalf("got %v, want errExists", err)
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "aus Lightroom" {
@@ -65,5 +65,54 @@ func TestCopyNeverOverwrites(t *testing.T) {
 		if s.copied() {
 			t.Errorf("%q darf nicht kopiert werden", s)
 		}
+	}
+}
+
+// Über ein os.Root (so schreibt der NAS-Sync): kopieren, mit replace ersetzen,
+// und nichts kommt aus dem Root heraus.
+func TestCopyVerifiedRoot(t *testing.T) {
+	base := t.TempDir()
+	nas := filepath.Join(base, "nas")
+	if err := os.Mkdir(nas, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(nas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	shot := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
+	src := filepath.Join(base, "a.RAF")
+	writeFile(t, src, "neu", shot)
+
+	dst := filepath.Join("Fuji", "2024", "Japan", "RAW", "a.RAF")
+	if _, err := CopyVerified(root, src, dst, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(nas, dst))
+	if err != nil || !st.ModTime().Equal(shot) {
+		t.Fatalf("kopiert: %v, Zeit %v", err, st)
+	}
+
+	writeFile(t, src, "bearbeitet", shot.Add(time.Hour))
+	if _, err := CopyVerified(root, src, dst, false, nil); !errors.Is(err, errExists) {
+		t.Errorf("ohne replace: %v, erwartet errExists", err)
+	}
+	if _, err := CopyVerified(root, src, dst, true, nil); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(nas, dst)); string(b) != "bearbeitet" {
+		t.Errorf("nicht ersetzt: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(nas, dst+".part")); !os.IsNotExist(err) {
+		t.Errorf(".part liegt noch: %v", err)
+	}
+
+	// Ausbruch über ".." wird vom Root verweigert, außerhalb entsteht nichts.
+	if _, err := CopyVerified(root, src, filepath.Join("..", "draussen.RAF"), false, nil); err == nil {
+		t.Error("Schreiben außerhalb des Roots wurde erlaubt")
+	}
+	if _, err := os.Stat(filepath.Join(base, "draussen.RAF")); !os.IsNotExist(err) {
+		t.Errorf("Datei außerhalb angelegt: %v", err)
 	}
 }

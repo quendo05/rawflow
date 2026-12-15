@@ -136,7 +136,7 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 			j.update(func(p *Progress) { p.TotalBytes += it.Size }) // wird nun doch kopiert
 		}
 
-		err := copyVerified(it.Src, it.Dest, countBytes)
+		_, err := CopyVerified(Local, it.Src, it.Dest, false, countBytes)
 		if err == nil {
 			h.Add(workDir, card, time.Now(), it)
 		}
@@ -164,32 +164,68 @@ var errChecksum = errors.New("Prüfsumme stimmt nicht – Kopie verworfen")
 // errExists: Am Ziel liegt schon eine Datei. Sie wird nie überschrieben.
 var errExists = errors.New("Ziel existiert schon – nichts überschrieben")
 
-// copyVerified kopiert src nach dst und prüft danach per SHA-256, dass die
+// Dest ist, wohin CopyVerified schreibt. Ein *os.Root erfüllt es (die Methoden
+// MkdirAll, Rename und Chtimes hat es ab Go 1.25): Dann sind alle Pfade relativ
+// zum Root, und das Betriebssystem lässt nichts aus ihm heraus – auch nicht über
+// Verknüpfungen. So schreibt der NAS-Sync. Der Import schreibt über Local.
+type Dest interface {
+	MkdirAll(name string, perm os.FileMode) error
+	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)
+	Open(name string) (*os.File, error)
+	Lstat(name string) (os.FileInfo, error)
+	Rename(oldname, newname string) error
+	Remove(name string) error
+	Chtimes(name string, atime, mtime time.Time) error
+}
+
+// Der Compiler prüft hier, dass *os.Root wirklich ein Dest ist.
+var _ Dest = (*os.Root)(nil)
+
+// Local schreibt direkt ins Dateisystem, mit absoluten Pfaden.
+var Local Dest = localDest{}
+
+type localDest struct{}
+
+func (localDest) MkdirAll(name string, perm os.FileMode) error { return os.MkdirAll(name, perm) }
+func (localDest) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(name, flag, perm)
+}
+func (localDest) Open(name string) (*os.File, error)     { return os.Open(name) }
+func (localDest) Lstat(name string) (os.FileInfo, error) { return os.Lstat(name) }
+func (localDest) Rename(oldname, newname string) error   { return os.Rename(oldname, newname) }
+func (localDest) Remove(name string) error               { return os.Remove(name) }
+func (localDest) Chtimes(name string, atime, mtime time.Time) error {
+	return os.Chtimes(name, atime, mtime)
+}
+
+// CopyVerified kopiert src nach dst (in d) und prüft danach per SHA-256, dass die
 // Kopie auf der Platte identisch ist. Ablauf:
 //  1. Quelle lesen, gleichzeitig hashen (io.TeeReader) und in dst.part schreiben
 //  2. dst.part auf die Platte zwingen (Sync) und schließen
 //  3. dst.part komplett neu einlesen und hashen
 //  4. nur wenn beide Hashes gleich sind: umbenennen in dst
 //
-// Dieselbe Funktion wird in v2 für "Archivieren" (Kopie aufs NAS) wiederverwendet.
-func copyVerified(src, dst string, onBytes func(int64)) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
+// Ohne replace wird eine vorhandene Datei nie ersetzt (errExists); mit replace
+// ersetzt die geprüfte Kopie sie – erst ganz am Ende, die alte bleibt bis dahin heil.
+// Zurück kommt die SHA-256 der Kopie (fürs Sync-Protokoll).
+func CopyVerified(d Dest, src, dst string, replace bool, onBytes func(int64)) ([]byte, error) {
+	if err := d.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return nil, err
 	}
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer in.Close()
 	st, err := in.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	tmp := dst + ".part"
-	out, err := os.Create(tmp)
+	out, err := d.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	h := sha256.New()
 	// TeeReader: alles, was aus "in" gelesen wird, landet zusätzlich im Hasher.
@@ -201,39 +237,40 @@ func copyVerified(src, dst string, onBytes func(int64)) error {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(tmp)
-		return err
+		d.Remove(tmp)
+		return nil, err
 	}
 	srcSum := h.Sum(nil)
 
-	dstSum, err := hashFile(tmp, nil)
+	dstSum, err := HashFile(d, tmp, nil)
 	if err != nil {
-		os.Remove(tmp)
-		return err
+		d.Remove(tmp)
+		return nil, err
 	}
 	if !bytes.Equal(srcSum, dstSum) {
-		os.Remove(tmp)
-		return errChecksum
+		d.Remove(tmp)
+		return nil, errChecksum
 	}
-	// Nie eine vorhandene Datei ersetzen – os.Rename täte das unter Windows still,
-	// etwa mit einem in Lightroom bearbeiteten Foto. yagni: Zwischen Prüfung und
-	// Rename bleibt ein kleines Zeitfenster; bei einem Import zur Zeit egal.
-	if _, err := os.Lstat(dst); err == nil {
-		os.Remove(tmp)
-		return errExists
+	// Ohne replace nie eine vorhandene Datei ersetzen – Rename täte das unter
+	// Windows still, etwa mit einem in Lightroom bearbeiteten Foto. yagni: Zwischen
+	// Prüfung und Rename bleibt ein kleines Zeitfenster; bei einem Import egal.
+	if _, err := d.Lstat(dst); err == nil && !replace {
+		d.Remove(tmp)
+		return nil, errExists
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		return err
+	if err := d.Rename(tmp, dst); err != nil {
+		d.Remove(tmp)
+		return nil, err
 	}
-	// Änderungsdatum übernehmen, damit Lightroom & Co. das Original-Datum sehen.
-	_ = os.Chtimes(dst, time.Now(), st.ModTime())
-	return nil
+	// Änderungsdatum übernehmen, damit Lightroom & Co. das Original-Datum sehen
+	// und der NAS-Abgleich die Kopie als gleich erkennt.
+	_ = d.Chtimes(dst, time.Now(), st.ModTime())
+	return srcSum, nil
 }
 
-// hashFile liefert die SHA-256 einer Datei; onBytes (darf nil sein) meldet den Lesefortschritt.
-func hashFile(path string, onBytes func(int64)) ([]byte, error) {
-	f, err := os.Open(path)
+// HashFile liefert die SHA-256 einer Datei in d; onBytes (darf nil sein) meldet den Lesefortschritt.
+func HashFile(d Dest, path string, onBytes func(int64)) ([]byte, error) {
+	f, err := d.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -247,11 +284,11 @@ func hashFile(path string, onBytes func(int64)) ([]byte, error) {
 
 // sameContent vergleicht zwei Dateien per Hash; onBytes zählt das Lesen von a.
 func sameContent(a, b string, onBytes func(int64)) (bool, error) {
-	ha, err := hashFile(a, onBytes)
+	ha, err := HashFile(Local, a, onBytes)
 	if err != nil {
 		return false, err
 	}
-	hb, err := hashFile(b, nil)
+	hb, err := HashFile(Local, b, nil)
 	if err != nil {
 		return false, err
 	}
