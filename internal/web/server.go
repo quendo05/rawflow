@@ -128,6 +128,7 @@ func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol) htt
 	mux.HandleFunc("GET /api/archive/sync/status", s.getSyncStatus)
 	mux.HandleFunc("POST /api/archive/sync/cancel", s.postSyncCancel)
 	mux.HandleFunc("POST /api/archive/delete", s.postDelete)
+	mux.HandleFunc("POST /api/archive/free", s.postFree)
 	mux.HandleFunc("GET /api/archive/thumb", s.getArchiveThumb)
 	mux.HandleFunc("GET /api/cameras", s.getCameras)
 	mux.HandleFunc("GET /api/drives", s.getDrives)
@@ -571,6 +572,8 @@ func (s *Server) busy() string {
 		return "Es läuft bereits ein Import"
 	case s.sync != nil && s.sync.Status().Running && s.sync.Status().Deleting:
 		return "Auf dem NAS wird gerade gelöscht"
+	case s.sync != nil && s.sync.Status().Running && s.sync.Status().Freeing:
+		return "Es wird gerade lokal Platz geschaffen"
 	case s.sync != nil && s.sync.Status().Running:
 		return "Es läuft bereits ein Sync"
 	}
@@ -641,6 +644,33 @@ func (s *Server) postDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sync = archive.StartDelete(cfg, s.proto, req.Files, req.Folders)
+	writeJSON(w, s.sync.Status())
+}
+
+// postFree löscht Fotoordner lokal, die komplett auf dem NAS liegen (Job wie
+// der Sync). Welche Ordner das sein dürfen, entscheidet ein frischer Abgleich
+// im Job – die Liste aus der Anfrage wählt nur aus.
+func (s *Server) postFree(w http.ResponseWriter, r *http.Request) {
+	var req syncRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	cfg := s.cfg.Get()
+	if !cfg.NASSync {
+		writeErr(w, http.StatusBadRequest, "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.")
+		return
+	}
+	if len(req.Folders) == 0 {
+		writeErr(w, http.StatusBadRequest, "Nichts ausgewählt")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if msg := s.busy(); msg != "" {
+		writeErr(w, http.StatusConflict, msg)
+		return
+	}
+	s.sync = archive.StartFree(cfg, s.proto, req.Folders)
 	writeJSON(w, s.sync.Status())
 }
 
