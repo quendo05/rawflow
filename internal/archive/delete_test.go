@@ -332,34 +332,51 @@ func TestDeleteAfterRenameSync(t *testing.T) {
 }
 
 // Lokal ausgeräumter Ordner: Die Fotos sind Vorschläge mit Warnung, auch wenn
-// RAW\ lokal ganz fehlt. Nach dem Löschen ist das Event auf dem NAS ganz weg –
-// lokal bleibt der leere Ordner, wie er ist.
+// RAW\ lokal ganz fehlt. Ist der Fotoordner lokal ganz leer, ist er nach dem
+// Löschen auf beiden Seiten weg (Krümel stören nicht). Liegt lokal noch etwas
+// im Fotoordner (hier JPG\), bleibt er lokal, wie er ist.
 func TestDeleteEmptiedFolder(t *testing.T) {
 	work, nas := t.TempDir(), t.TempDir()
 	cfg := config.Default()
 	cfg.WorkDir, cfg.ArchiveDir = work, nas
 	proto, _ := LoadProtocol(filepath.Join(t.TempDir(), ProtocolFile))
-	test := filepath.Join("Fuji", "2024", "2024-11-28 Test")
+	test, teil := filepath.Join("Fuji", "2024", "2024-11-28 Test"), filepath.Join("Fuji", "2024", "2024-11-29 Teil")
 	a, b := filepath.Join(test, "RAW", "A.RAF"), filepath.Join(test, "RAW", "B.JPG")
-	put(t, filepath.Join(work, a), "a", t0)
-	put(t, filepath.Join(work, b), "b", t0)
-	runSync(t, cfg, proto, test)
+	c, cj := filepath.Join(teil, "RAW", "C.RAF"), filepath.Join(teil, "JPG", "C.JPG")
+	for _, f := range []string{a, b, c, cj} {
+		put(t, filepath.Join(work, f), f, t0)
+	}
+	runSync(t, cfg, proto, test, teil)
 	put(t, filepath.Join(nas, test, "RAW", "Thumbs.db"), "t", t0)
 	if err := os.RemoveAll(filepath.Join(work, test, "RAW")); err != nil {
 		t.Fatal(err)
 	}
+	put(t, filepath.Join(work, test, "desktop.ini"), "d", t0)
+	if err := os.Remove(filepath.Join(work, c)); err != nil { // Teil\RAW lokal leer, JPG noch da
+		t.Fatal(err)
+	}
 	p, err := SyncPreview(context.Background(), cfg, proto, nil)
-	if err != nil || len(p.Delete) != 2 || !p.Delete[0].Emptied || !p.Delete[1].Emptied {
-		t.Fatalf("Vorschläge %+v, %v – erwartet A und B mit Warnung", p.Delete, err)
+	if err != nil || len(p.Delete) != 3 {
+		t.Fatalf("Vorschläge %+v, %v", p.Delete, err)
 	}
-	if st := runDelete(t, cfg, proto, []string{a, b}, nil); st.Deleted != 2 || len(st.Errors) > 0 {
-		t.Fatalf("Löschen: %+v", st)
+	for _, d := range p.Delete {
+		if inTest := d.Folder == test; !d.Emptied || d.FolderEmpty != inTest {
+			t.Errorf("%s: Emptied %v, FolderEmpty %v – erwartet true, %v", d.Path, d.Emptied, d.FolderEmpty, inTest)
+		}
 	}
-	if exists(filepath.Join(nas, test)) || !exists(filepath.Join(nas, "Fuji", "2024")) {
-		t.Error("Event soll auf dem NAS ganz weg sein, der Jahresordner bleiben")
+	st := runDelete(t, cfg, proto, []string{a, b, c}, nil)
+	if st.Deleted != 3 || st.FoldersRemoved != 1 || st.LocalRemoved != 1 || len(st.Errors) > 0 {
+		t.Fatalf("Löschen: %+v – erwartet 3 gelöscht, 1 Ordner entfernt, 1 auch lokal", st)
 	}
-	if !exists(filepath.Join(work, test)) {
-		t.Error("lokaler Ordner wurde angefasst")
+	switch {
+	case exists(filepath.Join(nas, test)) || exists(filepath.Join(work, test)):
+		t.Error("Test soll auf dem NAS und lokal ganz weg sein")
+	case !exists(filepath.Join(nas, "Fuji", "2024")) || !exists(filepath.Join(work, "Fuji", "2024")):
+		t.Error("Jahresordner wurde entfernt")
+	case !exists(filepath.Join(work, cj)) || !exists(filepath.Join(work, teil, "RAW")):
+		t.Error("Teil wurde lokal angefasst")
+	case !exists(filepath.Join(nas, cj)) || exists(filepath.Join(nas, teil, "RAW")):
+		t.Error("Teil auf dem NAS: JPG soll bleiben, das leere RAW weg sein")
 	}
 }
 
@@ -402,5 +419,98 @@ func TestDeleteOneDanglingLink(t *testing.T) {
 	}
 	if err := deleteOne(root, work, Synced{Path: a, Size: 1, Time: t0}, d); err != nil || exists(filepath.Join(nas, a)) {
 		t.Errorf("RAW lokal weg: %v, Datei noch da: %v", err, exists(filepath.Join(nas, a)))
+	}
+}
+
+// Bleibt das Event auf dem NAS (fremde Datei darin), bleibt auch der lokal
+// leere Ordner – er ist dann der Anker für einen späteren Abgleich.
+func TestDeleteKeepsLocalWhileNASStays(t *testing.T) {
+	work, nas := t.TempDir(), t.TempDir()
+	cfg := config.Default()
+	cfg.WorkDir, cfg.ArchiveDir = work, nas
+	proto, _ := LoadProtocol(filepath.Join(t.TempDir(), ProtocolFile))
+	test := filepath.Join("Fuji", "2024", "2024-11-28 Test")
+	a := filepath.Join(test, "RAW", "A.RAF")
+	put(t, filepath.Join(work, a), "a", t0)
+	runSync(t, cfg, proto, test)
+	put(t, filepath.Join(nas, test, "Export", "Fremd.JPG"), "f", t0)
+	if err := os.Remove(filepath.Join(work, a)); err != nil {
+		t.Fatal(err)
+	}
+	st := runDelete(t, cfg, proto, []string{a}, nil)
+	if st.Deleted != 1 || st.FoldersRemoved != 0 || st.LocalRemoved != 0 || len(st.Errors) > 0 {
+		t.Fatalf("Löschen: %+v", st)
+	}
+	if !exists(filepath.Join(work, test)) || !exists(filepath.Join(nas, test, "Export", "Fremd.JPG")) {
+		t.Error("lokaler Ordner oder fremde NAS-Datei ist weg")
+	}
+}
+
+// Zwei NAS-Ordner gehören zu einem lokalen (Japan nach Tokio umbenannt, Rest
+// noch in Japan): Lokal verschwindet Tokio erst, wenn beide auf dem NAS weg
+// sind – und zählt dann einmal.
+func TestDeleteTidyWaitsForAllNASFolders(t *testing.T) {
+	work, nas := t.TempDir(), t.TempDir()
+	cfg := config.Default()
+	cfg.WorkDir, cfg.ArchiveDir = work, nas
+	proto, _ := LoadProtocol(filepath.Join(t.TempDir(), ProtocolFile))
+	japan, tokio := filepath.Join("Fuji", "2024", "2024-07-13 Japan"), filepath.Join("Fuji", "2024", "2024-07-13 Tokio")
+	for _, n := range []string{"A.RAF", "B.RAF", "C.RAF"} {
+		put(t, filepath.Join(work, japan, "RAW", n), n, t0)
+	}
+	runSync(t, cfg, proto, japan)
+	os.Remove(filepath.Join(work, japan, "RAW", "B.RAF"))
+	if err := os.Rename(filepath.Join(work, japan), filepath.Join(work, tokio)); err != nil {
+		t.Fatal(err)
+	}
+	runSync(t, cfg, proto, tokio) // A, C nach Tokio; B bleibt in Japan
+	os.Remove(filepath.Join(work, tokio, "RAW", "A.RAF"))
+	os.Remove(filepath.Join(work, tokio, "RAW", "C.RAF"))
+	b := filepath.Join(japan, "RAW", "B.RAF")
+	a, c := filepath.Join(tokio, "RAW", "A.RAF"), filepath.Join(tokio, "RAW", "C.RAF")
+
+	// Nur B: Japan ist auf dem NAS weg, Tokio nicht – lokal bleibt Tokio.
+	if st := runDelete(t, cfg, proto, []string{b}, nil); st.Deleted != 1 || st.LocalRemoved != 0 || len(st.Errors) > 0 {
+		t.Fatalf("nur B: %+v", st)
+	}
+	if !exists(filepath.Join(work, tokio)) {
+		t.Fatal("lokales Tokio ist weg, obwohl auf dem NAS noch A und C liegen")
+	}
+	p, _ := SyncPreview(context.Background(), cfg, proto, nil)
+	if len(p.Delete) != 2 {
+		t.Fatalf("A und C sollen weiter Vorschlag sein: %+v", p.Delete)
+	}
+	// Rest: jetzt ist alles weg, lokal genau einmal gezählt.
+	if st := runDelete(t, cfg, proto, []string{a, c}, nil); st.Deleted != 2 || st.LocalRemoved != 1 || len(st.Errors) > 0 {
+		t.Fatalf("A und C: %+v", st)
+	}
+	if exists(filepath.Join(work, tokio)) || exists(filepath.Join(nas, tokio)) {
+		t.Error("Tokio soll auf beiden Seiten weg sein")
+	}
+}
+
+// Was rawflow lokal nicht sieht (versteckte Ordner, halbe Kopien), hält den
+// lokalen Ordner – auf dem NAS ist er trotzdem weg.
+func TestDeleteTidyKeepsHiddenLocalContent(t *testing.T) {
+	work, nas := t.TempDir(), t.TempDir()
+	cfg := config.Default()
+	cfg.WorkDir, cfg.ArchiveDir = work, nas
+	proto, _ := LoadProtocol(filepath.Join(t.TempDir(), ProtocolFile))
+	test := filepath.Join("Fuji", "2024", "2024-11-28 Test")
+	a := filepath.Join(test, "RAW", "A.RAF")
+	put(t, filepath.Join(work, a), "a", t0)
+	runSync(t, cfg, proto, test)
+	os.Remove(filepath.Join(work, a))
+	put(t, filepath.Join(work, test, "#Auswahl", "X.JPG"), "x", t0)
+	p, _ := SyncPreview(context.Background(), cfg, proto, nil)
+	if len(p.Delete) != 1 || !p.Delete[0].FolderEmpty {
+		t.Fatalf("Vorschläge %+v – erwartet A, Ordner für rawflow leer", p.Delete)
+	}
+	st := runDelete(t, cfg, proto, []string{a}, nil)
+	if st.Deleted != 1 || st.FoldersRemoved != 1 || st.LocalRemoved != 0 || len(st.Errors) > 0 {
+		t.Fatalf("Löschen: %+v", st)
+	}
+	if !exists(filepath.Join(work, test, "#Auswahl", "X.JPG")) {
+		t.Error("versteckter lokaler Inhalt wurde gelöscht")
 	}
 }
