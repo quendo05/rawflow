@@ -251,6 +251,29 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .example-title { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .example pre { margin: 0; }
 .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.sync-status { margin: 0; }
+.sync-status.ok { color: var(--accent); font-weight: 600; }
+.sync-status.error { color: var(--error); font-weight: 600; }
+.sync-folders { margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; }
+.sync-folder + .sync-folder, .sync-folder + .sync-rest { border-top: 1px solid var(--line); }
+.sync-folder summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 40px; padding: 4px 16px; cursor: pointer; list-style: none; }
+.sync-folder summary::-webkit-details-marker { display: none; }
+.sync-folder summary::before { content: "▸"; width: 16px; color: var(--muted); flex: none; transition: transform .15s; }
+.sync-folder[open] summary::before { transform: rotate(90deg); }
+.sync-folder summary:hover { background: var(--bg); }
+.sync-folder summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sync-folder .crumb { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.sync-folder summary strong { white-space: nowrap; }
+.sync-folder .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sync-folder ul { margin: 0; padding: 0 16px 8px 36px; list-style: none; font-size: 13px; }
+.sync-folder li { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.sync-folder li .badge { margin-left: 0; min-width: 80px; text-align: center; }
+.sync-folder li .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sync-folder li .size { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.badge.act-ersetzen { color: var(--warn); }
+.badge.act-doppelt { color: var(--muted); }
+.sync-rest { margin: 0; padding: 8px 16px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .sync-folder summary::before { transition: none; } }
 /* Kamerazeile: Modell und Ordnername in einer Box, getrennt durch eine Linie.
    Das Modell ist fest (grau hinterlegt), nur der Ordnername lässt sich ändern. */
 .cam-list { margin: 8px 0; }
