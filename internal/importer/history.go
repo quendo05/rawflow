@@ -111,17 +111,9 @@ func (h *History) AdoptLegacy(workDir string) (int, error) {
 	if h == nil || workDir == "" {
 		return 0, nil
 	}
-	h.mu.Lock()
-	legacy := 0
-	for _, l := range h.entries {
-		for _, e := range l {
-			if e.WorkDir == "" {
-				legacy++
-			}
-		}
-	}
-	h.mu.Unlock()
-	if legacy == 0 {
+	// Ohne alte Einträge nichts tun – sonst bekäme jeder Ordner beim Start
+	// ungefragt eine Kennung.
+	if h.adopt("") == 0 {
 		return 0, nil
 	}
 	entries, err := os.ReadDir(workDir)
@@ -135,7 +127,14 @@ func (h *History) AdoptLegacy(workDir string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	return h.adopt(id), h.Save()
+}
+
+// adopt trägt id bei allen Einträgen ohne Kennung ein und liefert, wie viele es
+// waren. Mit id "" zählt es nur.
+func (h *History) adopt(id string) int {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	n := 0
 	for _, l := range h.entries {
 		for i := range l {
@@ -145,8 +144,7 @@ func (h *History) AdoptLegacy(workDir string) (int, error) {
 			}
 		}
 	}
-	h.mu.Unlock()
-	return n, h.Save()
+	return n
 }
 
 // Add trägt Dateien ein (oder frischt sie auf), die gerade auf der Karte card
@@ -233,8 +231,7 @@ func (h *History) Len() int {
 	return n
 }
 
-// Save schreibt die Historie sicher: erst in eine Temp-Datei, dann umbenennen.
-// Bricht das Schreiben mittendrin ab, bleibt die alte Datei heil.
+// Save schreibt die Historie sicher (writeFileAtomic).
 func (h *History) Save() error {
 	if h == nil || h.path == "" {
 		return nil
@@ -261,11 +258,17 @@ func (h *History) Save() error {
 	if err != nil {
 		return err
 	}
-	tmp := h.path + ".tmp"
+	return writeFileAtomic(h.path, data)
+}
+
+// writeFileAtomic schreibt erst in eine Temp-Datei und benennt sie dann um.
+// Bricht das Schreiben mittendrin ab, bleibt die alte Datei heil.
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, h.path); err != nil {
+	if err := os.Rename(tmp, path); err != nil {
 		os.Remove(tmp)
 		return err
 	}

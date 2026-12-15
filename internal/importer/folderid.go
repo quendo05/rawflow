@@ -35,23 +35,20 @@ type folderIDData struct {
 // ReadFolderID liest die Kennung des Arbeitsordners. Fehlt die Datei oder ist
 // sie unbrauchbar, ist sie leer – dann gilt in diesem Ordner nichts als gelöscht.
 func ReadFolderID(workDir string) string {
-	d, err := readFolderID(workDir)
-	if err != nil {
-		return ""
-	}
-	return d.ID
+	id, _ := readFolderID(workDir)
+	return id
 }
 
-func readFolderID(workDir string) (folderIDData, error) {
-	var d folderIDData
+func readFolderID(workDir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(workDir, FolderIDFile))
 	if err != nil {
-		return d, err
+		return "", err
 	}
+	var d folderIDData
 	if err := json.Unmarshal(data, &d); err != nil || d.ID == "" {
-		return d, errBadFolderID
+		return "", errBadFolderID
 	}
-	return d, nil
+	return d.ID, nil
 }
 
 // EnsureFolderID liefert die Kennung des Arbeitsordners und legt sie beim ersten
@@ -62,9 +59,9 @@ func EnsureFolderID(workDir string) (string, error) {
 	// beide eine eigene Kennung an, und die zweite überschriebe die erste.
 	folderIDMu.Lock()
 	defer folderIDMu.Unlock()
-	d, err := readFolderID(workDir)
+	id, err := readFolderID(workDir)
 	if err == nil {
-		return d.ID, nil
+		return id, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errBadFolderID) {
 		return "", fmt.Errorf("Kennung des Arbeitsordners lesen: %w", err) // z. B. kein Zugriff: nicht überschreiben
@@ -74,18 +71,13 @@ func EnsureFolderID(workDir string) (string, error) {
 	}
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // crypto/rand.Read liefert laut Doku nie einen Fehler
-	d = folderIDData{
+	d := folderIDData{
 		App: "rawflow", Version: 1, ID: hex.EncodeToString(b),
 		Note: "Erkennt diesen Arbeitsordner wieder, auch nach dem Verschieben. Bitte nicht löschen.",
 	}
 	data, _ := json.MarshalIndent(d, "", "  ")
 	path := filepath.Join(workDir, FolderIDFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return "", fmt.Errorf("Kennung des Arbeitsordners anlegen: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
+	if err := writeFileAtomic(path, data); err != nil {
 		return "", fmt.Errorf("Kennung des Arbeitsordners anlegen: %w", err)
 	}
 	hide(path)
