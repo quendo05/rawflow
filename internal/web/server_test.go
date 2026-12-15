@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
@@ -202,9 +204,21 @@ func TestSyncPreviewEndpoint(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		var m map[string]any
-		if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil || rec.Code != 200 {
+		if rec.Code != 200 {
 			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+		// Die Vorschau antwortet zeilenweise (NDJSON): Zwischenstände, zuletzt das
+		// Ergebnis mit done. Jede Zeile muss für sich gültiges JSON sein.
+		var m map[string]any
+		lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
+		for _, line := range lines {
+			m = nil
+			if err := json.Unmarshal([]byte(line), &m); err != nil {
+				t.Fatalf("%s: Zeile %q: %v", path, line, err)
+			}
+		}
+		if path == "/api/archive/preview" && m["done"] != true {
+			t.Fatalf("letzte Zeile ohne done: %v", m)
 		}
 		return m
 	}
@@ -220,6 +234,25 @@ func TestSyncPreviewEndpoint(t *testing.T) {
 	if m := post("/api/archive/preview", struct{}{}); m["copy"] != 1.0 || m["error"] != nil {
 		t.Errorf("Vorschau: %v", m)
 	}
+	// Zwischenstände kommen als eigene Zeilen und werden sofort geschickt (Flush).
+	old := progressEvery
+	progressEvery = time.Millisecond
+	defer func() { progressEvery = old }()
+	for i := range 300 {
+		dir := filepath.Join(work, "Unbekannt", "2024", fmt.Sprintf("2024-01-%03d", i), "RAW")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest("POST", "/api/archive/preview", strings.NewReader("{}"))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `{"progress":`) || !rec.Flushed {
+		t.Errorf("keine Zwischenstände (geflusht %v): %.200s", rec.Flushed, rec.Body)
+	}
+
 	post("/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": false})
 	if m := post("/api/archive/preview", struct{}{}); m["error"] == nil {
 		t.Errorf("NAS-Abgleich aus, trotzdem Vorschau: %v", m)

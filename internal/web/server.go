@@ -259,29 +259,78 @@ func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, archiveCheck{OK: true, Foreign: foreign, Lookalike: archive.Lookalikes(cfg, foreign)})
 }
 
-// syncPreview ist das Ergebnis von postSyncPreview. Wie bei archiveCheck ist ein
-// nicht erreichbares NAS ein Zustand, kein Fehler der Anfrage – darum immer 200.
+// syncPreview ist die letzte Zeile von postSyncPreview: das Ergebnis. Wie bei
+// archiveCheck ist ein nicht erreichbares NAS ein Zustand, kein Fehler der
+// Anfrage – darum immer 200.
 type syncPreview struct {
 	archive.Preview
 	Error string `json:"error,omitempty"`
+	Done  bool   `json:"done"`
 }
+
+// syncProgress sind die Zeilen davor: wie viele Fotoordner schon gelesen sind.
+type syncProgress struct {
+	Progress struct {
+		Local int64 `json:"local"`
+		NAS   int64 `json:"nas"`
+	} `json:"progress"`
+}
+
+// progressEvery: so oft schickt postSyncPreview einen Zwischenstand (Variable,
+// damit der Test nicht 250 ms warten muss).
+var progressEvery = 250 * time.Millisecond
 
 // postSyncPreview vergleicht Arbeitsordner und NAS-Ordner aus den gespeicherten
 // Einstellungen und sagt, was ein Sync täte. Gelesen werden nur Namen, Größen und
-// Zeiten; auf dem NAS wird nichts geschrieben. Dauert höchstens archive.PreviewTimeout;
-// schließt die Seite die Anfrage, bricht der Vergleich ab (r.Context()).
+// Zeiten; auf dem NAS wird nichts geschrieben.
+//
+// Die Antwort ist NDJSON – eine JSON-Zeile nach der anderen: alle progressEvery
+// ein Zwischenstand (syncProgress), am Ende das Ergebnis (syncPreview, done).
+// So sieht man bei einem großen Archiv, dass es vorangeht. Eine Gesamtgrenze gibt
+// es nicht, nur archive.StallTimeout; schließt die Seite, bricht der Vergleich ab.
 func (s *Server) postSyncPreview(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg.Get()
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-store")
+	rc := http.NewResponseController(w) // Flush durch etwaige Wrapper hindurch
+	enc := json.NewEncoder(w)           // Encode schreibt je Wert eine Zeile
+	send := func(v any) bool {
+		if err := enc.Encode(v); err != nil {
+			return false // Seite weg
+		}
+		return rc.Flush() == nil
+	}
 	if !cfg.NASSync {
-		writeJSON(w, syncPreview{Error: "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet."})
+		send(syncPreview{Error: "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.", Done: true})
 		return
 	}
-	p, err := archive.SyncPreview(r.Context(), cfg)
-	if err != nil {
-		writeJSON(w, syncPreview{Error: err.Error()})
-		return
+
+	var prog archive.Progress
+	ctx := r.Context()                  // endet, wenn die Seite die Anfrage schließt
+	result := make(chan syncPreview, 1) // gepuffert: die Goroutine endet auch, wenn keiner mehr liest
+	go func() {
+		p, err := archive.SyncPreview(ctx, cfg, &prog)
+		res := syncPreview{Preview: p, Done: true}
+		if err != nil {
+			res = syncPreview{Error: err.Error(), Done: true}
+		}
+		result <- res
+	}()
+	tick := time.NewTicker(progressEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case res := <-result:
+			send(res)
+			return
+		case <-tick.C:
+			var msg syncProgress
+			msg.Progress.Local, msg.Progress.NAS = prog.LocalFolders.Load(), prog.NASFolders.Load()
+			if !send(msg) {
+				return // r.Context() ist dann abgebrochen, SyncPreview hört auf
+			}
+		}
 	}
-	writeJSON(w, syncPreview{Preview: p})
 }
 
 // getCameras liefert die eingebaute Kameraliste für die Suche in den Einstellungen.
