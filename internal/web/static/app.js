@@ -374,9 +374,13 @@ function updateSyncSelection() {
     all.indeterminate = picked.length > 0 && picked.length < syncTodo.length; // "teilweise"
   }
   const bytes = picked.reduce((n, f) => n + f.bytes, 0);
-  $('#sync-selection').textContent = picked.length === syncTodo.length
-    ? (bytes ? fmtBytes(bytes) : '')
-    : `${picked.length.toLocaleString('de-DE')} von ${plural(syncTodo.length, 'Ordner', 'Ordnern')} ausgewählt` + (bytes ? ` · ${fmtBytes(bytes)}` : '');
+  // Dateien, die der Sync anfasst – ohne die, die schon woanders auf dem NAS liegen.
+  const files = picked.reduce((n, f) => n + f.changes.filter((c) => c.action !== 'doppelt').length, 0);
+  const parts = [];
+  if (picked.length < syncTodo.length) parts.push(`${picked.length.toLocaleString('de-DE')} von ${plural(syncTodo.length, 'Ordner', 'Ordnern')} ausgewählt`);
+  if (files) parts.push(plural(files, 'Datei', 'Dateien'));
+  if (bytes) parts.push(fmtBytes(bytes));
+  $('#sync-selection').textContent = parts.join(' · ');
   $('#sync-start').disabled = !picked.length || !!syncTimer;
 }
 $('#sync-folders').addEventListener('change', (e) => {
