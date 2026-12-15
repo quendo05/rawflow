@@ -3,6 +3,7 @@ package archive
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,7 +23,9 @@ func TestProtocol(t *testing.T) {
 	moved.Path = `Fuji\2024\Japan 2024\RAW\B.RAF`
 	p.Forget("w1", `X:\NAS`, b.Path)
 	p.Record("w1", `X:\NAS`, moved)
-	p.Record("", `X:\NAS`, a) // ohne Kennung: nichts
+	p.Record("", `X:\NAS`, a)                                                                      // ohne Kennung: nichts
+	p.SetFreed("w1", `X:\NAS`, true, strings.ToUpper(moved.Path), `Fuji\2024\Japan\RAW\Fehlt.RAF`) // Groß/Klein egal, Unbekanntes ignoriert
+	p.SetFreed("w2", `X:\NAS`, true, a.Path)                                                       // anderes Paar: nichts
 
 	if err := p.Save(); err != nil {
 		t.Fatal(err)
@@ -32,8 +35,13 @@ func TestProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := p.Files("w1", `x:\nas\`) // Groß/Klein und Schrägstrich am Ende egal
-	if len(f) != 2 || f[`fuji\2024\japan\raw\a.raf`].Hash != "a2" || f[`fuji\2024\japan 2024\raw\b.raf`].Size != 20 {
+	if len(f) != 2 || f[`fuji\2024\japan\raw\a.raf`].Hash != "a2" || f[`fuji\2024\japan 2024\raw\b.raf`].Size != 20 ||
+		f[`fuji\2024\japan\raw\a.raf`].Freed || !f[`fuji\2024\japan 2024\raw\b.raf`].Freed {
 		t.Errorf("nach Neuladen: %+v", f)
+	}
+	p.Record("w1", `X:\NAS`, moved) // neu eingetragen (Sync): wieder normal
+	if p.Files("w1", `X:\NAS`)[strings.ToLower(moved.Path)].Freed {
+		t.Error("neuer Eintrag bleibt freigegeben")
 	}
 	if len(p.Files("w2", `X:\NAS`)) != 0 || len(p.Files("w1", `X:\Anders`)) != 0 {
 		t.Error("anderer Arbeits- oder NAS-Ordner sieht fremde Einträge")
