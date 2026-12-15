@@ -103,6 +103,10 @@ type DeleteFile struct {
 	// Namen (z. B. in einen Unterordner verschoben und bearbeitet). Dann lieber
 	// genau hinsehen. Nur im selben Ordner – die Kamera zählt Namen immer wieder hoch.
 	Elsewhere string `json:"elsewhere,omitempty"`
+	// Emptied: Ihr Unterordner (RAW\, Video\ …) ist lokal leer oder fehlt, der
+	// Fotoordner selbst ist aber da. Meist bewusst ausgeräumt – vielleicht aber
+	// auch nur woandershin verschoben. Deshalb nie vorab angehakt.
+	Emptied   bool   `json:"emptied,omitempty"`
 	NASFolder string `json:"nasFolder"` // Fotoordner auf dem NAS (anders als Folder nach einem Umbenennen); bis hierhin räumt das Löschen leere Ordner weg
 }
 
@@ -124,10 +128,12 @@ type DeleteFile struct {
 // NAS-Datei nur, wenn alles davon gilt:
 //   - Der Sync hat sie gebracht und sie liegt seitdem unverändert da (synced).
 //   - Keine lokale Datei gehört zu ihr (nicht gleich, ersetzt oder verschoben).
-//   - Ihr Ordner (z. B. RAW\) hat lokal noch mindestens eine Datei. Ein lokal ganz
-//     fehlender oder geleerter Ordner löst nie Löschungen aus – das kann auch eine
-//     abgesteckte Platte sein. Wurde der Fotoordner umbenannt (alle Verschiebungen
-//     aus ihm gehen in genau einen lokalen Ordner), zählt dessen Gegenstück.
+//   - Ihr Fotoordner ist lokal da. Ein lokal ganz fehlender Fotoordner löst nie
+//     Löschungen aus – das kann auch eine abgesteckte Platte sein. Wurde er
+//     umbenannt (siehe renames), zählt der neue.
+//
+// Ist ihr Unterordner (z. B. RAW\) lokal leer oder fehlt, bleibt sie Vorschlag,
+// aber mit Emptied: eigene Warnung, nie vorab angehakt.
 //
 // Ob verschobene oder doppelte Dateien wirklich gleich sind, prüft der Sync
 // selbst per Hash, bevor er etwas tut – die Vorschau liest keine Inhalte.
@@ -314,10 +320,12 @@ func deletable(local, nas Tree, synced, used map[string]bool, localFolder map[st
 	for _, r := range now {
 		renamedTo[strings.ToLower(r.From)] = r.To
 	}
-	filesIn := map[string]bool{}  // lokale Ordner (klein, z. B. …\Japan\RAW) mit mindestens einer Datei
+	filesIn := map[string]bool{}  // lokale Ordner (klein, z. B. …\Japan\RAW) mit mindestens einer Datei, auch tiefer
 	byName := map[string]string{} // Fotoordner + Dateiname (klein) → wo er lokal liegt
 	for _, f := range local.Files {
-		filesIn[strings.ToLower(filepath.Dir(f.Path))] = true
+		for d := filepath.Dir(f.Path); len(d) >= len(f.Folder) && !filesIn[strings.ToLower(d)]; d = filepath.Dir(d) {
+			filesIn[strings.ToLower(d)] = true
+		}
 		byName[strings.ToLower(f.Folder+"|"+filepath.Base(f.Path))] = f.Path
 	}
 	var out []DeleteFile
@@ -334,15 +342,18 @@ func deletable(local, nas Tree, synced, used map[string]bool, localFolder map[st
 			target = localFolder[k]
 		}
 		if target == "" {
-			continue // Ordner lokal weg (oder aufgeteilt): bleibt
+			continue // Fotoordner lokal weg (Platte ab? aufgeteilt?): bleibt
 		}
-		// Der Unterordner (RAW\, Video\ …) muss lokal noch Dateien haben.
+		// Hat ihr Unterordner (RAW\, Video\ …) lokal keine Datei mehr, ist sie ein
+		// Vorschlag mit Warnung. Eine abgesteckte Platte lässt den ganzen Fotoordner
+		// fehlen, nicht nur den Inhalt – deshalb reicht hier, dass er da ist.
 		sub, err := filepath.Rel(n.Folder, filepath.Dir(n.Path))
-		if err != nil || !filesIn[strings.ToLower(filepath.Join(target, sub))] {
+		if err != nil {
 			continue
 		}
 		out = append(out, DeleteFile{Path: n.Path, Folder: target, Size: n.Size, Time: n.ModTime, Kind: meta.KindOf(n.Path),
-			Elsewhere: byName[strings.ToLower(target+"|"+filepath.Base(n.Path))], NASFolder: n.Folder})
+			Elsewhere: byName[strings.ToLower(target+"|"+filepath.Base(n.Path))], NASFolder: n.Folder,
+			Emptied: !filesIn[strings.ToLower(filepath.Join(target, sub))]})
 	}
 	slices.SortFunc(out, func(a, b DeleteFile) int { return cmp.Compare(a.Path, b.Path) })
 	return out
