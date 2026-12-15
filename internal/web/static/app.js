@@ -256,6 +256,7 @@ let syncSeq = 0;
 let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste erst beim Aufklappen
 let syncSame = []; // Ordner, die schon gleich sind – der Sync trägt sie nur ins Protokoll ein
 let syncTimer, syncSamples = [];
+let syncPicked = null; // Ordner (klein), die beim letzten Sync angehakt waren – null = alle anhaken
 
 // streamLines liest eine NDJSON-Antwort (eine JSON-Zeile nach der anderen) und
 // ruft onLine für jede Zeile auf, sobald sie da ist. Gibt die letzte zurück.
@@ -279,7 +280,9 @@ async function streamLines(path, body, onLine) {
   return last;
 }
 
-async function previewSync() {
+// keep (Set, Ordner klein): nur diese angehakt lassen – nach einem Sync, damit
+// nicht aus Versehen wieder alle angehakt sind. Ohne keep ist alles angehakt.
+async function previewSync(keep = null) {
   const btn = $('#sync-preview'), status = $('#sync-status'), list = $('#sync-folders');
   if (isBusy(btn) || syncTimer) return; // vor ++syncSeq: sonst hielte sich der laufende Vergleich für veraltet; während des Syncs nicht
   setBusy(btn, true);
@@ -337,10 +340,10 @@ async function previewSync() {
       + (dupes ? ` ${esc(dupes)}.` : '')
       + ` <span class="muted">(Stand ${time})</span>`;
   }
-  renderSyncFolders(res.folders || []);
+  renderSyncFolders(res.folders || [], keep);
 }
 
-function renderSyncFolders(folders) {
+function renderSyncFolders(folders, keep = null) {
   const list = $('#sync-folders');
   const todo = folders.filter((f) => f.changes?.length);
   const same = folders.filter((f) => f.state === 'gleich');
@@ -348,9 +351,9 @@ function renderSyncFolders(folders) {
   const keptFiles = folders.reduce((n, f) => n + f.onlyNas, 0);
   syncTodo = todo;
   syncSame = same.map((f) => f.folder);
-  // Alle angehakt; die Auswahl gilt nur für diese Vorschau.
-  let html = todo.length > 1 ? '<label class="check sync-all"><input type="checkbox" id="sync-all" class="sync-pick" checked> Alle Ordner</label>' : '';
-  html += todo.map(syncFolderRow).join('');
+  const picked = (f) => !keep || keep.has(f.folder.toLowerCase());
+  let html = todo.length > 1 ? '<label class="check sync-all"><input type="checkbox" id="sync-all" class="sync-pick"> Alle Ordner</label>' : '';
+  html += todo.map((f, i) => syncFolderRow(f, i, picked(f))).join('');
   const rest = [];
   if (same.length) rest.push(`${plural(same.length, 'Ordner ist', 'Ordner sind')} schon gleich`);
   if (onlyNAS.length) rest.push(`${plural(onlyNAS.length, 'Ordner liegt', 'Ordner liegen')} nur auf dem NAS`);
@@ -393,6 +396,7 @@ $('#sync-folders').addEventListener('change', (e) => {
 $('#sync-start').onclick = async () => {
   const picked = pickedFolders();
   if (!picked.length || syncTimer) return;
+  syncPicked = new Set(picked.map((f) => f.folder.toLowerCase()));
   $('#sync-start').disabled = true;
   try {
     // Die schon gleichen Ordner gehen mit: Der Sync trägt sie ins Protokoll ein,
@@ -451,7 +455,7 @@ async function pollSync() {
     text = parts.length ? parts.join(' · ') : 'Nichts übertragen.';
     if (p.copied || p.replaced) text += ' – jede Kopie per SHA-256 geprüft';
     $('#sync-preview').disabled = false;
-    previewSync(); // die Liste zeigt danach, was noch fehlt
+    previewSync(syncPicked || new Set()); // die Liste zeigt danach, was noch fehlt – mit der Auswahl von eben
   }
   $('#sync-progress-text').textContent = text;
   $('#sync-errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
@@ -460,7 +464,7 @@ async function pollSync() {
 // Ein Fotoordner mit Änderungen, aufklappbar bis auf die einzelnen Dateien.
 // Die Dateizeilen fehlen zunächst: Beim ersten Sync eines ganzen Archivs wären
 // das zehntausende Elemente auf einmal – syncFiles baut sie beim Aufklappen.
-function syncFolderRow(f, i) {
+function syncFolderRow(f, i, checked = true) {
   const count = {};
   for (const c of f.changes) count[c.action] = (count[c.action] || 0) + 1;
   const summary = Object.entries(count).map(([a, n]) => `${n.toLocaleString('de-DE')} ${ACTION_LABEL[a]}`).join(' · ');
@@ -473,7 +477,7 @@ function syncFolderRow(f, i) {
     badge = `<span class="badge nas" title="vorher: ${esc(old)}">umbenannt</span>`;
   }
   return `<details class="sync-folder" data-i="${i}"><summary>
-      <input type="checkbox" class="sync-pick" checked aria-label="${esc(name.at(-1))} synchronisieren">
+      <input type="checkbox" class="sync-pick"${checked ? ' checked' : ''} aria-label="${esc(name.at(-1))} synchronisieren">
       <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
       <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
     </summary><ul></ul></details>`;
@@ -501,7 +505,7 @@ $('#sync-folders').addEventListener('toggle', (e) => {
   d.dataset.filled = '1';
   d.querySelector('ul').innerHTML = syncFiles(f);
 }, true);
-$('#sync-preview').onclick = previewSync;
+$('#sync-preview').onclick = () => previewSync(); // "Neu berechnen": wieder alle angehakt
 // --- Kamerasuche ---
 // Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
 // wurden, dann die eingebaute Liste. Schon hinzugefügte fehlen.
