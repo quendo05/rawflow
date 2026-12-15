@@ -100,6 +100,11 @@ button.swap { display: inline-grid; place-items: center; }
 button.swap > span { grid-area: 1 / 1; }
 button.swap > span + span, button.swap.busy > span:first-child { visibility: hidden; }
 button.swap.busy > span + span { visibility: visible; }
+/* Ladeanzeige: kleiner drehender Ring vor dem Text ("Prüfe NAS …") */
+.loading::before { content: ""; box-sizing: border-box; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading::before { animation: none; border-right-color: currentColor; opacity: .5; } }
 button:disabled { opacity: .45; cursor: default; transform: none; background: var(--surface); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
 button.primary:hover { filter: brightness(1.08); }
