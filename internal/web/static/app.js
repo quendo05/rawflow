@@ -281,7 +281,9 @@ let syncSeq = 0;
 let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste erst beim Aufklappen
 let syncSame = []; // Ordner, die schon gleich sind – der Sync trägt sie nur ins Protokoll ein
 let syncTimer, syncSamples = [];
-let syncPicked = null; // Ordner (klein), die beim letzten Sync angehakt waren – null = alle anhaken
+// Ordner (klein), die beim letzten Sync angehakt waren. Nach dem Sync bleiben nur
+// sie angehakt; nach einem Neuladen mitten im Sync ist sie leer – dann lieber nichts als alles.
+let syncPicked = null;
 let syncShown = null; // wartet, bis der Spinner mindestens LOADING_MIN zu sehen war
 let syncEnding = false; // das Ende wird gerade angezeigt (pollSync kann doppelt laufen)
 
@@ -422,7 +424,7 @@ $('#sync-folders').addEventListener('change', (e) => {
 
 $('#sync-start').onclick = async () => {
   const picked = pickedFolders();
-  if (!picked.length || syncTimer) return;
+  if (!picked.length || syncTimer || isBusy($('#sync-preview'))) return; // erst die laufende Berechnung abwarten
   // Ersetzen überschreibt die Version auf dem NAS – vorher nachfragen.
   const groups = picked
     .map((f) => ({ folder: f.folder, files: f.changes.filter((c) => c.action === 'ersetzen').map((c) => c.path.slice(f.folder.length + 1)) })) // wie in der Liste: RAW\…
@@ -517,7 +519,15 @@ function syncFolderRow(f, i, checked = true) {
   const name = f.folder.split(/[\\/]/);
   let badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
   // Nur Verschiebungen aus einem einzigen Ordner: Er wurde lokal umbenannt – kein neuer Inhalt.
-  const from = new Set(f.changes.map((c) => (c.action === 'verschieben' ? c.from.split(/[\\/]/).slice(0, name.length).join('\\') : '')));
+  // Der alte Ordner ist die Quelle ohne den Teil im Ordner (RAW\…) – so stimmt es auch,
+  // wenn der alte Ordner tiefer oder flacher lag (andere Ordnerstruktur).
+  const oldFolder = (c) => {
+    if (c.action !== 'verschieben') return '';
+    const rel = c.path.slice(f.folder.length); // beginnt mit \
+    const src = c.from.replaceAll('/', '\\');
+    return src.toLowerCase().endsWith(rel.toLowerCase()) ? src.slice(0, -rel.length) : '';
+  };
+  const from = new Set(f.changes.map(oldFolder));
   if (f.state === 'neu' && from.size === 1 && !from.has('')) {
     const old = [...from][0];
     badge = `<span class="badge nas" title="vorher: ${esc(old)}">umbenannt</span>`;
