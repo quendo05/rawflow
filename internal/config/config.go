@@ -46,6 +46,9 @@ type Config struct {
 	// NASSync schaltet den Abgleich mit dem NAS an (Standard) oder aus. Aus:
 	// rawflow greift nicht aufs NAS zu, ArchiveDir bleibt aber gespeichert.
 	NASSync bool `json:"nasSync"`
+	// DeletePreselect: In der Liste "Auf dem NAS löschen" ist alles vorab
+	// angehakt. Aus (Standard): Jeder hakt selbst an, was weg soll.
+	DeletePreselect bool `json:"deletePreselect"`
 }
 
 // Werte für NoEventGrouping.
