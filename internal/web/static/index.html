@@ -82,7 +82,7 @@
     </div>
 
 
-    <div id="progress" class="panel" hidden>
+    <div id="progress" class="panel job" hidden>
       <div class="panel-head">
         <h2 id="progress-title">Import läuft</h2>
         <button id="cancel">Abbrechen</button>
@@ -115,7 +115,22 @@
       <div class="panel-body">
         <p id="sync-status" class="sync-status">Vergleicht deinen Arbeitsordner mit dem NAS. Liest nur Namen, Größen und Zeiten – auf dem NAS wird nichts verändert.</p>
         <div id="sync-folders" class="sync-folders" hidden></div>
-        <p class="hint">Kopiert wird erst mit „Synchronisieren“ – das kommt als Nächstes.</p>
+        <div id="sync-actions" class="sync-actions" hidden>
+          <button type="button" id="sync-start" class="primary">Synchronisieren</button>
+          <span id="sync-selection" class="muted num"></span>
+        </div>
+        <p class="hint">Gelöscht wird auf dem NAS nichts. Jede Kopie wird vom NAS zurückgelesen und per SHA-256 geprüft.</p>
+      </div>
+    </div>
+    <div id="sync-progress" class="panel job" hidden>
+      <div class="panel-head">
+        <h2 id="sync-progress-title">Sync läuft</h2>
+        <button type="button" id="sync-cancel">Abbrechen</button>
+      </div>
+      <div class="panel-body">
+        <progress id="sync-bar" max="1" value="0"></progress>
+        <p id="sync-progress-text" class="num"></p>
+        <ul id="sync-errors" class="errors"></ul>
       </div>
     </div>
   </section>

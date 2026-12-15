@@ -88,6 +88,7 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .ci-bar span { display: block; height: 100%; background: var(--accent); }
 input, select { font: inherit; padding: 4px 8px; height: 32px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); min-width: 224px; }
 input:disabled { opacity: .5; cursor: not-allowed; }
+input[type="checkbox"] { min-width: 0; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
 input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 option { background: var(--surface); color: var(--fg); }
 
@@ -285,6 +286,9 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .badge.act-ersetzen { color: var(--warn); }
 .badge.act-doppelt { color: var(--muted); }
 .sync-rest { margin: 0; padding: 8px 16px; font-size: 13px; }
+.sync-folder summary .sync-pick { margin-right: 4px; }
+.sync-all { min-height: 40px; margin: 0; padding: 4px 16px 4px 36px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
 /* Kamerazeile: Modell und Ordnername in einer Box, getrennt durch eine Linie.
    Das Modell ist fest (grau hinterlegt), nur der Ordnername lässt sich ändern. */
 .cam-list { margin: 8px 0; }
@@ -326,7 +330,6 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .nas-line button { height: 28px; padding: 0 12px; font-size: 13px; }
 .nas-setting { display: flex; flex-direction: column; gap: 8px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
-label.check input { min-width: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .uc-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; flex-wrap: wrap; }
 .uc-row .uc-text { flex: 1; min-width: 240px; }
 .uc-row label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; color: var(--muted); }
@@ -341,8 +344,8 @@ label.check input { min-width: 0; width: 16px; height: 16px; margin: 0; accent-c
 #saved.error { color: var(--error); margin: 0; }
 
 /* Fortschritt: Zustände */
-#progress .panel-body > p { margin: 8px 0 0; }
-#progress.done #progress-title { color: var(--accent); }
-#progress.failed #progress-title { color: var(--error); }
-#progress.cancelled #progress-title { color: var(--muted); }
+.job .panel-body > p { margin: 8px 0 0; }
+.job.done h2 { color: var(--accent); }
+.job.failed h2 { color: var(--error); }
+.job.cancelled h2 { color: var(--muted); }
 .errors { margin: 8px 0 0; padding-left: 16px; font-size: 13px; }
