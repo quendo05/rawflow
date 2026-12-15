@@ -415,6 +415,14 @@ function updateSyncSelection() {
   $('#sync-selection').textContent = parts.join(' · ');
   $('#sync-start').disabled = !picked.length || !!syncTimer;
 }
+// Die Fläche ums Häkchen (pick-hit) hakt an, statt den Ordner aufzuklappen –
+// wer knapp daneben klickt, meint das Häkchen.
+$('#sync-folders').addEventListener('click', (e) => {
+  const hit = e.target.closest('.pick-hit');
+  if (!hit || e.target.matches('input')) return; // aufs Häkchen selbst: macht der Browser
+  e.preventDefault(); // nicht aufklappen
+  hit.querySelector('input').click();
+});
 $('#sync-folders').addEventListener('change', (e) => {
   if (e.target.id === 'sync-all') {
     document.querySelectorAll('#sync-folders .sync-folder .sync-pick').forEach((c) => { c.checked = e.target.checked; });
@@ -534,7 +542,7 @@ function syncFolderRow(f, i, checked = true) {
     badge = `<span class="badge nas" title="vorher: ${esc(old)}">umbenannt</span>`;
   }
   return `<details class="sync-folder" data-i="${i}"><summary>
-      <input type="checkbox" class="sync-pick"${checked ? ' checked' : ''} aria-label="${esc(name.at(-1))} synchronisieren">
+      <span class="pick-hit"><input type="checkbox" class="sync-pick"${checked ? ' checked' : ''} aria-label="${esc(name.at(-1))} synchronisieren"></span>
       <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
       <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
     </summary><ul></ul></details>`;
