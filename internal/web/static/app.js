@@ -208,6 +208,90 @@ function shortList(names, max = 5) {
   return names.length > max ? `${head} und ${names.length - max} weitere` : head;
 }
 $('#nas-check').onclick = checkNAS;
+
+// --- Sync-Vorschau ---
+// Läuft nur auf Knopfdruck: Bei vielen Ordnern übers Netz dauert das Durchlaufen.
+const ACTION_LABEL = { kopieren: 'kopieren', ersetzen: 'ersetzen', verschieben: 'verschieben', doppelt: 'schon da' };
+let syncSeq = 0;
+async function previewSync() {
+  const seq = ++syncSeq;
+  const btn = $('#sync-preview'), status = $('#sync-status'), list = $('#sync-folders');
+  btn.disabled = true;
+  status.className = 'sync-status';
+  status.textContent = 'Vergleiche Arbeitsordner und NAS …';
+  list.hidden = true;
+  let res;
+  try {
+    res = await api('/api/archive/preview', {});
+  } catch (err) { res = { error: err.message }; }
+  if (seq !== syncSeq) return;
+  btn.disabled = false;
+  btn.textContent = 'Neu berechnen';
+  if (res.error) {
+    status.classList.add('error');
+    status.textContent = res.error;
+    return;
+  }
+  // "3 Dateien kopieren, 1 ersetzen" – das Substantiv nur beim ersten Teil.
+  const parts = [[res.copy, 'kopieren'], [res.replace, 'ersetzen'], [res.move, 'verschieben']]
+    .filter(([n]) => n)
+    .map(([n, verb], i) => `${i ? n.toLocaleString('de-DE') : plural(n, 'Datei', 'Dateien')} ${verb}`);
+  const time = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const dupes = res.duplicate
+    ? `${plural(res.duplicate, 'Datei liegt', 'Dateien liegen')} schon an anderer Stelle auf dem NAS und ${res.duplicate === 1 ? 'wird' : 'werden'} nicht nochmal kopiert`
+    : '';
+  if (!parts.length && !dupes) {
+    status.classList.add('ok');
+    status.textContent = `Alles schon auf dem NAS (Stand ${time}).`;
+  } else if (!parts.length) {
+    status.innerHTML = `<strong>Nichts zu kopieren.</strong> ${esc(dupes)}. <span class="muted">(Stand ${time})</span>`;
+  } else {
+    status.innerHTML = `<strong>${esc(parts.join(', '))}</strong>`
+      + (res.bytes ? ` · ${fmtBytes(res.bytes)} übertragen` : '')
+      + (dupes ? ` · ${esc(dupes)}` : '')
+      + ` <span class="muted">(Stand ${time})</span>`;
+  }
+  renderSyncFolders(res.folders || []);
+}
+
+function renderSyncFolders(folders) {
+  const list = $('#sync-folders');
+  const todo = folders.filter((f) => f.changes?.length);
+  const same = folders.filter((f) => f.state === 'gleich');
+  const onlyNAS = folders.filter((f) => f.state === 'nur-nas' && f.onlyNas); // ohne die, die der Sync leer räumt
+  const keptFiles = folders.reduce((n, f) => n + f.onlyNas, 0);
+  let html = todo.map(syncFolderRow).join('');
+  const rest = [];
+  if (same.length) rest.push(`${plural(same.length, 'Ordner ist', 'Ordner sind')} schon gleich`);
+  if (onlyNAS.length) rest.push(`${plural(onlyNAS.length, 'Ordner liegt', 'Ordner liegen')} nur auf dem NAS`);
+  if (keptFiles) rest.push(`${plural(keptFiles, 'Datei', 'Dateien')} nur auf dem NAS – ${keptFiles === 1 ? 'bleibt' : 'bleiben'}, gelöscht wird nichts`);
+  if (rest.length) html += `<p class="sync-rest muted">${esc(rest.join(' · '))}</p>`;
+  list.innerHTML = html;
+  list.hidden = !html;
+}
+
+// Ein Fotoordner mit Änderungen, aufklappbar bis auf die einzelnen Dateien.
+function syncFolderRow(f) {
+  const count = {};
+  for (const c of f.changes) count[c.action] = (count[c.action] || 0) + 1;
+  const summary = Object.entries(count).map(([a, n]) => `${n.toLocaleString('de-DE')} ${ACTION_LABEL[a]}`).join(' · ');
+  const name = f.folder.split(/[\\/]/);
+  const files = f.changes.map((c) => {
+    const rel = c.path.slice(f.folder.length + 1);
+    // Herkunft ohne den Teil, den sie mit diesem Ordner teilt (Kamera\Jahr\…).
+    const src = (c.from || '').split(/[\\/]/);
+    let same = 0;
+    while (same < name.length - 1 && src[same] === name[same]) same++;
+    const from = c.from ? `<span class="muted" title="${esc(c.from)}">${c.action === 'doppelt' ? 'liegt schon in' : 'aus'} ${esc(src.slice(same).join('\\'))}</span>` : '';
+    return `<li><span class="badge outline act-${esc(c.action)}">${esc(ACTION_LABEL[c.action])}</span><span class="mono">${esc(rel)}</span>${from}<span class="size">${fmtBytes(c.size)}</span></li>`;
+  }).join('');
+  const badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
+  return `<details class="sync-folder"><summary>
+      <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
+      <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
+    </summary><ul>${files}</ul></details>`;
+}
+$('#sync-preview').onclick = previewSync;
 // --- Kamerasuche ---
 // Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
 // wurden, dann die eingebaute Liste. Schon hinzugefügte fehlen.

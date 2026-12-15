@@ -105,7 +105,17 @@
         <p id="nas-status" class="nas-status"></p>
         <p id="nas-path" class="muted" hidden><span id="nas-dir" class="mono"></span> <span id="nas-when"></span></p>
         <button type="button" id="nas-settings" hidden>NAS-Ordner in den Einstellungen ändern</button>
-        <p class="hint">Hier gleichst du bald deinen Arbeitsordner mit dem NAS ab: Erst siehst du eine Vorschau, kopiert wird erst nach „Synchronisieren“.</p>
+      </div>
+    </div>
+    <div class="panel" id="sync">
+      <div class="panel-head">
+        <h2>Abgleich</h2>
+        <button type="button" id="sync-preview" class="primary">Vorschau berechnen</button>
+      </div>
+      <div class="panel-body">
+        <p id="sync-status" class="sync-status">Vergleicht deinen Arbeitsordner mit dem NAS. Liest nur Namen, Größen und Zeiten – auf dem NAS wird nichts verändert.</p>
+        <div id="sync-folders" class="sync-folders" hidden></div>
+        <p class="hint">Kopiert wird erst mit „Synchronisieren“ – das kommt als Nächstes.</p>
       </div>
     </div>
   </section>
