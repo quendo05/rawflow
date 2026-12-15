@@ -116,8 +116,11 @@ button.warn:hover { filter: brightness(1.08); }
 dialog.confirm { width: calc(100% - 32px); max-width: 480px; padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); }
 dialog.confirm::backdrop { background: rgb(0 0 0 / .5); }
 dialog.confirm p { margin: 0 0 16px; line-height: 1.5; }
-.confirm-list { margin: 0 0 16px; padding: 8px 16px; list-style: none; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+.confirm-list { max-height: 240px; overflow-y: auto; margin: 0 0 16px; padding: 8px 16px; list-style: none; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
 .confirm-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
+.confirm-list li.mono { padding-left: 16px; }
+.confirm-list .confirm-folder { color: var(--muted); font-weight: 600; }
+.confirm-list .confirm-folder:not(:first-child) { margin-top: 8px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 button.primary:disabled { background: var(--accent); filter: none; }
 button.ghost { border-color: transparent; background: none; color: var(--muted); }
