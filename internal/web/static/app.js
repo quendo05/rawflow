@@ -279,6 +279,7 @@ $('#nas-check').onclick = () => { if (!isBusy($('#nas-check'))) checkNAS(true); 
 // Läuft nur auf Knopfdruck: Bei vielen Ordnern übers Netz dauert das Durchlaufen.
 const ACTION_LABEL = { kopieren: 'kopieren', ersetzen: 'ersetzen', verschieben: 'verschieben', doppelt: 'schon da' };
 let syncSeq = 0;
+let syncView = 0; // Nummer der Vorschau – die Vorschaubilder gehen nur per Nummer
 let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste erst beim Aufklappen
 let syncSame = []; // Ordner, die schon gleich sind – der Sync trägt sie nur ins Protokoll ein
 let syncTimer, syncSamples = [];
@@ -372,6 +373,10 @@ async function previewSync(keep = null) {
       + (dupes ? ` ${esc(dupes)}.` : '')
       + ` <span class="muted">(Stand ${time})</span>`;
   }
+  // Nummern für die Vorschaubilder: der Reihe nach über alle Änderungen, wie der Server sie zählt.
+  let ti = 0;
+  for (const f of res.folders || []) for (const c of f.changes || []) c.ti = ti++;
+  syncView = res.previewId || 0;
   renderSyncFolders(res.folders || [], keep);
   renderDelete(res);
 }
@@ -479,45 +484,39 @@ function renderDelete(res) {
   $('#delete-panel').hidden = !delFiles.length && !empty.length && !res.deleteBlocked;
   $('#delete-blocked').hidden = !res.deleteBlocked;
   $('#delete-blocked-text').textContent = res.deleteBlocked || '';
-  // Ordner → { folder, was, emptied, subs, shots: Map(Aufnahme → { base, files }) }. Lokal
-  // geleerte Unterordner (emptied) bekommen eine eigene Gruppe mit Warnung, ganz unten.
+  // Ordner → { folder, was, emptied, subs, files, shots }. Lokal geleerte
+  // Unterordner (emptied) bekommen eine eigene Gruppe mit Warnung, ganz unten.
   const groups = new Map();
   delFiles.forEach((d, i) => {
     const gk = [d.folder, d.nasFolder, !!d.emptied].join('|').toLowerCase();
-    if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), emptied: !!d.emptied, whole: !!d.folderEmpty, subs: new Set(), shots: new Map() });
+    if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), emptied: !!d.emptied, whole: !!d.folderEmpty, subs: new Set(), files: [] });
     if (d.emptied) groups.get(gk).subs.add(emptiedSub(d) || 'Ordner');
-    const name = d.path.split(/[\\/]/).at(-1);
-    const base = name.replace(/\.[^.]*$/, '');
-    const sk = (d.path.slice(0, -name.length) + base).toLowerCase();
-    const shots = groups.get(gk).shots;
-    if (!shots.has(sk)) shots.set(sk, { base, files: [] });
-    shots.get(sk).files.push({ ...d, i, name });
+    groups.get(gk).files.push({ ...d, i });
   });
-  delTotal = [...groups.values()].reduce((n, g) => n + g.shots.size, 0);
+  for (const g of groups.values()) g.shots = groupShots(g.files, (d) => d.path);
+  delTotal = [...groups.values()].reduce((n, g) => n + g.shots.length, 0);
   const pre = !!config?.deletePreselect;
   let html = groups.size + (empty.length ? 1 : 0) > 1 ? '<label class="check sync-all"><input type="checkbox" id="delete-all"> Alle</label>' : '';
   for (const g of [...groups.values()].sort((a, b) => a.emptied - b.emptied)) {
     const parts = g.folder.split(/[\\/]/);
-    const bytes = [...g.shots.values()].flatMap((s) => s.files).reduce((n, f) => n + f.size, 0);
+    const bytes = g.files.reduce((n, f) => n + f.size, 0);
     html += `<div class="delete-group"><label class="check delete-head"><input type="checkbox" class="del-pick-folder">
       <span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong>
       ${g.was ? `<span class="muted">liegt auf dem NAS noch in ${esc(g.was)}</span>` : ''}
       ${g.emptied ? `<span class="badge warn" title="${g.whole
         ? 'Lokal liegt in diesem Ordner nichts mehr. Ist er nach dem Löschen auch auf dem NAS leer, entfernt rawflow ihn auf beiden Seiten.'
         : `Lokal liegt in ${esc([...g.subs].join(', '))} nichts mehr.`} Hast du die Fotos nur woandershin verschoben, lass sie stehen.">${g.whole ? 'lokal alles gelöscht' : `lokal alles aus ${esc([...g.subs].join(', '))} gelöscht`}</span>` : ''}
-      <span class="meta">${plural(g.shots.size, 'Foto', 'Fotos')} · ${fmtBytes(bytes)}</span></label><div class="thumbs">`;
-    for (const s of g.shots.values()) {
-      const img = s.files.find((f) => f.kind !== 'video');
+      <span class="meta">${plural(g.shots.length, 'Foto', 'Fotos')} · ${fmtBytes(bytes)}</span></label><div class="thumbs">`;
+    for (const s of g.shots) {
       // Liegt im selben Ordner noch eine Datei mit dem Namen (verschoben + bearbeitet?): nie vorab anhaken.
       const elsewhere = s.files.find((f) => f.elsewhere)?.elsewhere;
       const title = s.files.map((f) => `${f.path} · ${fmtBytes(f.size)}`).join('\n')
         + (elsewhere ? `\nIm selben Ordner liegt lokal noch ${elsewhere}` : '');
-      html += `<label class="tile del-tile" title="${esc(title)}">
-        <input type="checkbox" class="del-pick" data-i="${s.files.map((f) => f.i).join(',')}"${pre && !elsewhere && !g.emptied ? ' checked' : ''} aria-label="${esc(s.base)} löschen">
-        <div class="thumb">${img ? `<img loading="lazy" decoding="async" alt="" src="/api/archive/thumb?p=${delPreview}&i=${img.i}">` : ICON_VIDEO}</div>
-        <figcaption><span class="mono">${esc(s.base)}</span><span class="ext">${esc(s.files.map((f) => f.name.split('.').pop().toUpperCase()).join('+'))}</span></figcaption>
-        ${elsewhere ? '<span class="tile-badge warn">noch lokal?</span>' : ''}
-      </label>`;
+      html += tileHTML(s, s.img && `/api/archive/thumb?p=${delPreview}&i=${s.img.i}`, {
+        tag: 'label', cls: ' del-tile', title,
+        before: `<input type="checkbox" class="del-pick" data-i="${s.files.map((f) => f.i).join(',')}"${pre && !elsewhere && !g.emptied ? ' checked' : ''} aria-label="${esc(s.base)} löschen">`,
+        after: elsewhere ? '<span class="tile-badge warn">noch lokal?</span>' : '',
+      });
     }
     html += '</div></div>';
   }
@@ -533,10 +532,7 @@ function renderDelete(res) {
   const list = $('#delete-list');
   list.innerHTML = html;
   list.hidden = !html;
-  list.querySelectorAll('img').forEach((img) => img.addEventListener('error', () => {
-    img.parentNode.classList.add('empty'); // kein eingebettetes Vorschaubild
-    img.remove();
-  }));
+  fixThumbs(list);
   $('#delete-actions').hidden = !html;
   $('#delete-intro').textContent = delTotal
     ? 'Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.'
@@ -706,8 +702,8 @@ async function pollSync() {
 }
 
 // Ein Fotoordner mit Änderungen, aufklappbar bis auf die einzelnen Dateien.
-// Die Dateizeilen fehlen zunächst: Beim ersten Sync eines ganzen Archivs wären
-// das zehntausende Elemente auf einmal – syncFiles baut sie beim Aufklappen.
+// Die Kacheln fehlen zunächst: Beim ersten Sync eines ganzen Archivs wären
+// das zehntausende Elemente auf einmal – syncTiles baut sie beim Aufklappen.
 function syncFolderRow(f, i, checked = true) {
   const count = {};
   for (const c of f.changes) count[c.action] = (count[c.action] || 0) + 1;
@@ -732,20 +728,32 @@ function syncFolderRow(f, i, checked = true) {
       <span class="pick-hit"><input type="checkbox" class="sync-pick"${checked ? ' checked' : ''} aria-label="${esc(name.at(-1))} synchronisieren"></span>
       <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
       <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
-    </summary><ul></ul></details>`;
+    </summary><div class="thumbs sync-thumbs"></div></details>`;
 }
 
-// syncFiles: die Dateizeilen eines Ordners.
-function syncFiles(f) {
+// syncTiles: die Dateien eines Ordners als Kacheln – JPG + RAF mit gleichem Namen
+// im selben Unterordner sind eine Kachel. Badges nur für das, was nicht
+// "kopieren" ist (das sagt schon die Zeile darüber).
+function syncTiles(f) {
   const name = f.folder.split(/[\\/]/);
-  return f.changes.map((c) => {
-    const rel = c.path.slice(f.folder.length + 1);
-    // Herkunft ohne den Teil, den sie mit diesem Ordner teilt (Kamera\Jahr\…).
+  const origin = (c) => { // Herkunft ohne den Teil, den sie mit diesem Ordner teilt (Kamera\Jahr\…)
     const src = (c.from || '').split(/[\\/]/);
     let same = 0;
     while (same < name.length - 1 && src[same] === name[same]) same++;
-    const from = c.from ? `<span class="muted" title="${esc(c.from)}">${c.action === 'doppelt' ? 'liegt schon in' : 'aus'} ${esc(src.slice(same).join('\\'))}</span>` : '';
-    return `<li><span class="badge outline act-${esc(c.action)}">${esc(ACTION_LABEL[c.action])}</span><span class="mono">${esc(rel)}</span>${from}<span class="size">${fmtBytes(c.size)}</span></li>`;
+    return src.slice(same).join('\\');
+  };
+  // s.dir: RAW, Export, … ("" = direkt im Ordner)
+  return groupShots(f.changes, (c) => c.path.slice(f.folder.length + 1)).map((s) => {
+    const actions = [...new Set(s.files.map((c) => c.action))].filter((a) => a !== 'kopieren');
+    const title = s.files.map((c) => `${ACTION_LABEL[c.action]}: ${c.path.slice(f.folder.length + 1)} · ${fmtBytes(c.size)}`
+      + (c.from ? ` (${c.action === 'doppelt' ? 'liegt schon in' : 'aus'} ${origin(c)})` : '')).join('\n');
+    // Unterordner nur zeigen, wenn es nicht der normale Fotoordner (RAW) ist – in eigener Zeile.
+    const sub = s.dir.toLowerCase() !== (config?.photoFolder || 'RAW').toLowerCase() ? s.dir || '(direkt im Ordner)' : '';
+    return tileHTML(s, s.img && `/api/archive/thumb?p=${syncView}&i=${s.img.ti}&side=local`, {
+      title,
+      after: (sub ? `<div class="tile-sub">${esc(sub)}</div>` : '')
+        + actions.map((a) => `<span class="tile-badge${a === 'ersetzen' ? ' warn' : ''}">${esc(ACTION_LABEL[a])}</span>`).join(''),
+    });
   }).join('');
 }
 // "toggle" steigt nicht auf – darum in der Capture-Phase am Container lauschen.
@@ -755,7 +763,9 @@ $('#sync-folders').addEventListener('toggle', (e) => {
   const f = syncTodo[d.dataset.i];
   if (!f) return; // Ordner aus einer älteren Vorschau, schon ersetzt
   d.dataset.filled = '1';
-  d.querySelector('ul').innerHTML = syncFiles(f);
+  const tiles = d.querySelector('.sync-thumbs');
+  tiles.innerHTML = syncTiles(f);
+  fixThumbs(tiles);
 }, true);
 // "Neu berechnen": wieder alle angehakt, das Ergebnis des letzten Syncs/Löschens verschwindet.
 $('#sync-preview').onclick = () => {
@@ -1280,10 +1290,13 @@ function folderRow(node, depth) {
 // Wird diese Datei beim Import kopiert?
 const willCopy = (f) => f.status === 'neu' || f.status === 'konflikt';
 
+// Die Aufnahmen eines Tages, nach Namen sortiert.
+const dayShots = (day) => groupShots(day.files, (f) => f.name).sort((a, b) => a.base.localeCompare(b.base));
+
 // Fotos zählen statt Dateien: RAW + JPG desselben Bildes ist ein Foto.
 function countDay(day) {
-  const groups = photoGroups(day.files);
-  const videos = groups.filter((g) => g.files[0].kind === 'video').length;
+  const groups = dayShots(day);
+  const videos = groups.filter((g) => g.video).length;
   const fresh = groups.filter((g) => g.files.some(willCopy)).length;
   const skip = groups.filter((g) => g.files.some((f) => f.status === 'übersprungen')).length;
   const gone = groups.filter((g) => g.files.some((f) => f.status === 'gelöscht')).length;
@@ -1391,50 +1404,83 @@ function dayRow(day, depth) {
   return el;
 }
 
-// --- Vorschau-Kacheln eines aufgeklappten Tages ---
-// RAW + JPG mit gleichem Namen sind dasselbe Foto → eine Kachel ("DSCF1234 · RAF+JPG").
-function photoGroups(files) {
-  const groups = new Map();
+// --- Kacheln (Import, Sync und Löschen sehen gleich aus) ---
+// groupShots: RAW + JPG mit gleichem Namen im selben Unterordner sind dasselbe
+// Foto → eine Kachel ("DSCF1234 · RAF+JPG"); Videos bleiben eigene Kacheln.
+// pathOf liefert den Pfad (oder nur den Namen) einer Datei. Jede Aufnahme:
+// { base, dir, exts, files, img (Datei fürs Vorschaubild: JPG vor RAW), video }.
+function groupShots(files, pathOf) {
+  const shots = new Map();
   for (const f of files) {
-    const dot = f.name.lastIndexOf('.');
-    const base = dot > 0 ? f.name.slice(0, dot) : f.name;
-    const key = `${base.toUpperCase()}|${f.kind === 'video' ? 'v' : 'p'}`;
-    if (!groups.has(key)) groups.set(key, { base, files: [] });
-    groups.get(key).files.push(f);
+    const path = pathOf(f);
+    const name = path.split(/[\\/]/).at(-1);
+    const dot = name.lastIndexOf('.');
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const dir = path.slice(0, Math.max(0, path.length - name.length - 1));
+    const key = `${dir}|${base}|${f.kind === 'video'}`.toLowerCase();
+    if (!shots.has(key)) shots.set(key, { base, dir, exts: [], files: [] });
+    const g = shots.get(key);
+    g.files.push(f);
+    g.exts.push(name.slice(dot + 1).toUpperCase());
   }
-  return [...groups.values()].sort((a, b) => a.base.localeCompare(b.base));
+  return [...shots.values()].map((g) => ({
+    ...g,
+    exts: g.exts.join('+'),
+    // Begleitdateien (XMP, AAE …) haben kein Bild – nur JPG oder RAW taugen. HEIF
+    // zählt zwar als "jpeg", sein Vorschaubild kann rawflow aber nicht lesen: zuletzt.
+    img: g.files.find((f) => f.kind === 'jpeg' && /\.jpe?g$/i.test(pathOf(f)))
+      || g.files.find((f) => f.kind === 'raw') || g.files.find((f) => f.kind === 'jpeg'),
+    video: g.files.some((f) => f.kind === 'video'),
+  }));
+}
+
+// tileHTML: eine Kachel. url: Adresse des Vorschaubilds (der Server dreht es
+// schon aufrecht). before/after: fertiges HTML (Häkchen, Schilder, Unterzeile).
+function tileHTML(g, url, { tag = 'figure', cls = '', title = '', before = '', after = '' } = {}) {
+  const thumb = url ? `<img loading="lazy" decoding="async" alt="" src="${esc(url)}">` : g.video ? ICON_VIDEO : '';
+  return `<${tag} class="tile${cls}" title="${esc(title)}">${before}
+    <div class="thumb${thumb ? '' : ' empty'}">${thumb}</div>
+    <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${esc(g.exts)}</span></figcaption>${after}</${tag}>`;
+}
+
+// fixThumbs: Ohne eingebettetes Vorschaubild ein neutrales Feld statt kaputtem
+// Bild; Hochformat ganz zeigen statt auf 3:2 beschneiden.
+function fixThumbs(root) {
+  root.querySelectorAll('.thumb img').forEach((img) => {
+    img.addEventListener('error', () => {
+      img.parentNode.classList.add('empty');
+      img.remove();
+    });
+    img.addEventListener('load', () => img.classList.toggle('tall', img.naturalHeight > img.naturalWidth));
+  });
 }
 
 const ICON_VIDEO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16 10.5l5-3v9l-5-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
 function tile(g, showStatus) {
-  const exts = g.files.map((f) => f.name.slice(f.name.lastIndexOf('.') + 1).toUpperCase());
-  const isVideo = g.files[0].kind === 'video';
-  // JPG zuerst: dessen Vorschau ist am schnellsten gelesen.
-  const src = g.files.find((f) => f.kind === 'jpeg') || g.files[0];
   const done = !g.files.some(willCopy); // schon importiert oder übersprungen
   const conflict = g.files.some((f) => f.status === 'konflikt');
   const gone = g.files.some((f) => f.status === 'gelöscht');
   const again = g.files.some((f) => f.reimport);
   const estimated = g.files.some((f) => f.dateFromFile);
   const edited = g.files.some((f) => f.edited);
-  const el = document.createElement('figure');
-  // gelöscht: nur Bild und Name abgeblendet, das Schild bleibt kräftig (siehe CSS)
-  el.className = `tile${gone ? ' gone' : again ? ' new' : showStatus ? (done ? ' old' : ' new') : ''}`;
-  el.title = g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n');
-  el.innerHTML = `
-    <div class="thumb">${isVideo ? ICON_VIDEO : `<img loading="lazy" decoding="async" alt=""${[3, 6, 8].includes(src.orientation) ? ` class="rot${src.orientation}"` : ''} src="/api/thumb?scan=${lastPlan.scanId}&i=${src.idx}">`}</div>
-    <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${exts.join('+')}</span></figcaption>
+  const t = document.createElement('template');
+  t.innerHTML = tileHTML(g, g.img && `/api/thumb?scan=${lastPlan.scanId}&i=${g.img.idx}`, {
+    // gelöscht: nur Bild und Name abgeblendet, das Schild bleibt kräftig (siehe CSS)
+    cls: gone ? ' gone' : again ? ' new' : showStatus ? (done ? ' old' : ' new') : '',
+    title: g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n'),
+    after: `
     ${again ? '<span class="tile-badge new" title="Früher importiert und lokal gelöscht – wird nochmal kopiert">erneut</span>' : showStatus && !done ? '<span class="tile-badge new">neu</span>' : ''}
     ${gone ? '<span class="tile-badge gone" title="Schon einmal importiert und lokal gelöscht">gelöscht</span>' : ''}
     ${gone ? '<button type="button" class="tile-action" title="Wurde schon einmal importiert und lokal gelöscht. Klicken, um es beim nächsten Import wieder zu kopieren.">↺ Erneut importieren</button>' : ''}
     ${again ? '<button type="button" class="tile-action" title="Doch nicht erneut importieren – bleibt gelöscht">↶ Rückgängig</button>' : ''}
     ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
     ${edited ? '<span class="tile-badge" title="Seit dem Import verändert, z. B. in Lightroom – bleibt unangetastet">bearbeitet</span>' : ''}
-    ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`;
+    ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`,
+  });
+  const el = t.content.firstElementChild;
   el.querySelector('.tile-action')?.addEventListener('click', (e) => { e.stopPropagation(); toggleReimport(g); });
-  // Kein Vorschaubild in der Datei → neutrales Feld statt kaputtem Bild.
-  el.querySelector('img')?.addEventListener('error', (e) => { e.target.remove(); el.querySelector('.thumb').classList.add('empty'); });
+  fixThumbs(el);
   return el;
 }
 
@@ -1445,7 +1491,7 @@ function thumbsRow(day, depth) {
   // In gemischten Tagen markieren, was schon da ist; bei alten Tagen ist eh alles vorhanden.
   // Gelöschte Kacheln sind immer markiert (eigene Klasse), die übrigen bleiben dann normal.
   const mixed = day.fresh > 0 && day.fresh < day.files.length;
-  for (const g of photoGroups(day.files)) box.append(tile(g, mixed));
+  for (const g of dayShots(day)) box.append(tile(g, mixed));
   return box;
 }
 
