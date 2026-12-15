@@ -450,6 +450,25 @@ func TestDeleteEndpoint(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(nas, folder, "RAW", "A.RAF")); err != nil {
 		t.Errorf("A wurde gelöscht: %v", err)
 	}
+
+	// Lokal Platz schaffen: Japan liegt jetzt komplett auf dem NAS (A, C).
+	call("POST", "/api/archive/sync", map[string]any{"folders": []string{folder}})
+	status()
+	if code := call("POST", "/api/archive/free", map[string]any{"folders": []string{}}).Code; code != 400 {
+		t.Errorf("nichts ausgewählt: %d, erwartet 400", code)
+	}
+	if code := call("POST", "/api/archive/free", map[string]any{"folders": []string{folder}}).Code; code != 200 {
+		t.Fatalf("Freigeben: %d", code)
+	}
+	if m := status(); m["freed"] != 1.0 || m["freeing"] != true || m["errors"] != nil {
+		t.Fatalf("Freigeben: %v", m)
+	}
+	if _, err := os.Stat(filepath.Join(work, folder)); !os.IsNotExist(err) {
+		t.Error("Japan liegt lokal noch")
+	}
+	if _, err := os.Stat(filepath.Join(nas, folder, "RAW", "A.RAF")); err != nil {
+		t.Errorf("A fehlt auf dem NAS: %v", err)
+	}
 }
 
 // jpegWithThumb baut ein JPEG, dessen EXIF ein Vorschaubild (thumb) enthält.
