@@ -29,11 +29,7 @@ func TestImportAndDuplicates(t *testing.T) {
 		t.Fatalf("dest %q, want %q", plan.Items[0].Dest, want)
 	}
 
-	job := Start(plan, nil, "")
-	for job.Snapshot().Running {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if p := job.Snapshot(); len(p.Errors) > 0 || p.Done != 1 {
+	if p := runJob(t, plan); len(p.Errors) > 0 || p.Done != 1 {
 		t.Fatalf("progress %+v", p)
 	}
 	if _, err := os.Stat(want); err != nil {

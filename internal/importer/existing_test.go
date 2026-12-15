@@ -28,7 +28,13 @@ func writeFile(t *testing.T, path, content string, mod time.Time) {
 
 func runJob(t *testing.T, plan Plan) Progress {
 	t.Helper()
-	job := Start(plan, nil, "")
+	return runJobWith(t, plan, nil, "")
+}
+
+// runJobWith importiert wie runJob, trägt dabei aber in die Historie h ein.
+func runJobWith(t *testing.T, plan Plan, h *History, card string) Progress {
+	t.Helper()
+	job := Start(plan, h, card)
 	for job.Snapshot().Running {
 		time.Sleep(10 * time.Millisecond)
 	}

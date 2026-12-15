@@ -27,11 +27,7 @@ func TestHistoryDeleted(t *testing.T) {
 		t.Fatalf("leere Historie: %v, %d", err, h.Len())
 	}
 	p := BuildPlan(items, cfg, Options{History: h})
-	job := Start(p, h, "K1")
-	for job.Snapshot().Running {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if pr := job.Snapshot(); pr.Copied != 2 || len(pr.Errors) > 0 {
+	if pr := runJobWith(t, p, h, "K1"); pr.Copied != 2 || len(pr.Errors) > 0 {
 		t.Fatalf("import: %+v", pr)
 	}
 
