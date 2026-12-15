@@ -171,10 +171,12 @@ $('#discard').onclick = fillSettings;
 // im Arbeitsordner, und ob oben nur Fotoordner liegen. Der Server wartet
 // höchstens ein paar Sekunden, auch wenn das NAS aus ist.
 let nasCheckSeq = 0;
-let nasCheckedKey = null; // Einstellungen der letzten Prüfung (null = in dieser Sitzung noch nie)
-// Das Ergebnis hängt außer vom NAS-Ordner auch von Arbeitsordner, Layout und
-// Kameras ab (welche Namen oben erwartet sind).
-const nasCheckKey = () => JSON.stringify([config?.archiveDir || '', config?.workDir, config?.layout, config?.cameras]);
+let nasCheckedKey = null; // NAS-Ordner der letzten Prüfung (null = seit dem Start noch nie)
+// Neu geprüft wird nur, wenn sich der NAS-Ordner ändert (Wunsch des Nutzers) –
+// nicht bei anderen Einstellungen. Die Hinweise auf fremde oder anders
+// geschriebene Ordner hängen zwar auch an Arbeitsordner und Kameras; nach so einer
+// Änderung aktualisiert sie "Jetzt prüfen".
+const nasCheckKey = () => config?.archiveDir || '';
 // maybeCheckNAS prüft beim Öffnen der NAS-Seite nur, wenn es nötig ist: das erste
 // Mal in dieser Sitzung oder nachdem sich der NAS-Ordner geändert hat. Sonst
 // bleibt das letzte Ergebnis mit Uhrzeit stehen – jede Prüfung weckt das NAS und
