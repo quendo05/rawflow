@@ -27,6 +27,26 @@ const fmtBytes = (n) => {
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return `${n.toLocaleString('de-DE', { maximumFractionDigits: i ? 1 : 0, minimumFractionDigits: i ? 1 : 0 })} ${u[i]}`; // 15,7 GB
 };
+// Ladezustände ohne Zucken: Die Anzeige ("Lese Karte …") kommt erst nach
+// LOADING_DELAY – was schneller fertig ist, wechselt direkt zum Ergebnis. Einmal
+// gezeigt, bleibt sie mindestens LOADING_MIN stehen, sonst blitzt sie nur auf.
+// showLoading(show) startet den Zeitgeber; das zurückgegebene done() wartet, falls
+// nötig, die Mindestzeit ab – danach zeigt der Aufrufer das Ergebnis. done() immer
+// aufrufen, auch bei Fehlern: Es hält auch einen noch nicht abgelaufenen Zeitgeber an.
+const LOADING_DELAY = 300, LOADING_MIN = 500;
+function showLoading(show) {
+  let shownAt = 0;
+  const timer = setTimeout(() => { shownAt = performance.now(); show(); }, LOADING_DELAY);
+  return async () => {
+    clearTimeout(timer);
+    const left = shownAt ? LOADING_MIN - (performance.now() - shownAt) : 0;
+    if (left > 0) await new Promise((r) => setTimeout(r, left));
+  };
+}
+// Doppelklicks sperrt data-busy sofort und unsichtbar; ausgegraut wird erst mit der Anzeige.
+const isBusy = (el) => el.dataset.busy === '1';
+const setBusy = (el, on) => (on ? (el.dataset.busy = '1') : delete el.dataset.busy);
+
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // --- Tabs ---
@@ -87,7 +107,10 @@ function setSaveState(state, msg) {
   $('#save').disabled = state !== 'dirty' && state !== 'error';
   $('#discard').disabled = $('#save').disabled;
 }
-const markDirty = () => setSaveState('dirty');
+// Wer während des Speicherns weitertippt, hat danach wieder Ungespeichertes –
+// das merkt sich dirtyWhileSaving, statt mitten im Speichern den Knopf freizugeben.
+let saving = false, dirtyWhileSaving = false;
+const markDirty = () => { if (saving) dirtyWhileSaving = true; else setSaveState('dirty'); };
 $('#settings').addEventListener('input', markDirty);
 $('#settings').addEventListener('change', markDirty);
 
@@ -163,23 +186,32 @@ async function checkNAS() {
   status.className = 'nas-status';
   $('#nas-path').hidden = !dir;
   $('#nas-dir').textContent = dir;
-  $('#nas-when').textContent = '';
   $('#nas-check').hidden = !dir;
   if (!dir) {
+    $('#nas-when').textContent = '';
     status.textContent = 'Noch kein NAS-Ordner eingestellt.';
     $('#nas-settings').hidden = false;
     $('#nas-settings').textContent = 'NAS-Ordner in den Einstellungen festlegen';
     return;
   }
-  $('#nas-settings').hidden = true;
-  status.textContent = 'Prüfe NAS …';
-  $('#nas-check').disabled = true;
+  setBusy($('#nas-check'), true);
+  const done = showLoading(() => {
+    if (seq !== nasCheckSeq) return; // eine neuere Prüfung hat schon übernommen
+    status.className = 'nas-status';
+    status.textContent = 'Prüfe NAS …';
+    $('#nas-when').textContent = '';
+    $('#nas-settings').hidden = true;
+    $('#nas-check').disabled = true;
+  });
   let res;
   try {
     res = await api('/api/archive/check', { archiveDir: dir });
   } catch (err) { res = { error: err.message }; }
+  await done();
   if (seq !== nasCheckSeq) return;
+  setBusy($('#nas-check'), false);
   $('#nas-check').disabled = false;
+  status.className = 'nas-status';
   $('#nas-when').textContent = `geprüft um ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
   status.classList.add(res.ok ? (res.foreign?.length ? 'warn' : 'ok') : 'error');
   // Fast gleich heißende Kameraordner zuerst: Das ist kein fremder Ordner, nur
@@ -209,7 +241,7 @@ function shortList(names, max = 5) {
   const head = names.slice(0, max).join(', ');
   return names.length > max ? `${head} und ${names.length - max} weitere` : head;
 }
-$('#nas-check').onclick = checkNAS;
+$('#nas-check').onclick = () => { if (!isBusy($('#nas-check'))) checkNAS(); };
 
 // --- Sync-Vorschau ---
 // Läuft nur auf Knopfdruck: Bei vielen Ordnern übers Netz dauert das Durchlaufen.
@@ -240,26 +272,36 @@ async function streamLines(path, body, onLine) {
 }
 
 async function previewSync() {
-  const seq = ++syncSeq;
   const btn = $('#sync-preview'), status = $('#sync-status'), list = $('#sync-folders');
-  btn.disabled = true;
-  status.className = 'sync-status';
-  status.textContent = 'Vergleiche Arbeitsordner und NAS …';
-  list.hidden = true;
+  if (isBusy(btn)) return; // vor ++syncSeq: sonst hielte sich der laufende Vergleich für veraltet
+  setBusy(btn, true);
+  const seq = ++syncSeq;
+  let shown = false;
+  const done = showLoading(() => {
+    shown = true;
+    btn.disabled = true;
+    status.className = 'sync-status';
+    status.textContent = 'Vergleiche Arbeitsordner und NAS …';
+    list.hidden = true;
+  });
   let res;
   try {
     // Zwischenstände zeigen, wie weit er ist – bei einem großen Archiv dauert das.
     res = await streamLines('/api/archive/preview', {}, (line) => {
-      if (!line.progress || seq !== syncSeq) return;
+      if (!line.progress || !shown || seq !== syncSeq) return;
       const { local, nas } = line.progress;
       status.textContent = `Vergleiche Arbeitsordner und NAS … ${plural(local, 'Ordner', 'Ordner')} lokal`
         + (nas ? `, ${nas.toLocaleString('de-DE')} auf dem NAS gelesen` : ' gelesen');
     });
     if (!res?.done) throw new Error('Verbindung zum Server abgebrochen – nochmal versuchen.');
   } catch (err) { res = { error: err.message }; }
+  await done();
   if (seq !== syncSeq) return;
+  setBusy(btn, false);
   btn.disabled = false;
   btn.textContent = 'Neu berechnen';
+  status.className = 'sync-status';
+  list.hidden = true;
   if (res.error) {
     status.classList.add('error');
     status.textContent = res.error;
@@ -417,13 +459,17 @@ $('#camera-search').addEventListener('keydown', (e) => {
 });
 $('#settings').onsubmit = async (e) => {
   e.preventDefault();
+  if (saving) return;
   const f = e.target;
   const cameras = {};
   document.querySelectorAll('#cam-rows .cam-row').forEach((row) => {
     const m = row.querySelector('.cam-model').value.trim();
     if (m) cameras[m] = row.querySelector('.cam-name').value.trim();
   });
-  setSaveState('saving');
+  $('#save').disabled = $('#discard').disabled = true; // sofort: kein zweites Speichern
+  saving = true;
+  dirtyWhileSaving = false;
+  const done = showLoading(() => setSaveState('saving'));
   try {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
@@ -431,12 +477,18 @@ $('#settings').onsubmit = async (e) => {
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value, nasSync: f.nasSync.checked,
     });
+    await done();
+    saving = false;
     f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
     updateNASTab();
-    setSaveState('clean');
+    setSaveState(dirtyWhileSaving ? 'dirty' : 'clean');
     // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
     if (lastPlan) applyEvents(() => {});
-  } catch (err) { setSaveState('error', `Nicht gespeichert: ${err.message}`); }
+  } catch (err) {
+    await done();
+    saving = false;
+    setSaveState('error', `Nicht gespeichert: ${err.message}`);
+  }
 };
 // Strg+S speichert, wie in Desktop-Programmen gewohnt.
 document.addEventListener('keydown', (e) => {
@@ -1235,7 +1287,7 @@ function renderNASLine(plan) {
   $('#nas-line').title = tip.length ? tip.join(' – ').replace(/^./, (c) => c.toUpperCase()) : '';
 }
 // Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
-$('#nas-retry').onclick = () => { if (!$('#scan').disabled) $('#scan').click(); };
+$('#nas-retry').onclick = () => $('#scan').click(); // der Knopf sperrt sich selbst, solange er liest
 $('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = !e.target.checked; });
 
 function renderPlan(plan) {
@@ -1260,10 +1312,14 @@ function renderPlan(plan) {
 
 $('#scan').onclick = async () => {
   const btn = $('#scan');
-  btn.disabled = true;
-  btn.textContent = 'Lese Karte …';
-  $('#scan-info').classList.remove('error');
-  $('#scan-info').textContent = 'Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.';
+  if (isBusy(btn)) return;
+  setBusy(btn, true);
+  const done = showLoading(() => {
+    btn.disabled = true;
+    btn.classList.add('busy'); // zeigt "Lese Karte …" – gleich breit, siehe .swap
+    $('#scan-info').classList.remove('error');
+    $('#scan-info').textContent = 'Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.';
+  });
   $('#progress').hidden = true;
   showError('#sum-error', '');
   skipped.clear();
@@ -1272,7 +1328,9 @@ $('#scan').onclick = async () => {
   try {
     const t0 = performance.now();
     const plan = await api('/api/scan', planBody({ source: $('#source').value.trim() }));
-    const ms = performance.now() - t0;
+    const ms = performance.now() - t0; // vor done(): die Mindestanzeigezeit zählt nicht zum Lesen
+    await done();
+    $('#scan-info').classList.remove('error');
     const took = ms < 1000 ? 'unter 1 s' : `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`;
     let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden (in ${took} gelesen).`;
     if (plan.unreadable) info += ` ${plural(plan.unreadable, 'Eintrag', 'Einträge')} nicht lesbar – Karte oder Lesegerät prüfen, sonst fehlen Fotos.`;
@@ -1284,12 +1342,14 @@ $('#scan').onclick = async () => {
     }
     $('#scan-info').textContent = info;
   } catch (err) {
+    await done();
     $('#scan-info').textContent = err.message;
     $('#scan-info').classList.add('error');
     $('#preview').hidden = true;
   } finally {
+    setBusy(btn, false);
     btn.disabled = false;
-    btn.textContent = 'Karte einlesen';
+    btn.classList.remove('busy');
   }
 };
 
