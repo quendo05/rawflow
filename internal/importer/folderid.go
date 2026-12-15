@@ -77,7 +77,7 @@ func EnsureFolderID(workDir string) (string, error) {
 	}
 	data, _ := json.MarshalIndent(d, "", "  ")
 	path := filepath.Join(workDir, FolderIDFile)
-	if err := writeFileAtomic(path, data); err != nil {
+	if err := WriteFileAtomic(path, data); err != nil {
 		return "", fmt.Errorf("Kennung des Arbeitsordners anlegen: %w", err)
 	}
 	hide(path)
