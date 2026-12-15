@@ -70,10 +70,7 @@ func TestDeletedOnlyInSameWorkDir(t *testing.T) {
 	}
 	h := &History{}
 	p := BuildPlan(items, cfg, Options{History: h})
-	job := Start(p, h, "K1")
-	for job.Snapshot().Running {
-		time.Sleep(10 * time.Millisecond)
-	}
+	runJobWith(t, p, h, "K1")
 	if ReadFolderID(cfg.WorkDir) == "" || h.Len() != 1 {
 		t.Fatalf("Import hat keine Kennung angelegt oder nichts eingetragen: %d", h.Len())
 	}
@@ -133,11 +130,7 @@ func TestImportNeedsFolderID(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &History{}
-	job := Start(BuildPlan(items, cfg, Options{History: h}), h, "K1")
-	for job.Snapshot().Running {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if pr := job.Snapshot(); pr.Copied != 0 || len(pr.Errors) == 0 || h.Len() != 0 {
+	if pr := runJobWith(t, BuildPlan(items, cfg, Options{History: h}), h, "K1"); pr.Copied != 0 || len(pr.Errors) == 0 || h.Len() != 0 {
 		t.Errorf("Import ohne Kennung: %+v, %d Einträge", pr, h.Len())
 	}
 }
