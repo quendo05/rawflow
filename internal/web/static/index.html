@@ -148,6 +148,18 @@
         <ul id="sync-errors" class="errors"></ul>
       </div>
     </div>
+    <div class="panel" id="free-panel" hidden>
+      <div class="panel-head"><h2>Lokal Platz schaffen</h2></div>
+      <div class="panel-body">
+        <p id="free-intro" class="sync-status"></p>
+        <div id="free-list" class="delete-list" hidden></div>
+        <div id="free-actions" class="sync-actions" hidden>
+          <button type="button" id="free-start" class="warn">Lokal löschen</button>
+          <span id="free-selection" class="muted num"></span>
+        </div>
+        <p class="hint">Vor dem Löschen liest rawflow jede Datei lokal und auf dem NAS und vergleicht beide per SHA-256 mit dem Stand beim Sync. Gelöscht wird endgültig, nicht in den Papierkorb. Neu importierte Fotos in einem freigegebenen Event verhalten sich danach ganz normal.</p>
+      </div>
+    </div>
   </section>
 
   <section id="tab-settings" hidden>
