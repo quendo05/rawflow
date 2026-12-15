@@ -46,7 +46,7 @@ type Server struct {
 	card   string          // Karte des letzten Scans (siehe cardID)
 	job    *importer.Job
 	sync   *archive.SyncJob // Sync oder Löschen; läuft nie gleichzeitig mit job
-	del    deleteView       // Lösch-Liste der letzten Vorschau
+	view   previewView      // Dateilisten der letzten Vorschau (für die Vorschaubilder)
 
 	nasMu sync.Mutex // eigenes Schloss: Das NAS zu lesen kann dauern, s.mu soll frei bleiben
 	nas   nasEvents
@@ -113,10 +113,11 @@ func (s *Server) planWithNAS(ctx context.Context, items []importer.Item, cfg con
 
 // New baut den HTTP-Handler mit allen Routen. hist und proto dürfen nil sein.
 func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol) http.Handler {
-	// Scan-Nummern starten bei der aktuellen Zeit, nicht bei 0: Sonst hätten nach
-	// einem Neustart andere Fotos dieselbe Vorschau-Adresse wie vorher, und der
-	// Browser würde alte Bilder aus seinem Cache zeigen.
-	s := &Server{cfg: cfg, hist: hist, proto: proto, scanID: int(time.Now().Unix())}
+	// Scan- und Vorschau-Nummern starten bei der aktuellen Zeit, nicht bei 0:
+	// Sonst hätten nach einem Neustart andere Fotos dieselbe Vorschaubild-Adresse
+	// wie vorher, und der Browser würde alte Bilder aus seinem Cache zeigen.
+	now := int(time.Now().UnixMilli()) // Millisekunden: auch viele Vorschauen holen die Zeit nicht ein
+	s := &Server{cfg: cfg, hist: hist, proto: proto, scanID: now, view: previewView{id: now}}
 	mux := http.NewServeMux()
 	// Seit Go 1.22 kann der ServeMux Methoden + Pfade matchen ("GET /api/...").
 	mux.HandleFunc("GET /api/config", s.getConfig)
@@ -272,17 +273,21 @@ func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 // Anfrage – darum immer 200.
 type syncPreview struct {
 	archive.Preview
-	PreviewID int    `json:"previewId,omitempty"` // für die Vorschaubilder der Lösch-Liste
+	PreviewID int    `json:"previewId,omitempty"` // für die Vorschaubilder (Lösch-Liste und Sync)
 	Error     string `json:"error,omitempty"`
 	Done      bool   `json:"done"`
 }
 
-// deleteView merkt sich die Lösch-Liste der letzten Vorschau – nur für die
-// Vorschaubilder (/api/archive/thumb), die per Nummer statt per Pfad gehen.
-type deleteView struct {
+// previewView merkt sich die Dateilisten der letzten Vorschau – nur für die
+// Vorschaubilder (/api/archive/thumb), die per Nummer statt per Pfad gehen:
+// die Lösch-Liste (auf dem NAS) und die Dateien, die der Sync anfasst (lokal,
+// der Reihe nach aus Folders[].Changes[]).
+type previewView struct {
 	id    int
-	dir   string // NAS-Ordner, aus dem die Liste stammt
-	files []archive.DeleteFile
+	dir   string // NAS-Ordner, aus dem die Listen stammen
+	work  string // Arbeitsordner
+	del   []archive.DeleteFile
+	local []string
 }
 
 // syncProgress sind die Zeilen davor: wie viele Fotoordner schon gelesen sind.
@@ -332,8 +337,14 @@ func (s *Server) postSyncPreview(w http.ResponseWriter, r *http.Request) {
 			res = syncPreview{Error: err.Error(), Done: true}
 		} else {
 			s.mu.Lock()
-			s.del = deleteView{id: s.del.id + 1, dir: filepath.Clean(cfg.ArchiveDir), files: p.Delete}
-			res.PreviewID = s.del.id
+			var local []string
+			for _, f := range p.Folders {
+				for _, c := range f.Changes {
+					local = append(local, c.Path)
+				}
+			}
+			s.view = previewView{id: s.view.id + 1, dir: filepath.Clean(cfg.ArchiveDir), work: filepath.Clean(cfg.WorkDir), del: p.Delete, local: local}
+			res.PreviewID = s.view.id
 			s.mu.Unlock()
 		}
 		result <- res
@@ -500,13 +511,22 @@ func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
 			path = it.Dest
 		}
 	}
+	serveThumb(w, r, path, it.Orientation)
+}
+
+// serveThumb schickt das eingebettete Vorschaubild von path, aufrecht gedreht.
+// Die Adressen enthalten immer eine Scan- bzw. Vorschau-Nummer: gleiche Adresse
+// = gleiche Datei, der Browser darf also cachen.
+func serveThumb(w http.ResponseWriter, r *http.Request, path string, orientation int) {
 	b, err := meta.Thumbnail(path)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	if up, err := meta.Upright(b, orientation); err == nil {
+		b = up
+	}
 	w.Header().Set("Content-Type", "image/jpeg")
-	// Gleiche Scan-Nummer + Index = gleiche Datei, der Browser darf also cachen.
 	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
 	_, _ = w.Write(b)
 }
@@ -624,27 +644,34 @@ func (s *Server) postDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.sync.Status())
 }
 
-// getArchiveThumb liefert das Vorschaubild einer Datei aus der Lösch-Liste.
-// Nur per Nummer (?p=…&i=…), nie per Pfad – wie getThumb. Gelesen wird nur.
+// getArchiveThumb liefert das Vorschaubild einer Datei aus der letzten Vorschau:
+// aus der Lösch-Liste (auf dem NAS) oder mit side=local eine, die der Sync
+// anfasst (im Arbeitsordner). Nur per Nummer (?p=…&i=…), nie per Pfad – wie
+// getThumb. Gelesen wird nur.
 func (s *Server) getArchiveThumb(w http.ResponseWriter, r *http.Request) {
 	id, err1 := strconv.Atoi(r.URL.Query().Get("p"))
 	i, err2 := strconv.Atoi(r.URL.Query().Get("i"))
 	s.mu.Lock()
-	v := s.del
+	v := s.view
 	s.mu.Unlock()
-	if err1 != nil || err2 != nil || id != v.id || i < 0 || i >= len(v.files) ||
-		!strings.EqualFold(v.dir, filepath.Clean(s.cfg.Get().ArchiveDir)) {
+	cfg := s.cfg.Get()
+	// side=local: eine Datei, die der Sync anfasst (im Arbeitsordner); sonst
+	// eine aus der Lösch-Liste (auf dem NAS).
+	base, paths := v.work, v.local
+	if r.URL.Query().Get("side") != "local" {
+		base, paths = v.dir, make([]string, len(v.del))
+		for k, d := range v.del {
+			paths[k] = d.Path
+		}
+	}
+	if err1 != nil || err2 != nil || id != v.id || i < 0 || i >= len(paths) ||
+		!strings.EqualFold(v.dir, filepath.Clean(cfg.ArchiveDir)) || !strings.EqualFold(v.work, filepath.Clean(cfg.WorkDir)) {
 		http.NotFound(w, r)
 		return
 	}
-	b, err := meta.Thumbnail(filepath.Join(v.dir, v.files[i].Path))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
-	_, _ = w.Write(b)
+	path := filepath.Join(base, paths[i])
+	info, _ := meta.Read(path) // nur die Drehung; ohne EXIF bleibt das Bild, wie es ist
+	serveThumb(w, r, path, info.Orientation)
 }
 
 func (s *Server) getSyncStatus(w http.ResponseWriter, r *http.Request) {
