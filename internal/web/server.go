@@ -34,9 +34,10 @@ var staticFS embed.FS
 
 // Server hält den Zustand zwischen den Requests: letzter Scan und laufender Job.
 type Server struct {
-	cfg  *config.Store
-	hist *importer.History  // was schon einmal importiert wurde (nil = keine Historie)
-	exif importer.MetaCache // Aufnahmezeiten im Arbeitsordner, damit Neuplanen schnell bleibt
+	cfg   *config.Store
+	hist  *importer.History  // was schon einmal importiert wurde (nil = keine Historie)
+	proto *archive.Protocol  // was der Sync aufs NAS gebracht hat (nil = keins)
+	exif  importer.MetaCache // Aufnahmezeiten im Arbeitsordner, damit Neuplanen schnell bleibt
 
 	mu     sync.Mutex
 	items  []importer.Item // Ergebnis des letzten Scans
@@ -44,6 +45,7 @@ type Server struct {
 	scanID int             // zählt Scans hoch, damit der Browser Vorschaubilder cachen kann
 	card   string          // Karte des letzten Scans (siehe cardID)
 	job    *importer.Job
+	sync   *archive.SyncJob // läuft nie gleichzeitig mit job
 
 	nasMu sync.Mutex // eigenes Schloss: Das NAS zu lesen kann dauern, s.mu soll frei bleiben
 	nas   nasEvents
@@ -108,18 +110,21 @@ func (s *Server) planWithNAS(ctx context.Context, items []importer.Item, cfg con
 	return plan
 }
 
-// New baut den HTTP-Handler mit allen Routen. hist darf nil sein.
-func New(cfg *config.Store, hist *importer.History) http.Handler {
+// New baut den HTTP-Handler mit allen Routen. hist und proto dürfen nil sein.
+func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol) http.Handler {
 	// Scan-Nummern starten bei der aktuellen Zeit, nicht bei 0: Sonst hätten nach
 	// einem Neustart andere Fotos dieselbe Vorschau-Adresse wie vorher, und der
 	// Browser würde alte Bilder aus seinem Cache zeigen.
-	s := &Server{cfg: cfg, hist: hist, scanID: int(time.Now().Unix())}
+	s := &Server{cfg: cfg, hist: hist, proto: proto, scanID: int(time.Now().Unix())}
 	mux := http.NewServeMux()
 	// Seit Go 1.22 kann der ServeMux Methoden + Pfade matchen ("GET /api/...").
 	mux.HandleFunc("GET /api/config", s.getConfig)
 	mux.HandleFunc("POST /api/config", s.postConfig)
 	mux.HandleFunc("POST /api/archive/check", s.postArchiveCheck)
 	mux.HandleFunc("POST /api/archive/preview", s.postSyncPreview)
+	mux.HandleFunc("POST /api/archive/sync", s.postSync)
+	mux.HandleFunc("GET /api/archive/sync/status", s.getSyncStatus)
+	mux.HandleFunc("POST /api/archive/sync/cancel", s.postSyncCancel)
 	mux.HandleFunc("GET /api/cameras", s.getCameras)
 	mux.HandleFunc("GET /api/drives", s.getDrives)
 	mux.HandleFunc("POST /api/scan", s.postScan)
@@ -309,7 +314,7 @@ func (s *Server) postSyncPreview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()                  // endet, wenn die Seite die Anfrage schließt
 	result := make(chan syncPreview, 1) // gepuffert: die Goroutine endet auch, wenn keiner mehr liest
 	go func() {
-		p, err := archive.SyncPreview(ctx, cfg, &prog)
+		p, err := archive.SyncPreview(ctx, cfg, s.proto, &prog)
 		res := syncPreview{Preview: p, Done: true}
 		if err != nil {
 			res = syncPreview{Error: err.Error(), Done: true}
@@ -499,8 +504,8 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	cfg, opt := s.cfg.Get(), s.options(req)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.job != nil && s.job.Snapshot().Running {
-		writeErr(w, http.StatusConflict, "Es läuft bereits ein Import")
+	if msg := s.busy(); msg != "" {
+		writeErr(w, http.StatusConflict, msg)
 		return
 	}
 	if len(s.items) == 0 {
@@ -519,6 +524,73 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.job = importer.Start(plan, s.hist, s.card)
 	writeJSON(w, s.job.Snapshot())
+}
+
+// busy sagt, ob schon ein Import oder Sync läuft (s.mu muss gesperrt sein).
+// Beide gleichzeitig ginge schief: Der Sync läse halb kopierte Importe.
+func (s *Server) busy() string {
+	switch {
+	case s.job != nil && s.job.Snapshot().Running:
+		return "Es läuft bereits ein Import"
+	case s.sync != nil && s.sync.Status().Running:
+		return "Es läuft bereits ein Sync"
+	}
+	return ""
+}
+
+type syncRequest struct {
+	Folders []string `json:"folders"` // angehakte Fotoordner, wie in der Vorschau
+}
+
+// postSync startet den Sync für die angehakten Ordner. Er rechnet den Abgleich
+// selbst neu – die Vorschau im Browser kann veraltet sein.
+func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
+	var req syncRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	cfg := s.cfg.Get()
+	if !cfg.NASSync {
+		writeErr(w, http.StatusBadRequest, "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.")
+		return
+	}
+	if len(req.Folders) == 0 {
+		writeErr(w, http.StatusBadRequest, "Kein Ordner ausgewählt")
+		return
+	}
+	folders := map[string]bool{}
+	for _, f := range req.Folders {
+		folders[strings.ToLower(f)] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if msg := s.busy(); msg != "" {
+		writeErr(w, http.StatusConflict, msg)
+		return
+	}
+	s.sync = archive.StartSync(cfg, s.proto, folders)
+	writeJSON(w, s.sync.Status())
+}
+
+func (s *Server) getSyncStatus(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	job := s.sync
+	s.mu.Unlock()
+	if job == nil {
+		writeJSON(w, archive.SyncStatus{})
+		return
+	}
+	writeJSON(w, job.Status())
+}
+
+func (s *Server) postSyncCancel(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	job := s.sync
+	s.mu.Unlock()
+	if job != nil {
+		job.Cancel()
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {

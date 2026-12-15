@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/importer"
 )
 
 // StallTimeout: So lange darf beim Vergleich nichts vorangehen, dann bricht er ab.
@@ -46,17 +48,32 @@ func (p *Progress) counter(folders *atomic.Int64) func(photoFolder bool) {
 
 // SyncPreview vergleicht Arbeitsordner und NAS-Ordner und sagt, was ein Sync
 // täte (siehe Diff). Es liest nur Namen, Größen und Zeiten – auf dem NAS wird
-// nichts geschrieben, auch keine Testdatei. p (darf nil sein) zählt mit.
-func SyncPreview(ctx context.Context, cfg config.Config, p *Progress) (Preview, error) {
+// nichts geschrieben, auch keine Testdatei. proto sagt, was der Sync schon
+// gebracht hat (darf nil sein: dann wird nie verschoben); p (darf nil sein) zählt mit.
+func SyncPreview(ctx context.Context, cfg config.Config, proto *Protocol, p *Progress) (Preview, error) {
+	c, err := compare(ctx, cfg, proto, p)
+	return c.preview, err
+}
+
+// comparison ist alles, was Vorschau und Sync über beide Seiten wissen.
+type comparison struct {
+	dir        string // NAS-Ordner, bereinigt
+	local, nas Tree
+	synced     map[string]Synced // Protokoll: was der Sync gebracht hat, Pfad klein
+	preview    Preview
+}
+
+// compare liest beide Seiten und rechnet den Abgleich (Diff).
+func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progress) (comparison, error) {
 	if p == nil {
 		p = new(Progress)
 	}
 	if cfg.ArchiveDir == "" {
-		return Preview{}, ErrNotSet
+		return comparison{}, ErrNotSet
 	}
 	dir := filepath.Clean(cfg.ArchiveDir)
 	if err := ValidatePaths(dir, cfg.WorkDir); err != nil {
-		return Preview{}, err
+		return comparison{}, err
 	}
 
 	local, err := untilStalled(ctx, &p.entries, StallTimeout, func(ctx context.Context) (Tree, error) {
@@ -64,18 +81,18 @@ func SyncPreview(ctx context.Context, cfg config.Config, p *Progress) (Preview, 
 	})
 	switch {
 	case errors.Is(err, errStalled):
-		return Preview{}, fmt.Errorf("Arbeitsordner: seit %s keine Antwort mehr – ist die Platte noch angeschlossen?", dauer(StallTimeout))
+		return comparison{}, fmt.Errorf("Arbeitsordner: seit %s keine Antwort mehr – ist die Platte noch angeschlossen?", dauer(StallTimeout))
 	case errors.Is(err, fs.ErrNotExist):
-		return Preview{}, fmt.Errorf("Arbeitsordner %s nicht gefunden – ist die Platte angeschlossen?", cfg.WorkDir)
+		return comparison{}, fmt.Errorf("Arbeitsordner %s nicht gefunden – ist die Platte angeschlossen?", cfg.WorkDir)
 	case err != nil:
-		return Preview{}, fmt.Errorf("Arbeitsordner lesen: %w", err)
+		return comparison{}, fmt.Errorf("Arbeitsordner lesen: %w", err)
 	}
 	if len(local.Folders) == 0 {
-		return Preview{}, ErrNoPhotos
+		return comparison{}, ErrNoPhotos
 	}
 
 	if err := reachable(ctx, dir); err != nil {
-		return Preview{}, err
+		return comparison{}, err
 	}
 	top := ExpectedTop(cfg)
 	nas, err := untilStalled(ctx, &p.entries, StallTimeout, func(ctx context.Context) (Tree, error) {
@@ -83,15 +100,24 @@ func SyncPreview(ctx context.Context, cfg config.Config, p *Progress) (Preview, 
 	})
 	switch {
 	case errors.Is(err, errStalled):
-		return Preview{}, fmt.Errorf("%w: seit %s keine Antwort mehr vom NAS – ist es eingeschlafen oder die Verbindung weg?", ErrUnreachable, dauer(StallTimeout))
+		return comparison{}, fmt.Errorf("%w: seit %s keine Antwort mehr vom NAS – ist es eingeschlafen oder die Verbindung weg?", ErrUnreachable, dauer(StallTimeout))
 	case err != nil:
 		// Erreichbar war es eben noch (reachable) – also ein Lesefehler, etwa ein
 		// Unterordner ohne Zugriffsrecht. Das sagen wir so, statt "nicht erreichbar".
-		return Preview{}, fmt.Errorf("NAS-Ordner lesen: %w", err)
+		return comparison{}, fmt.Errorf("NAS-Ordner lesen: %w", err)
 	}
-	// Verschieben braucht das Sync-Protokoll (welche NAS-Dateien der Sync von lokal
-	// gebracht hat) – das kommt mit dem Sync. Bis dahin: nie verschieben.
-	return Diff(local, nas, nil), nil
+	// Verschieben darf der Sync nur, was er selbst gebracht hat und was seitdem
+	// unverändert auf dem NAS liegt – das sagt das Protokoll.
+	c := comparison{dir: dir, local: local, nas: nas, synced: proto.Files(importer.ReadFolderID(cfg.WorkDir), dir)}
+	ours := map[string]bool{}
+	for _, n := range nas.Files {
+		k := strings.ToLower(n.Path)
+		if s, ok := c.synced[k]; ok && s.Size == n.Size && sameTime(s.Time, n.ModTime) {
+			ours[k] = true
+		}
+	}
+	c.preview = Diff(local, nas, ours)
+	return c, nil
 }
 
 // untilStalled führt f in einer eigenen Goroutine aus und wartet, solange seen

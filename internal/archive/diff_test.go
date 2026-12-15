@@ -177,15 +177,7 @@ func TestDiffCounts(t *testing.T) {
 // write legt eine winzige Datei an (keine echten Fotos in Tests).
 func write(t *testing.T, path string, mod time.Time) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(path, mod, mod); err != nil {
-		t.Fatal(err)
-	}
+	put(t, path, "x", mod)
 }
 
 func TestReadTree(t *testing.T) {
@@ -253,13 +245,13 @@ func TestSyncPreview(t *testing.T) {
 	cfg.WorkDir, cfg.ArchiveDir = work, nas
 	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
 
-	if _, err := SyncPreview(context.Background(), cfg, nil); !errors.Is(err, ErrNoPhotos) {
+	if _, err := SyncPreview(context.Background(), cfg, nil, nil); !errors.Is(err, ErrNoPhotos) {
 		t.Errorf("leerer Arbeitsordner: %v", err)
 	}
 	write(t, filepath.Join(work, japan, "RAW", "A.RAF"), t0)
 	write(t, filepath.Join(nas, japan, "RAW", "B.RAF"), t0)
 	var prog Progress
-	p, err := SyncPreview(context.Background(), cfg, &prog)
+	p, err := SyncPreview(context.Background(), cfg, nil, &prog)
 	if err != nil || p.Copy != 1 {
 		t.Fatalf("%+v, %v", p, err)
 	}
@@ -271,11 +263,11 @@ func TestSyncPreview(t *testing.T) {
 	}
 
 	cfg.ArchiveDir = filepath.Join(nas, "fehlt")
-	if _, err := SyncPreview(context.Background(), cfg, nil); !errors.Is(err, ErrUnreachable) {
+	if _, err := SyncPreview(context.Background(), cfg, nil, nil); !errors.Is(err, ErrUnreachable) {
 		t.Errorf("fehlender NAS-Ordner: %v", err)
 	}
 	cfg.ArchiveDir = ""
-	if _, err := SyncPreview(context.Background(), cfg, nil); !errors.Is(err, ErrNotSet) {
+	if _, err := SyncPreview(context.Background(), cfg, nil, nil); !errors.Is(err, ErrNotSet) {
 		t.Errorf("kein NAS-Ordner: %v", err)
 	}
 }

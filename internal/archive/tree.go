@@ -18,6 +18,9 @@ func photoDepth(cfg config.Config) int {
 	return 3
 }
 
+// partSuffix: So heißen halbe Kopien von importer.CopyVerified.
+const partSuffix = ".part"
+
 // ReadTree liest alle Dateien in den Fotoordnern unter root: nur Namen, Größen
 // und Änderungszeiten, keine Inhalte. Lose Dateien in Kamera- und Jahresordnern
 // zählen nicht mit – der Sync fasst nur Fotoordner an. Systemdateien
@@ -87,12 +90,17 @@ func ReadTree(ctx context.Context, root string, cfg config.Config, top func(stri
 			if err != nil {
 				return err
 			}
-			t.Files = append(t.Files, FileInfo{
+			f := FileInfo{
 				Path:    rel,
 				Folder:  filepath.Join(parts[:depth]...),
 				Size:    info.Size(),
 				ModTime: info.ModTime(),
-			})
+			}
+			if strings.HasSuffix(strings.ToLower(d.Name()), partSuffix) {
+				t.Partial = append(t.Partial, f)
+			} else {
+				t.Files = append(t.Files, f)
+			}
 		}
 		return nil
 	})
