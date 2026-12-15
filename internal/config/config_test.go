@@ -50,7 +50,7 @@ func TestNASSyncDefault(t *testing.T) {
 	for _, c := range []struct {
 		json string
 		want bool
-	}{{`{"archiveDir":"N:\\Ich"}`, true}, {`{"nasSync":false}`, false}, {`{"nasSync":true}`, true}} {
+	}{{`{"archiveDir":"Z:\\Ich"}`, true}, {`{"nasSync":false}`, false}, {`{"nasSync":true}`, true}} {
 		path := filepath.Join(t.TempDir(), FileName)
 		if err := os.WriteFile(path, []byte(c.json), 0o644); err != nil {
 			t.Fatal(err)

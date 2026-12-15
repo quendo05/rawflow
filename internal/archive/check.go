@@ -42,7 +42,7 @@ func ValidatePaths(archiveDir, workDir string) error {
 		return nil
 	}
 	if !filepath.IsAbs(archiveDir) {
-		return fmt.Errorf("NAS-Ordner muss ein vollständiger Pfad sein, z. B. N:\\Fotos oder \\\\nas\\fotos: %q", archiveDir)
+		return fmt.Errorf("NAS-Ordner muss ein vollständiger Pfad sein, z. B. Z:\\Fotos oder \\\\nas\\fotos: %q", archiveDir)
 	}
 	if workDir != "" && !filepath.IsAbs(workDir) {
 		// Mit relativem Arbeitsordner ließe sich keine Überlappung erkennen.
