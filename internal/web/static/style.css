@@ -287,6 +287,8 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .badge.act-doppelt { color: var(--muted); }
 .sync-rest { margin: 0; padding: 8px 16px; font-size: 13px; }
 .sync-folder summary .sync-pick { margin-right: 4px; }
+/* Abgewählt: alles außer dem Häkchen tritt zurück – der Ordner wird nicht gesynct. */
+.sync-folder:has(> summary .sync-pick:not(:checked)) summary > :not(.sync-pick) { opacity: .45; }
 .sync-all { min-height: 40px; margin: 0; padding: 4px 16px 4px 36px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
 /* Kamerazeile: Modell und Ordnername in einer Box, getrennt durch eine Linie.
