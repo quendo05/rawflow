@@ -493,7 +493,7 @@ function renderDelete(res) {
     if (d.emptied) groups.get(gk).subs.add(emptiedSub(d) || 'Ordner');
     groups.get(gk).files.push({ ...d, i });
   });
-  for (const g of groups.values()) g.shots = groupShots(g.files, (d) => d.path);
+  for (const g of groups.values()) g.shots = groupShots(g.files, (d) => d.path.slice(d.nasFolder.length + 1));
   delTotal = [...groups.values()].reduce((n, g) => n + g.shots.length, 0);
   const pre = !!config?.deletePreselect;
   let html = groups.size + (empty.length ? 1 : 0) > 1 ? '<label class="check sync-all"><input type="checkbox" id="delete-all"> Alle</label>' : '';
@@ -747,8 +747,9 @@ function syncTiles(f) {
     const actions = [...new Set(s.files.map((c) => c.action))].filter((a) => a !== 'kopieren');
     const title = s.files.map((c) => `${ACTION_LABEL[c.action]}: ${c.path.slice(f.folder.length + 1)} · ${fmtBytes(c.size)}`
       + (c.from ? ` (${c.action === 'doppelt' ? 'liegt schon in' : 'aus'} ${origin(c)})` : '')).join('\n');
-    // Unterordner nur zeigen, wenn es nicht der normale Fotoordner (RAW) ist – in eigener Zeile.
-    const sub = s.dir.toLowerCase() !== (config?.photoFolder || 'RAW').toLowerCase() ? s.dir || '(direkt im Ordner)' : '';
+    // Unterordner nur zeigen, wenn er etwas sagt – nicht beim Fotoordner (RAW) und
+    // nicht bei Videos im Videoordner (das zeigt schon das Symbol). In eigener Zeile.
+    const sub = s.dir.toLowerCase() === homeDir(s.video) ? '' : s.dir || '(direkt im Ordner)';
     return tileHTML(s, s.img && `/api/archive/thumb?p=${syncView}&i=${s.img.ti}&side=local`, {
       title,
       after: (sub ? `<div class="tile-sub">${esc(sub)}</div>` : '')
@@ -1291,7 +1292,7 @@ function folderRow(node, depth) {
 const willCopy = (f) => f.status === 'neu' || f.status === 'konflikt';
 
 // Die Aufnahmen eines Tages, nach Namen sortiert.
-const dayShots = (day) => groupShots(day.files, (f) => f.name).sort((a, b) => a.base.localeCompare(b.base));
+const dayShots = (day) => groupShots(day.files, (f) => f.name);
 
 // Fotos zählen statt Dateien: RAW + JPG desselben Bildes ist ein Foto.
 function countDay(day) {
@@ -1407,7 +1408,9 @@ function dayRow(day, depth) {
 // --- Kacheln (Import, Sync und Löschen sehen gleich aus) ---
 // groupShots: RAW + JPG mit gleichem Namen im selben Unterordner sind dasselbe
 // Foto → eine Kachel ("DSCF1234 · RAF+JPG"); Videos bleiben eigene Kacheln.
-// pathOf liefert den Pfad (oder nur den Namen) einer Datei. Jede Aufnahme:
+// Sortiert nach Namen, also in Aufnahmereihenfolge – Videos stehen zwischen den
+// Fotos, egal in welchem Unterordner sie liegen. pathOf liefert den Pfad (oder
+// nur den Namen) einer Datei, relativ zum Eventordner. Jede Aufnahme:
 // { base, dir, exts, files, img (Datei fürs Vorschaubild: JPG vor RAW), video }.
 function groupShots(files, pathOf) {
   const shots = new Map();
@@ -1423,7 +1426,8 @@ function groupShots(files, pathOf) {
     g.files.push(f);
     g.exts.push(name.slice(dot + 1).toUpperCase());
   }
-  return [...shots.values()].map((g) => ({
+  const odd = (g) => g.dir.toLowerCase() !== homeDir(false); // gleicher Name: der Fotoordner zuerst, dann z. B. Export
+  return [...shots.values()].sort((a, b) => a.base.localeCompare(b.base) || odd(a) - odd(b)).map((g) => ({
     ...g,
     exts: g.exts.join('+'),
     // Begleitdateien (XMP, AAE …) haben kein Bild – nur JPG oder RAW taugen. HEIF
@@ -1432,6 +1436,13 @@ function groupShots(files, pathOf) {
       || g.files.find((f) => f.kind === 'raw') || g.files.find((f) => f.kind === 'jpeg'),
     video: g.files.some((f) => f.kind === 'video'),
   }));
+}
+
+// homeDir: wohin rawflow Fotos bzw. Videos eines Events legt (klein geschrieben).
+// Leer eingestellt = direkt in den Eventordner bzw. zu den Fotos.
+function homeDir(video) {
+  const photo = (config?.photoFolder ?? 'RAW').toLowerCase();
+  return video ? (config?.videoFolder ?? 'Video').toLowerCase() || photo : photo;
 }
 
 // tileHTML: eine Kachel. url: Adresse des Vorschaubilds (der Server dreht es
