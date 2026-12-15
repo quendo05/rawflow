@@ -18,21 +18,26 @@ import (
 
 // SyncStatus ist der Zustand eines Syncs, den die UI abfragt.
 type SyncStatus struct {
-	Running    bool     `json:"running"`
-	Finished   bool     `json:"finished"`
-	Cancelled  bool     `json:"cancelled"`
-	Comparing  bool     `json:"comparing"` // liest noch beide Seiten
-	Total      int      `json:"total"`     // Dateien, die der Sync anfasst
-	Done       int      `json:"done"`
-	Bytes      int64    `json:"bytes"` // lokal gelesen (kopieren, prüfen)
-	TotalBytes int64    `json:"totalBytes"`
-	Current    string   `json:"current"`
-	Copied     int      `json:"copied"`
-	Replaced   int      `json:"replaced"`
-	Moved      int      `json:"moved"`
-	Skipped    int      `json:"skipped"` // doppelt, schon gleich auf dem NAS
-	Seconds    float64  `json:"seconds"` // Laufzeit bisher, nach dem Ende die Dauer
-	Errors     []string `json:"errors,omitempty"`
+	Running    bool   `json:"running"`
+	Finished   bool   `json:"finished"`
+	Cancelled  bool   `json:"cancelled"`
+	Comparing  bool   `json:"comparing"` // liest noch beide Seiten
+	Total      int    `json:"total"`     // Dateien, die der Sync anfasst
+	Done       int    `json:"done"`
+	Bytes      int64  `json:"bytes"` // lokal gelesen (kopieren, prüfen)
+	TotalBytes int64  `json:"totalBytes"`
+	Current    string `json:"current"`
+	Copied     int    `json:"copied"`
+	Replaced   int    `json:"replaced"`
+	Moved      int    `json:"moved"`
+	Skipped    int    `json:"skipped"` // doppelt, schon gleich auf dem NAS
+	// Löschen (StartDelete) nutzt denselben Job:
+	Deleting       bool     `json:"deleting,omitempty"`
+	Deleted        int      `json:"deleted"`
+	Kept           int      `json:"kept"`           // nicht gelöscht, weil sich seit dem Abgleich etwas geändert hat
+	FoldersRemoved int      `json:"foldersRemoved"` // leere Ordner weggeräumt
+	Seconds        float64  `json:"seconds"`        // Laufzeit bisher, nach dem Ende die Dauer
+	Errors         []string `json:"errors,omitempty"`
 }
 
 // SyncJob ist ein laufender oder fertiger Sync.
@@ -122,6 +127,28 @@ func (j *SyncJob) run(ctx context.Context, cfg config.Config, proto *Protocol, f
 			j.fail("Sync-Protokoll speichern: %v", err)
 		}
 	}()
+	// Mit welchem Arbeitsordner gesynct wurde: Löschen schlägt nur vor, solange es derselbe ist.
+	proto.SetWorkPath(workID, c.dir, filepath.Clean(cfg.WorkDir))
+
+	// Ordner, aus denen verschoben wurde, am Ende wegräumen, wenn sie leer sind
+	// (Ordner umbenannt) – auch nach Abbruch. Nie über den Fotoordner hinaus.
+	nasFolder := map[string]string{}
+	for _, n := range c.nas.Files {
+		nasFolder[strings.ToLower(n.Path)] = n.Folder
+	}
+	renameTo := map[string]string{} // umbenannter NAS-Fotoordner (klein) → neuer Name
+	for _, r := range c.preview.Renamed {
+		renameTo[strings.ToLower(r.From)] = r.To
+	}
+	movedFrom := map[string]string{} // Ordner (klein) → [Ordner, Fotoordner]
+	var movedDirs [][2]string
+	defer func() {
+		for _, m := range movedDirs {
+			if _, err := pruneUp(root, m[0], m[1]); err != nil {
+				j.fail("%s aufräumen: %v", m[0], err)
+			}
+		}
+	}()
 
 	tasks := plan(c, folders)
 	var total int64
@@ -160,6 +187,13 @@ func (j *SyncJob) run(ctx context.Context, cfg config.Config, proto *Protocol, f
 		}
 		if gone != "" {
 			proto.Forget(workID, c.dir, gone) // verschoben: die alte Stelle gibt es nicht mehr
+			if from := nasFolder[strings.ToLower(gone)]; renameTo[strings.ToLower(from)] != "" {
+				proto.RecordRename(workID, c.dir, from, renameTo[strings.ToLower(from)])
+			}
+			if d := filepath.Dir(gone); movedFrom[strings.ToLower(d)] == "" {
+				movedFrom[strings.ToLower(d)] = d
+				movedDirs = append(movedDirs, [2]string{d, nasFolder[strings.ToLower(gone)]})
+			}
 		}
 		if rec != nil {
 			proto.Record(workID, c.dir, *rec)

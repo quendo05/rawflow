@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -108,7 +109,8 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 	}
 	// Verschieben darf der Sync nur, was er selbst gebracht hat und was seitdem
 	// unverändert auf dem NAS liegt – das sagt das Protokoll.
-	c := comparison{dir: dir, local: local, nas: nas, synced: proto.Files(importer.ReadFolderID(cfg.WorkDir), dir)}
+	workID := importer.ReadFolderID(cfg.WorkDir)
+	c := comparison{dir: dir, local: local, nas: nas, synced: proto.Files(workID, dir)}
 	ours := map[string]bool{}
 	for _, n := range nas.Files {
 		k := strings.ToLower(n.Path)
@@ -116,7 +118,20 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 			ours[k] = true
 		}
 	}
-	c.preview = Diff(local, nas, ours)
+	c.preview = diff(local, nas, ours, proto.Renames(workID, dir))
+	// Leere Ordner nur vorschlagen, wenn auf dem NAS wirklich nichts darin liegt
+	// (der Abgleich übersieht Systemdateien und Verknüpfungen).
+	var empty []string
+	for _, f := range c.preview.EmptyFolders {
+		if ok, _ := emptyish(os.DirFS(dir), filepath.ToSlash(f)); ok {
+			empty = append(empty, f)
+		}
+	}
+	c.preview.EmptyFolders = empty
+	if wp := proto.WorkPath(workID, dir); wp != "" && !strings.EqualFold(wp, filepath.Clean(cfg.WorkDir)) && len(c.preview.Delete) > 0 {
+		c.preview.Delete = nil
+		c.preview.DeleteBlocked = fmt.Sprintf("Der letzte Sync lief mit dem Arbeitsordner %s. Was lokal gelöscht ist, schlägt rawflow erst nach einem Sync mit dem jetzigen Arbeitsordner zum Löschen vor.", wp)
+	}
 	return c, nil
 }
 
