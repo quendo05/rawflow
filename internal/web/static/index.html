@@ -224,6 +224,16 @@
     </form>
   </section>
 </main>
-<script src="app.js"></script>
+<dialog id="confirm" class="confirm" aria-labelledby="confirm-text">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <ul id="confirm-list" class="confirm-list mono"></ul>
+      <div class="confirm-actions">
+        <button value="cancel" autofocus>Abbrechen</button>
+        <button value="ok" id="confirm-ok" class="warn"></button>
+      </div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
 </body>
 </html>
