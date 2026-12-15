@@ -306,6 +306,19 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .sync-folder:has(> summary .sync-pick:not(:checked)) summary > :not(.pick-hit),
 .sync-folder:has(> summary .sync-pick:not(:checked)) > ul { opacity: .45; }
 .sync-all { min-height: 40px; margin: 0; padding: 4px 16px 4px 36px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.delete-list { margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; }
+.delete-group + .delete-group { border-top: 1px solid var(--line); }
+.delete-head { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; padding: 4px 16px; font-size: 13px; }
+.delete-head .meta { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.delete-group .thumbs { padding: 0 16px 16px 40px; }
+.del-tile { cursor: pointer; }
+.del-tile > input { position: absolute; top: 6px; right: 6px; z-index: 1; }
+.del-tile:has(> input:not(:checked)) .thumb, .del-tile:has(> input:not(:checked)) figcaption { opacity: .45; }
+.del-tile:has(> input:checked) .thumb { outline: 2px solid var(--warn); outline-offset: -2px; }
+.delete-empty { margin: 0; padding: 0 16px 8px 40px; list-style: none; font-size: 13px; }
+.delete-empty label { min-height: 28px; margin: 0; }
+.delete-blocked { margin-top: 16px; }
+.delete-blocked p { margin: 0; }
 .sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
 /* Kamerazeile: Modell und Ordnername in einer Box, getrennt durch eine Linie.
    Das Modell ist fest (grau hinterlegt), nur der Ordnername lässt sich ändern. */
