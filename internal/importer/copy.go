@@ -97,6 +97,18 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 			j.update(func(p *Progress) { p.Errors = append(p.Errors, "Import-Historie: "+err.Error()) })
 		}
 	}()
+	// Kennung des Arbeitsordners: Die Historie merkt sich, wohin importiert wurde.
+	// Beim ersten Import legt EnsureFolderID sie an (und den Ordner dazu). Klappt
+	// das nicht (Platte weg), lieber gar nicht erst anfangen.
+	var workDir string
+	if h != nil && j.Snapshot().Total > 0 {
+		id, err := EnsureFolderID(plan.Root)
+		if err != nil {
+			j.update(func(p *Progress) { p.Errors = append(p.Errors, err.Error()) })
+			return
+		}
+		workDir = id
+	}
 	for _, it := range plan.Items {
 		if !it.Status.copied() || (it.Status == StatusDuplicate && !it.Verify) {
 			continue
@@ -115,7 +127,7 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 			// Name + Größe passen, das Datum nicht – per Hash klären.
 			same, err := sameContent(it.Src, it.Dest, countBytes)
 			if err == nil && same {
-				h.Add(card, time.Now(), it)
+				h.Add(workDir, card, time.Now(), it)
 				j.update(func(p *Progress) { p.Done++; p.Skipped++ })
 				continue
 			}
@@ -126,7 +138,7 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 
 		err := copyVerified(it.Src, it.Dest, countBytes)
 		if err == nil {
-			h.Add(card, time.Now(), it)
+			h.Add(workDir, card, time.Now(), it)
 		}
 		j.update(func(p *Progress) {
 			p.Done++

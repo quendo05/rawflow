@@ -153,7 +153,7 @@ func TestEditedPhotoRecognised(t *testing.T) {
 		{Name: "DSCF0006.JPG", Size: 3, Model: "X-T2", Date: "2024-07-13", Taken: shot.Add(time.Second), ModTime: shot},
 	}
 	h := &History{}
-	h.Add("", time.Now(), items[0]) // stand schon in der Historie – darf trotzdem nicht "gelöscht" sein
+	h.Add(mustFolderID(t, cfg.WorkDir), "", time.Now(), items[0]) // stand schon in der Historie – darf trotzdem nicht "gelöscht" sein
 	for range 2 {
 		p := BuildPlan(items, cfg, Options{History: h, Meta: mc})
 		if a := p.Items[0]; a.Status != StatusDuplicate || a.Verify || !a.Edited || a.Dest != edited {
@@ -250,7 +250,7 @@ func TestRenamedCameraStaysRecognised(t *testing.T) {
 		{Name: "DSCF0002.RAF", Size: 3, Model: "X-T2", Date: "2024-07-13", Taken: shot, ModTime: shot},
 	}
 	h := &History{}
-	h.Add("", time.Now(), items[0])
+	h.Add(mustFolderID(t, cfg.WorkDir), "", time.Now(), items[0])
 
 	cfg.Cameras = map[string]string{} // Kamera entfernt
 	p := BuildPlan(items, cfg, Options{History: h})

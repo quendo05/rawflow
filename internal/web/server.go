@@ -416,7 +416,16 @@ func (s *Server) rememberCard(card string, items []importer.Item, plan importer.
 			imported = append(imported, it)
 		}
 	}
-	s.hist.Add(card, now, imported...)
+	// Was im Arbeitsordner gefunden wurde, gehört zu ihm: Kennung anlegen, falls
+	// es noch keine gibt (z. B. Ordner von vor der Kennung oder Datei gelöscht).
+	if len(imported) > 0 {
+		id, err := importer.EnsureFolderID(plan.Root)
+		if err != nil {
+			log.Printf("Kennung des Arbeitsordners: %v", err)
+		} else {
+			s.hist.Add(id, card, now, imported...)
+		}
+	}
 	if complete {
 		s.hist.Sync(card, items, now)
 	}
