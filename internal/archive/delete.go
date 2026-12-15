@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
@@ -124,20 +123,9 @@ func pruneUp(root *os.Root, dir, stop string) (int, error) {
 // direkt an das Dateisystem. Fortschritt, Abbrechen und "es läuft schon etwas"
 // wie beim Sync (gleicher Job-Typ).
 func StartDelete(cfg config.Config, proto *Protocol, files, folders []string) *SyncJob {
-	ctx, cancel := context.WithCancel(context.Background())
-	j := &SyncJob{cancel: cancel, start: time.Now(), st: SyncStatus{Running: true, Comparing: true, Deleting: true}}
-	go func() {
-		defer cancel()
-		defer j.update(func(s *SyncStatus) {
-			s.Running, s.Finished, s.Comparing, s.Current = false, true, false, ""
-			j.end = time.Now() // update hält j.mu
-		})
+	return startJob(SyncStatus{Deleting: true}, func(ctx context.Context, j *SyncJob) {
 		j.runDelete(ctx, cfg, proto, files, folders)
-		if ctx.Err() != nil {
-			j.update(func(s *SyncStatus) { s.Cancelled = true })
-		}
-	}()
-	return j
+	})
 }
 
 func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Protocol, files, folders []string) {

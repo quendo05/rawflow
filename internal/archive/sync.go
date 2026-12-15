@@ -32,13 +32,17 @@ type SyncStatus struct {
 	Moved      int    `json:"moved"`
 	Skipped    int    `json:"skipped"` // doppelt, schon gleich auf dem NAS
 	// Löschen (StartDelete) nutzt denselben Job:
-	Deleting       bool     `json:"deleting,omitempty"`
-	Deleted        int      `json:"deleted"`
-	Kept           int      `json:"kept"`           // nicht gelöscht, weil sich seit dem Abgleich etwas geändert hat
-	FoldersRemoved int      `json:"foldersRemoved"` // leere Ordner weggeräumt
-	LocalRemoved   int      `json:"localRemoved"`   // davon auch lokal (Fotoordner, die lokal schon leer waren)
-	Seconds        float64  `json:"seconds"`        // Laufzeit bisher, nach dem Ende die Dauer
-	Errors         []string `json:"errors,omitempty"`
+	Deleting       bool `json:"deleting,omitempty"`
+	Deleted        int  `json:"deleted"`
+	Kept           int  `json:"kept"`           // nicht gelöscht, weil sich seit dem Abgleich etwas geändert hat
+	FoldersRemoved int  `json:"foldersRemoved"` // leere Ordner weggeräumt
+	LocalRemoved   int  `json:"localRemoved"`   // davon auch lokal (Fotoordner, die lokal schon leer waren)
+	// Lokal Platz schaffen (StartFree) nutzt ihn auch; Kept zählt dann Ordner:
+	Freeing    bool     `json:"freeing,omitempty"`
+	Freed      int      `json:"freed"`      // Fotoordner lokal gelöscht
+	FreedBytes int64    `json:"freedBytes"` // so viel Platz frei
+	Seconds    float64  `json:"seconds"`    // Laufzeit bisher, nach dem Ende die Dauer
+	Errors     []string `json:"errors,omitempty"`
 }
 
 // SyncJob ist ein laufender oder fertiger Sync.
@@ -77,20 +81,7 @@ func (j *SyncJob) fail(format string, args ...any) {
 // angehakten Fotoordner (Schlüssel klein geschrieben, wie in der Vorschau);
 // alles andere bleibt, wie es ist. Gelöscht wird auf dem NAS nichts.
 func StartSync(cfg config.Config, proto *Protocol, folders map[string]bool) *SyncJob {
-	ctx, cancel := context.WithCancel(context.Background())
-	j := &SyncJob{cancel: cancel, start: time.Now(), st: SyncStatus{Running: true, Comparing: true}}
-	go func() {
-		defer cancel()
-		defer j.update(func(s *SyncStatus) {
-			s.Running, s.Finished, s.Comparing, s.Current = false, true, false, ""
-			j.end = time.Now() // update hält j.mu
-		})
-		j.run(ctx, cfg, proto, folders)
-		if ctx.Err() != nil {
-			j.update(func(s *SyncStatus) { s.Cancelled = true })
-		}
-	}()
-	return j
+	return startJob(SyncStatus{}, func(ctx context.Context, j *SyncJob) { j.run(ctx, cfg, proto, folders) })
 }
 
 // syncTask ist eine Datei, die der Sync anfasst.

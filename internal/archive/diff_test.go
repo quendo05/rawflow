@@ -165,10 +165,13 @@ func TestDiffCounts(t *testing.T) {
 	if p.Copy != 1 || p.Replace != 1 || p.Bytes != 25 || len(p.Folders) != 1 {
 		t.Fatalf("Summen: %+v", p)
 	}
+	if p.LocalFolders != 1 || p.LocalFiles != 3 || p.LocalBytes != 35 {
+		t.Errorf("Arbeitsordner: %d Ordner, %d Dateien, %d Byte", p.LocalFolders, p.LocalFiles, p.LocalBytes)
+	}
 	// Ein leerer neuer Ordner taucht nicht auf: Der Sync legt keine leeren Ordner an.
 	local.Folders = append(local.Folders, filepath.Join("Fuji", "2024", "2024-08"))
-	if q := Diff(local, nas, nil); len(q.Folders) != 1 {
-		t.Errorf("leerer Ordner aufgeführt: %+v", q.Folders)
+	if q := Diff(local, nas, nil); len(q.Folders) != 1 || q.LocalFolders != 1 {
+		t.Errorf("leerer Ordner aufgeführt: %+v, %d Ordner", q.Folders, q.LocalFolders)
 	}
 	if fd := p.Folders[0]; fd.Unchanged != 1 || fd.OnlyNAS != 1 || fd.Bytes != 25 || fd.State != FolderChanged {
 		t.Errorf("Ordner: %+v", fd)
@@ -494,7 +497,7 @@ func TestDiffDelete(t *testing.T) {
 			for _, s := range tt.synced {
 				synced[strings.ToLower(s)] = true
 			}
-			p := diff(tt.local, tt.nas, synced, tt.renamed)
+			p := diff(tt.local, tt.nas, synced, tt.renamed, nil)
 			var got []string
 			for _, d := range p.Delete {
 				got = append(got, d.Path)
@@ -548,5 +551,92 @@ func TestDiffDeleteEmptiedPerSubfolder(t *testing.T) {
 	if len(p.Delete) != 2 || p.Delete[0].Path != at("JPG", "B.JPG").Path || p.Delete[0].Emptied ||
 		p.Delete[1].Path != at("RAW", "A.RAF").Path || !p.Delete[1].Emptied {
 		t.Errorf("Vorschläge %+v – erwartet JPG\\B ohne, RAW\\A mit Warnung", p.Delete)
+	}
+}
+
+func TestDiffFree(t *testing.T) {
+	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
+	herbst := filepath.Join("Fuji", "2023", "2023-10-03 Herbst")
+	a, b := f(japan, "A.RAF", 10, t0), f(japan, "B.JPG", 5, t0)
+	h := f(herbst, "H.RAF", 7, t0)
+	both := Tree{Folders: []string{japan, herbst}, Files: []FileInfo{a, b, h}}
+	all := []string{a.Path, b.Path, h.Path}
+	tests := []struct {
+		name   string
+		local  Tree
+		nas    Tree
+		synced []string // vom Sync gebracht (klein egal)
+		freed  []string // schon einmal freigegeben
+		want   []string // freigebbare Ordner, in dieser Reihenfolge
+	}{
+		{name: "alles gesynct, älteste zuerst", local: both, nas: both, synced: all, want: []string{herbst, japan}},
+		{name: "eine Datei nicht vom Sync", local: both, nas: both, synced: []string{a.Path, h.Path}, want: []string{herbst}},
+		{name: "eine Datei fehlt auf dem NAS", local: both, nas: Tree{Folders: []string{japan, herbst}, Files: []FileInfo{a, h}},
+			synced: all, want: []string{herbst}},
+		{name: "lokal bearbeitet", local: Tree{Folders: []string{japan}, Files: []FileInfo{a, f(japan, "B.JPG", 6, t0.Add(time.Hour))}},
+			nas: Tree{Folders: []string{japan}, Files: []FileInfo{a, b}}, synced: all},
+		{name: "NAS hat mehr (Lösch-Vorschlag)", local: Tree{Folders: []string{japan}, Files: []FileInfo{a}},
+			nas: Tree{Folders: []string{japan}, Files: []FileInfo{a, b}}, synced: all},
+		{name: "halbe Kopie lokal", local: Tree{Folders: []string{japan}, Files: []FileInfo{a}, Partial: []FileInfo{f(japan, "X.RAF.part", 1, t0)}},
+			nas: Tree{Folders: []string{japan}, Files: []FileInfo{a}}, synced: all},
+		{name: "freigegeben und komplett zurück", local: both, nas: both, synced: []string{h.Path}, freed: []string{a.Path, b.Path},
+			want: []string{herbst, japan}},
+		{name: "leerer Ordner", local: Tree{Folders: []string{japan}}, nas: Tree{Folders: []string{japan}, Files: []FileInfo{a}}, synced: all},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := func(paths []string) map[string]bool {
+				m := map[string]bool{}
+				for _, p := range paths {
+					m[strings.ToLower(p)] = true
+				}
+				return m
+			}
+			p := diff(tt.local, tt.nas, set(tt.synced), nil, set(tt.freed))
+			var got []string
+			for _, ff := range p.Free {
+				got = append(got, ff.Folder)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("frei: %v, erwartet %v", got, tt.want)
+			}
+		})
+	}
+	p := diff(both, both, map[string]bool{strings.ToLower(a.Path): true, strings.ToLower(b.Path): true, strings.ToLower(h.Path): true}, nil, nil)
+	if ff := p.Free[1]; ff.Files != 2 || ff.Bytes != 15 {
+		t.Errorf("Japan: %+v", ff)
+	}
+}
+
+// Freigegebene NAS-Dateien bleiben unangetastet, auch wenn ihr Ordner lokal
+// wieder auftaucht – sonst würde ein neuer Import in dasselbe Event oder ein
+// paar zurückgeholte Fotos den Rest auf dem NAS zum Löschen vorschlagen.
+func TestDiffFreedStaysOnNAS(t *testing.T) {
+	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
+	other := filepath.Join("Fuji", "2024", "2024-07-20 Japan Teil 2")
+	var nasFiles []FileInfo
+	freed := map[string]bool{}
+	for _, n := range []string{"A.RAF", "B.RAF", "C.RAF", "D.RAF"} {
+		x := f(japan, n, 10, t0)
+		nasFiles = append(nasFiles, x)
+		freed[strings.ToLower(x.Path)] = true
+	}
+	nas := Tree{Folders: []string{japan}, Files: nasFiles}
+	tests := []struct {
+		name  string
+		local Tree
+	}{
+		{"neuer Import ins freigegebene Event", Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "N.RAF", 3, t0)}}},
+		{"ein Foto zurückgeholt", Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}}},
+		{"drei Fotos in einen neuen Ordner kopiert", Tree{Folders: []string{other}, Files: []FileInfo{
+			f(other, "A.RAF", 10, t0), f(other, "B.RAF", 10, t0), f(other, "C.RAF", 10, t0)}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := diff(tt.local, nas, map[string]bool{}, nil, freed)
+			if len(p.Delete) > 0 || p.Move > 0 || len(p.Renamed) > 0 {
+				t.Errorf("Lösch-Vorschläge %v, %d verschoben, umbenannt %v", p.Delete, p.Move, p.Renamed)
+			}
+		})
 	}
 }
