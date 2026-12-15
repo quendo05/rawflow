@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -402,6 +403,10 @@ func TestDeleteEndpoint(t *testing.T) {
 	if err := os.Remove(filepath.Join(work, b)); err != nil {
 		t.Fatal(err)
 	}
+	thumb := append(append([]byte{0xFF, 0xD8}, bytes.Repeat([]byte{0xAB}, 200)...), 0xFF, 0xD9)                    // mind. 128 Byte, sonst kein Vorschaubild
+	if err := os.WriteFile(filepath.Join(work, folder, "RAW", "C.JPG"), jpegWithThumb(thumb), 0o644); err != nil { // neu: der Sync würde sie kopieren
+		t.Fatal(err)
+	}
 	lines := strings.Split(strings.TrimSpace(call("POST", "/api/archive/preview", struct{}{}).Body.String()), "\n")
 	var p struct {
 		PreviewID int `json:"previewId"`
@@ -417,6 +422,22 @@ func TestDeleteEndpoint(t *testing.T) {
 			t.Errorf("Vorschaubild %s: %d, erwartet 404", q, code)
 		}
 	}
+	// Vorschaubild einer Datei, die der Sync kopieren würde – nur per Nummer.
+	if rec := call("GET", fmt.Sprintf("/api/archive/thumb?p=%d&i=0&side=local", p.PreviewID), nil); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), thumb) {
+		t.Errorf("lokales Vorschaubild: %d, %d Byte", rec.Code, rec.Body.Len())
+	}
+	if code := call("GET", fmt.Sprintf("/api/archive/thumb?p=%d&i=1&side=local", p.PreviewID), nil).Code; code != 404 {
+		t.Errorf("lokales Vorschaubild außerhalb der Liste: %d, erwartet 404", code)
+	}
+	if code := call("GET", "/api/archive/thumb?p=999&i=0&side=local", nil).Code; code != 404 {
+		t.Errorf("lokales Vorschaubild einer fremden Vorschau: %d, erwartet 404", code)
+	}
+	// Arbeitsordner nach der Vorschau geändert: Die alte Liste gilt nicht mehr.
+	call("POST", "/api/config", map[string]any{"workDir": t.TempDir(), "archiveDir": nas, "nasSync": true})
+	if code := call("GET", fmt.Sprintf("/api/archive/thumb?p=%d&i=0&side=local", p.PreviewID), nil).Code; code != 404 {
+		t.Errorf("lokales Vorschaubild nach Wechsel des Arbeitsordners: %d, erwartet 404", code)
+	}
+	call("POST", "/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": true})
 	if code := call("POST", "/api/archive/delete", map[string]any{"files": []string{b}}).Code; code != 200 {
 		t.Fatalf("Löschen: %d", code)
 	}
@@ -429,4 +450,35 @@ func TestDeleteEndpoint(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(nas, folder, "RAW", "A.RAF")); err != nil {
 		t.Errorf("A wurde gelöscht: %v", err)
 	}
+}
+
+// jpegWithThumb baut ein JPEG, dessen EXIF ein Vorschaubild (thumb) enthält.
+func jpegWithThumb(thumb []byte) []byte {
+	bo := binary.LittleEndian
+	var t bytes.Buffer
+	entry := func(tag, typ uint16, count, val uint32) {
+		binary.Write(&t, bo, tag)
+		binary.Write(&t, bo, typ)
+		binary.Write(&t, bo, count)
+		binary.Write(&t, bo, val)
+	}
+	ifd1 := uint32(8 + 2 + 12 + 4) // nach IFD0 mit einem Eintrag
+	t.WriteString("II")
+	binary.Write(&t, bo, uint16(42))
+	binary.Write(&t, bo, uint32(8))
+	binary.Write(&t, bo, uint16(1))
+	entry(0x0112, 3, 1, 1) // Orientation: normal
+	binary.Write(&t, bo, ifd1)
+	binary.Write(&t, bo, uint16(2))
+	entry(0x0201, 4, 1, ifd1+2+2*12+4) // Offset des Vorschaubilds
+	entry(0x0202, 4, 1, uint32(len(thumb)))
+	binary.Write(&t, bo, uint32(0))
+	t.Write(thumb)
+	var j bytes.Buffer
+	j.Write([]byte{0xFF, 0xD8, 0xFF, 0xE1})
+	binary.Write(&j, binary.BigEndian, uint16(2+6+t.Len()))
+	j.WriteString("Exif\x00\x00")
+	j.Write(t.Bytes())
+	j.Write([]byte{0xFF, 0xD9})
+	return j.Bytes()
 }
