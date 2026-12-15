@@ -51,15 +51,19 @@ function showLoading(show, immediate = false) {
 const isBusy = (el) => el.dataset.busy === '1';
 const setBusy = (el, on) => (on ? (el.dataset.busy = '1') : delete el.dataset.busy);
 
-// confirmDialog fragt nach, bevor etwas Unumkehrbares passiert. items (Dateien)
-// zeigt es als Liste, höchstens 5. "Abbrechen" ist vorausgewählt, Esc bricht auch ab.
-function confirmDialog({ text, items = [], ok }) {
+// confirmDialog fragt nach, bevor etwas Unumkehrbares passiert. groups
+// ([{folder, files}]) zeigt es vollständig, nach Ordner gegliedert – die Liste
+// scrollt, statt Dateien zu verschweigen. "Abbrechen" ist vorausgewählt, Esc bricht auch ab.
+function confirmDialog({ text, groups = [], ok }) {
   const d = $('#confirm');
-  const shown = items.slice(0, 5);
   $('#confirm-text').textContent = text;
-  $('#confirm-list').innerHTML = shown.map((i) => `<li title="${esc(i)}">${esc(i)}</li>`).join('')
-    + (items.length > shown.length ? `<li class="muted">und ${(items.length - shown.length).toLocaleString('de-DE')} weitere</li>` : '');
-  $('#confirm-list').hidden = !items.length;
+  $('#confirm-list').innerHTML = groups.map((g) => {
+    const name = g.folder.split(/[\\/]/).at(-1); // der Ordnername; der volle Pfad steht im Tooltip
+    return `<li class="confirm-folder" title="${esc(g.folder)}">${esc(name)}</li>`
+      + g.files.map((f) => `<li class="mono" title="${esc(f)}">${esc(f)}</li>`).join('');
+  }).join('');
+  $('#confirm-list').hidden = !groups.length;
+  $('#confirm-list').scrollTop = 0;
   $('#confirm-ok').textContent = ok;
   d.showModal();
   // Auf den Knopf (submit) und Esc (cancel) direkt reagieren – das close-Event
@@ -420,10 +424,13 @@ $('#sync-start').onclick = async () => {
   const picked = pickedFolders();
   if (!picked.length || syncTimer) return;
   // Ersetzen überschreibt die Version auf dem NAS – vorher nachfragen.
-  const replace = picked.flatMap((f) => f.changes.filter((c) => c.action === 'ersetzen').map((c) => c.path));
+  const groups = picked
+    .map((f) => ({ folder: f.folder, files: f.changes.filter((c) => c.action === 'ersetzen').map((c) => c.path.slice(f.folder.length + 1)) })) // wie in der Liste: RAW\…
+    .filter((g) => g.files.length);
+  const replace = groups.flatMap((g) => g.files);
   if (replace.length && !(await confirmDialog({
     text: `Bist du sicher, dass du ${plural(replace.length, 'Datei', 'Dateien')} auf dem NAS ersetzen willst? Die Version auf dem NAS wird durch deine lokale überschrieben.`,
-    items: replace,
+    groups,
     ok: replace.length === 1 ? 'Datei ersetzen' : `${replace.length.toLocaleString('de-DE')} Dateien ersetzen`,
   }))) return;
   if (syncTimer) return; // inzwischen anderswo gestartet
