@@ -36,6 +36,7 @@ type SyncStatus struct {
 	Deleted        int      `json:"deleted"`
 	Kept           int      `json:"kept"`           // nicht gelöscht, weil sich seit dem Abgleich etwas geändert hat
 	FoldersRemoved int      `json:"foldersRemoved"` // leere Ordner weggeräumt
+	LocalRemoved   int      `json:"localRemoved"`   // davon auch lokal (Fotoordner, die lokal schon leer waren)
 	Seconds        float64  `json:"seconds"`        // Laufzeit bisher, nach dem Ende die Dauer
 	Errors         []string `json:"errors,omitempty"`
 }

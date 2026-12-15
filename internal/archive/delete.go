@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -195,16 +196,33 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 	// Leere Ordner nach den Dateien wegräumen – auch nach Abbruch.
 	type up struct{ dir, stop string }
 	var prune []up
-	pruned := map[string]bool{} // jeden Ordner nur einmal
+	pruned := map[string]bool{}       // jeden Ordner nur einmal
+	emptyLocal := map[string]string{} // lokaler Fotoordner (klein), der lokal schon ganz leer ist → Name
+	// Zu einem lokalen Fotoordner können mehrere NAS-Ordner gehören (der
+	// gleichnamige und, nach Umbenennungen, alte Namen). Lokal weg darf er erst,
+	// wenn sie alle weg sind – sonst fehlt der Anker für die übrigen NAS-Fotos.
+	nasOf := map[string][]string{}
+	for _, d := range c.preview.Delete {
+		k := strings.ToLower(d.Folder)
+		if nasOf[k] == nil {
+			nasOf[k] = []string{d.Folder}
+		}
+		nasOf[k] = append(nasOf[k], d.NASFolder)
+	}
 	defer func() {
 		gone := map[string]bool{} // gezählt werden ganze Fotoordner, nicht RAW\ & Co.
 		for _, p := range prune {
 			if _, err := pruneUp(root, p.dir, p.stop); err != nil {
 				j.fail("%s aufräumen: %v", p.dir, err)
 			}
-			if _, err := root.Lstat(p.stop); errors.Is(err, fs.ErrNotExist) && !gone[strings.ToLower(p.stop)] {
+			if nasGone(root, p.stop) && !gone[strings.ToLower(p.stop)] {
 				gone[strings.ToLower(p.stop)] = true
 				j.update(func(s *SyncStatus) { s.FoldersRemoved++ })
+			}
+		}
+		for k, local := range emptyLocal {
+			if !slices.ContainsFunc(nasOf[k], func(n string) bool { return !nasGone(root, n) }) {
+				j.tidyLocal(cfg.WorkDir, local)
 			}
 		}
 	}()
@@ -224,6 +242,9 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 			if dir := filepath.Dir(d.Path); !pruned[strings.ToLower(dir)] {
 				pruned[strings.ToLower(dir)] = true
 				prune = append(prune, up{dir, d.NASFolder})
+			}
+			if d.FolderEmpty {
+				emptyLocal[strings.ToLower(d.Folder)] = d.Folder
 			}
 			j.update(func(s *SyncStatus) { s.Deleted++ })
 		}
@@ -245,6 +266,40 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 		}
 		j.update(func(s *SyncStatus) { s.Done++ })
 	}
+}
+
+// tidyLocal entfernt einen lokal schon leeren Fotoordner, nachdem er auch auf
+// dem NAS weg ist – wie dort nur, wenn darin nichts außer leeren Ordnern und
+// Krümeln liegt (pruneDir). Liegt inzwischen wieder etwas darin, bleibt er.
+func (j *SyncJob) tidyLocal(workDir, folder string) {
+	root, err := os.OpenRoot(workDir)
+	if err != nil {
+		j.fail("Arbeitsordner öffnen: %v", err)
+		return
+	}
+	defer root.Close()
+	if _, err := root.Lstat(folder); err != nil {
+		return // schon weg
+	}
+	gone, err := pruneDir(root, folder)
+	if err != nil {
+		j.fail("%s lokal aufräumen: %v", folder, err)
+		return
+	}
+	if gone {
+		j.update(func(s *SyncStatus) { s.LocalRemoved++ })
+	}
+}
+
+// nasGone: Der Ordner ist auf dem NAS weg – sein Elternordner (Jahresordner,
+// den das Aufräumen nie entfernt) aber noch da. Fällt die Freigabe mitten im
+// Löschen weg, meldet Windows sonst für alles "gibt es nicht".
+func nasGone(root *os.Root, dir string) bool {
+	if _, err := root.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	_, err := root.Lstat(filepath.Dir(dir))
+	return err == nil
 }
 
 // errChanged: Seit dem Abgleich hat sich etwas geändert – nicht gelöscht.
