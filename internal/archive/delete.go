@@ -197,12 +197,15 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 	var prune []up
 	pruned := map[string]bool{} // jeden Ordner nur einmal
 	defer func() {
+		gone := map[string]bool{} // gezählt werden ganze Fotoordner, nicht RAW\ & Co.
 		for _, p := range prune {
-			n, err := pruneUp(root, p.dir, p.stop)
-			if err != nil {
+			if _, err := pruneUp(root, p.dir, p.stop); err != nil {
 				j.fail("%s aufräumen: %v", p.dir, err)
 			}
-			j.update(func(s *SyncStatus) { s.FoldersRemoved += n })
+			if _, err := root.Lstat(p.stop); errors.Is(err, fs.ErrNotExist) && !gone[strings.ToLower(p.stop)] {
+				gone[strings.ToLower(p.stop)] = true
+				j.update(func(s *SyncStatus) { s.FoldersRemoved++ })
+			}
 		}
 	}()
 
@@ -257,11 +260,27 @@ func deleteOne(root *os.Root, workDir string, s Synced, d DeleteFile) error {
 	if sub, err := filepath.Rel(d.NASFolder, d.Path); err == nil {
 		mapped = filepath.Join(d.Folder, sub)
 	}
-	// Ihr Unterordner (z. B. RAW) muss lokal noch da sein: Fehlt er, weil die
-	// Platte mitten im Löschen abgesteckt wurde, meldet Windows für die Datei
-	// ebenfalls "gibt es nicht".
-	if info, err := os.Stat(filepath.Join(workDir, filepath.Dir(mapped))); err != nil || !info.IsDir() {
+	// Ihr Fotoordner muss lokal noch da sein: Fehlt er, weil die Platte mitten
+	// im Löschen abgesteckt wurde, meldet Windows für die Datei ebenfalls "gibt
+	// es nicht".
+	if info, err := os.Stat(filepath.Join(workDir, d.Folder)); err != nil || !info.IsDir() {
 		return errChanged
+	}
+	// Darunter darf ihr Unterordner fehlen (lokal ausgeräumt) – ist er aber da,
+	// muss er ein echter Ordner sein. Eine Verknüpfung auf eine abgesteckte
+	// Platte meldet für die Datei sonst ebenfalls "gibt es nicht".
+	if rel, err := filepath.Rel(d.Folder, filepath.Dir(mapped)); err == nil && rel != "." {
+		dir := filepath.Join(workDir, d.Folder)
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			dir = filepath.Join(dir, part)
+			info, err := os.Lstat(dir)
+			if errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			if err != nil || info.Mode().Type() != fs.ModeDir {
+				return errChanged
+			}
+		}
 	}
 	for _, p := range []string{d.Path, mapped} {
 		if _, err := os.Lstat(filepath.Join(workDir, p)); !errors.Is(err, fs.ErrNotExist) {
