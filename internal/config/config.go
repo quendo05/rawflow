@@ -41,7 +41,7 @@ type Config struct {
 	// Cameras sind die Kameras des Nutzers: EXIF-Modell → Ordnername ("X-T2" →
 	// "Fujifilm X-T2"). Nur Fotos dieser Modelle werden importiert.
 	Cameras map[string]string `json:"cameras"`
-	// ArchiveDir ist der eigene Ordner auf dem NAS, z. B. N:\Fotos\Ich (leer = noch nicht eingerichtet).
+	// ArchiveDir ist der eigene Ordner auf dem NAS, z. B. Z:\Fotos\Ich (leer = noch nicht eingerichtet).
 	ArchiveDir string `json:"archiveDir"`
 	// NASSync schaltet den Abgleich mit dem NAS an (Standard) oder aus. Aus:
 	// rawflow greift nicht aufs NAS zu, ArchiveDir bleibt aber gespeichert.
