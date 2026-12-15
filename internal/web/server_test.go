@@ -23,7 +23,7 @@ func newTestServer(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(store, nil)
+	return New(store, nil, nil)
 }
 
 // httptest.NewRecorder spielt den Browser: kein echter Port, kein Netzwerk.
@@ -256,5 +256,85 @@ func TestSyncPreviewEndpoint(t *testing.T) {
 	post("/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": false})
 	if m := post("/api/archive/preview", struct{}{}); m["error"] == nil {
 		t.Errorf("NAS-Abgleich aus, trotzdem Vorschau: %v", m)
+	}
+}
+
+func TestSyncEndpoint(t *testing.T) {
+	h := newTestServer(t)
+	do := func(method, path string, body any) (int, map[string]any) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(b))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var m map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &m)
+		return rec.Code, m
+	}
+	work, nas := t.TempDir(), t.TempDir()
+	folder := filepath.Join("Unbekannt", "2024", "2024-07-13 Japan")
+	if err := os.MkdirAll(filepath.Join(work, folder, "RAW"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, folder, "RAW", "A.RAF"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	do("POST", "/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": false})
+	if code, _ := do("POST", "/api/archive/sync", map[string]any{"folders": []string{folder}}); code != 400 {
+		t.Errorf("Sync aus: %d, erwartet 400", code)
+	}
+	do("POST", "/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": true})
+	if code, _ := do("POST", "/api/archive/sync", map[string]any{"folders": []string{}}); code != 400 {
+		t.Errorf("ohne Ordner: %d, erwartet 400", code)
+	}
+	if code, m := do("POST", "/api/archive/sync", map[string]any{"folders": []string{folder}}); code != 200 || m["running"] != true {
+		t.Fatalf("Start: %d %v", code, m)
+	}
+	var m map[string]any
+	for range 500 {
+		if _, m = do("GET", "/api/archive/sync/status", nil); m["running"] != true {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if m["finished"] != true || m["copied"] != 1.0 || m["errors"] != nil {
+		t.Fatalf("Ende: %v", m)
+	}
+	if _, err := os.Stat(filepath.Join(nas, folder, "RAW", "A.RAF")); err != nil {
+		t.Errorf("nicht aufs NAS kopiert: %v", err)
+	}
+
+	// Ein langer Sync (viele Dateien): kein zweiter Sync und kein Import daneben,
+	// Abbrechen hält ihn an.
+	big := filepath.Join("Unbekannt", "2024", "2024-08-01 Viele")
+	for i := range 200 {
+		p := filepath.Join(work, big, "RAW", fmt.Sprintf("B%03d.RAF", i))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, _ := do("POST", "/api/archive/sync", map[string]any{"folders": []string{big}}); code != 200 {
+		t.Fatalf("Start: %d", code)
+	}
+	if code, _ := do("POST", "/api/archive/sync", map[string]any{"folders": []string{big}}); code != 409 {
+		t.Errorf("zweiter Sync: %d, erwartet 409", code)
+	}
+	if code, m := do("POST", "/api/import", map[string]any{}); code != 409 {
+		t.Errorf("Import während des Syncs: %d %v, erwartet 409", code, m)
+	}
+	do("POST", "/api/archive/sync/cancel", struct{}{})
+	for range 500 {
+		if _, m = do("GET", "/api/archive/sync/status", nil); m["running"] != true {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if m["cancelled"] != true || m["done"].(float64) >= 200 {
+		t.Errorf("Abbrechen: %v", m)
 	}
 }

@@ -22,6 +22,9 @@ type FileInfo struct {
 type Tree struct {
 	Files   []FileInfo
 	Folders []string // alle Fotoordner, auch leere
+	// Partial: halbe Kopien (*.part), die ein abgebrochener Sync oder Import
+	// liegen gelassen hat. Sie zählen nicht als Dateien; der Sync räumt sie weg.
+	Partial []FileInfo
 }
 
 // Action sagt, was der Sync mit einer Datei tun würde.

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
 	"github.com/quendo05/rawflow/internal/web"
@@ -34,6 +35,10 @@ func main() {
 	if err != nil {
 		log.Printf("Warnung: %v", err) // läuft trotzdem weiter, nur ohne die alte Historie
 	}
+	proto, err := archive.LoadProtocol(filepath.Join(filepath.Dir(*cfgPath), archive.ProtocolFile))
+	if err != nil {
+		log.Printf("Warnung: %v", err) // läuft weiter; verschoben wird erst wieder, was neu eingetragen ist
+	}
 	// Einmalig nach dem Update: alte Einträge dem eingestellten Arbeitsordner zuordnen.
 	if n, err := hist.AdoptLegacy(store.Get().WorkDir); err != nil {
 		log.Printf("Warnung: Import-Historie dem Arbeitsordner zuordnen: %v", err)
@@ -52,7 +57,7 @@ func main() {
 	if !*noBrowser {
 		openBrowser(url)
 	}
-	log.Fatal(http.Serve(ln, web.New(store, hist)))
+	log.Fatal(http.Serve(ln, web.New(store, hist, proto)))
 }
 
 func openBrowser(url string) {
