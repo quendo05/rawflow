@@ -23,7 +23,7 @@ async function api(path, body) {
 const fmtBytes = (n) => {
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n.toFixed(i ? 1 : 0)} ${u[i]}`;
+  return `${n.toLocaleString('de-DE', { maximumFractionDigits: i ? 1 : 0, minimumFractionDigits: i ? 1 : 0 })} ${u[i]}`; // 15,7 GB
 };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -246,9 +246,10 @@ async function previewSync() {
   } else if (!parts.length) {
     status.innerHTML = `<strong>Nichts zu kopieren.</strong> ${esc(dupes)}. <span class="muted">(Stand ${time})</span>`;
   } else {
-    status.innerHTML = `<strong>${esc(parts.join(', '))}</strong>`
-      + (res.bytes ? ` · ${fmtBytes(res.bytes)} übertragen` : '')
-      + (dupes ? ` · ${esc(dupes)}` : '')
+    // "würde": Es ist eine Vorschau, übertragen ist noch nichts.
+    status.innerHTML = `Der Sync würde <strong>${esc(parts.join(', '))}</strong>`
+      + (res.bytes ? ` (${fmtBytes(res.bytes)})` : '') + '.'
+      + (dupes ? ` ${esc(dupes)}.` : '')
       + ` <span class="muted">(Stand ${time})</span>`;
   }
   renderSyncFolders(res.folders || []);
