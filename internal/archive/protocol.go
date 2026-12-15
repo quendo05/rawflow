@@ -32,8 +32,16 @@ type Synced struct {
 // importer.FolderIDFile) und einem NAS-Ordner gesynct wurde. Wechselt einer der
 // beiden, gilt ein anderes Paar – das alte sagt über die neuen Ordner nichts.
 type protocolPair struct {
-	WorkDir string            `json:"workDir"`
-	NAS     string            `json:"nas"`
+	WorkDir string `json:"workDir"`
+	NAS     string `json:"nas"`
+	// WorkPath: Pfad des Arbeitsordners beim letzten Sync. Die Kennung reist mit,
+	// wenn jemand den Ordner kopiert – ein alter Klon sähe sonst alles Neuere als
+	// "lokal gelöscht". Leer bei Protokollen von vor Phase 5.
+	WorkPath string `json:"workPath,omitempty"`
+	// Renamed: NAS-Fotoordner, die der Sync wegen einer lokalen Umbenennung
+	// verschoben hat (alter Name klein → neuer Name). Damit bleiben Reste im
+	// alten Ordner Lösch-Vorschläge, auch wenn nichts mehr zu verschieben ist.
+	Renamed map[string]string `json:"renamed,omitempty"`
 	Files   []Synced          `json:"files"` // nur in der Datei; im Speicher steht alles in byPath
 	byPath  map[string]Synced // Pfad klein → Eintrag (schnell bei vielen Dateien)
 }
@@ -146,6 +154,57 @@ func (p *Protocol) change(workID, nasDir string, add []Synced, drop []string) {
 	}
 }
 
+// WorkPath liefert den Pfad des Arbeitsordners beim letzten Sync ("" = unbekannt).
+func (p *Protocol) WorkPath(workID, nasDir string) string {
+	if p == nil || workID == "" {
+		return ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pr := p.pair(workID, nasDir, false); pr != nil {
+		return pr.WorkPath
+	}
+	return ""
+}
+
+// SetWorkPath merkt sich, mit welchem Arbeitsordner gerade gesynct wird.
+func (p *Protocol) SetWorkPath(workID, nasDir, path string) {
+	if p == nil || workID == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pair(workID, nasDir, true).WorkPath = path
+}
+
+// Renames liefert eine Kopie der gemerkten Umbenennungen (siehe protocolPair.Renamed).
+func (p *Protocol) Renames(workID, nasDir string) map[string]string {
+	m := map[string]string{}
+	if p == nil || workID == "" {
+		return m
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pr := p.pair(workID, nasDir, false); pr != nil {
+		maps.Copy(m, pr.Renamed)
+	}
+	return m
+}
+
+// RecordRename merkt sich, dass der NAS-Ordner from lokal jetzt to heißt.
+func (p *Protocol) RecordRename(workID, nasDir, from, to string) {
+	if p == nil || workID == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pr := p.pair(workID, nasDir, true)
+	if pr.Renamed == nil {
+		pr.Renamed = map[string]string{}
+	}
+	pr.Renamed[strings.ToLower(from)] = to
+}
+
 // Save schreibt das Protokoll sicher (importer.WriteFileAtomic).
 func (p *Protocol) Save() error {
 	if p == nil || p.path == "" {
@@ -157,7 +216,7 @@ func (p *Protocol) Save() error {
 	// Sortiert speichern, damit die Datei stabil bleibt und sich gut vergleichen lässt.
 	out := make([]*protocolPair, len(p.pairs))
 	for i, pr := range p.pairs {
-		out[i] = &protocolPair{WorkDir: pr.WorkDir, NAS: pr.NAS, Files: slices.SortedFunc(maps.Values(pr.byPath),
+		out[i] = &protocolPair{WorkDir: pr.WorkDir, NAS: pr.NAS, WorkPath: pr.WorkPath, Renamed: maps.Clone(pr.Renamed), Files: slices.SortedFunc(maps.Values(pr.byPath),
 			func(a, b Synced) int { return strings.Compare(a.Path, b.Path) })}
 	}
 	p.mu.Unlock()
