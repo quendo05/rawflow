@@ -45,7 +45,8 @@ type Server struct {
 	scanID int             // zählt Scans hoch, damit der Browser Vorschaubilder cachen kann
 	card   string          // Karte des letzten Scans (siehe cardID)
 	job    *importer.Job
-	sync   *archive.SyncJob // läuft nie gleichzeitig mit job
+	sync   *archive.SyncJob // Sync oder Löschen; läuft nie gleichzeitig mit job
+	del    deleteView       // Lösch-Liste der letzten Vorschau
 
 	nasMu sync.Mutex // eigenes Schloss: Das NAS zu lesen kann dauern, s.mu soll frei bleiben
 	nas   nasEvents
@@ -125,6 +126,8 @@ func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol) htt
 	mux.HandleFunc("POST /api/archive/sync", s.postSync)
 	mux.HandleFunc("GET /api/archive/sync/status", s.getSyncStatus)
 	mux.HandleFunc("POST /api/archive/sync/cancel", s.postSyncCancel)
+	mux.HandleFunc("POST /api/archive/delete", s.postDelete)
+	mux.HandleFunc("GET /api/archive/thumb", s.getArchiveThumb)
 	mux.HandleFunc("GET /api/cameras", s.getCameras)
 	mux.HandleFunc("GET /api/drives", s.getDrives)
 	mux.HandleFunc("POST /api/scan", s.postScan)
@@ -269,8 +272,17 @@ func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 // Anfrage – darum immer 200.
 type syncPreview struct {
 	archive.Preview
-	Error string `json:"error,omitempty"`
-	Done  bool   `json:"done"`
+	PreviewID int    `json:"previewId,omitempty"` // für die Vorschaubilder der Lösch-Liste
+	Error     string `json:"error,omitempty"`
+	Done      bool   `json:"done"`
+}
+
+// deleteView merkt sich die Lösch-Liste der letzten Vorschau – nur für die
+// Vorschaubilder (/api/archive/thumb), die per Nummer statt per Pfad gehen.
+type deleteView struct {
+	id    int
+	dir   string // NAS-Ordner, aus dem die Liste stammt
+	files []archive.DeleteFile
 }
 
 // syncProgress sind die Zeilen davor: wie viele Fotoordner schon gelesen sind.
@@ -318,6 +330,11 @@ func (s *Server) postSyncPreview(w http.ResponseWriter, r *http.Request) {
 		res := syncPreview{Preview: p, Done: true}
 		if err != nil {
 			res = syncPreview{Error: err.Error(), Done: true}
+		} else {
+			s.mu.Lock()
+			s.del = deleteView{id: s.del.id + 1, dir: filepath.Clean(cfg.ArchiveDir), files: p.Delete}
+			res.PreviewID = s.del.id
+			s.mu.Unlock()
 		}
 		result <- res
 	}()
@@ -532,6 +549,8 @@ func (s *Server) busy() string {
 	switch {
 	case s.job != nil && s.job.Snapshot().Running:
 		return "Es läuft bereits ein Import"
+	case s.sync != nil && s.sync.Status().Running && s.sync.Status().Deleting:
+		return "Auf dem NAS wird gerade gelöscht"
 	case s.sync != nil && s.sync.Status().Running:
 		return "Es läuft bereits ein Sync"
 	}
@@ -570,6 +589,62 @@ func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sync = archive.StartSync(cfg, s.proto, folders)
 	writeJSON(w, s.sync.Status())
+}
+
+type deleteRequest struct {
+	Files   []string `json:"files"`   // NAS-Pfade aus der Lösch-Liste
+	Folders []string `json:"folders"` // leere Ordner aus der Vorschau
+}
+
+// postDelete löscht die angehakten Dateien und leeren Ordner auf dem NAS. Wie
+// der Sync ein Job (Fortschritt über /api/archive/sync/status, Abbrechen über
+// …/cancel). Es rechnet den Abgleich selbst neu und löscht nur, was dann noch
+// Vorschlag ist (archive.StartDelete).
+func (s *Server) postDelete(w http.ResponseWriter, r *http.Request) {
+	var req deleteRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	cfg := s.cfg.Get()
+	if !cfg.NASSync {
+		writeErr(w, http.StatusBadRequest, "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.")
+		return
+	}
+	if len(req.Files) == 0 && len(req.Folders) == 0 {
+		writeErr(w, http.StatusBadRequest, "Nichts ausgewählt")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if msg := s.busy(); msg != "" {
+		writeErr(w, http.StatusConflict, msg)
+		return
+	}
+	s.sync = archive.StartDelete(cfg, s.proto, req.Files, req.Folders)
+	writeJSON(w, s.sync.Status())
+}
+
+// getArchiveThumb liefert das Vorschaubild einer Datei aus der Lösch-Liste.
+// Nur per Nummer (?p=…&i=…), nie per Pfad – wie getThumb. Gelesen wird nur.
+func (s *Server) getArchiveThumb(w http.ResponseWriter, r *http.Request) {
+	id, err1 := strconv.Atoi(r.URL.Query().Get("p"))
+	i, err2 := strconv.Atoi(r.URL.Query().Get("i"))
+	s.mu.Lock()
+	v := s.del
+	s.mu.Unlock()
+	if err1 != nil || err2 != nil || id != v.id || i < 0 || i >= len(v.files) ||
+		!strings.EqualFold(v.dir, filepath.Clean(s.cfg.Get().ArchiveDir)) {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := meta.Thumbnail(filepath.Join(v.dir, v.files[i].Path))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	_, _ = w.Write(b)
 }
 
 func (s *Server) getSyncStatus(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
 )
@@ -327,6 +328,9 @@ func TestSyncEndpoint(t *testing.T) {
 	if code, m := do("POST", "/api/import", map[string]any{}); code != 409 {
 		t.Errorf("Import während des Syncs: %d %v, erwartet 409", code, m)
 	}
+	if code, m := do("POST", "/api/archive/delete", map[string]any{"files": []string{"x"}}); code != 409 {
+		t.Errorf("Löschen während des Syncs: %d %v, erwartet 409", code, m)
+	}
 	do("POST", "/api/archive/sync/cancel", struct{}{})
 	for range 500 {
 		if _, m = do("GET", "/api/archive/sync/status", nil); m["running"] != true {
@@ -336,5 +340,93 @@ func TestSyncEndpoint(t *testing.T) {
 	}
 	if m["cancelled"] != true || m["done"].(float64) >= 200 {
 		t.Errorf("Abbrechen: %v", m)
+	}
+}
+
+// Löschen über den Server: Vorschau liefert Vorschläge + Nummer, Vorschaubilder
+// nur per gültiger Nummer, gelöscht wird als Job.
+func TestDeleteEndpoint(t *testing.T) {
+	store, err := config.Load(filepath.Join(t.TempDir(), config.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proto, _ := archive.LoadProtocol(filepath.Join(t.TempDir(), archive.ProtocolFile))
+	h := New(store, nil, proto)
+	call := func(method, path string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(b))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	status := func() map[string]any {
+		t.Helper()
+		var m map[string]any
+		for range 500 {
+			_ = json.Unmarshal(call("GET", "/api/archive/sync/status", nil).Body.Bytes(), &m)
+			if m["running"] != true {
+				return m
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("Job endet nicht")
+		return nil
+	}
+	work, nas := t.TempDir(), t.TempDir()
+	folder := filepath.Join("Unbekannt", "2024", "2024-07-13 Japan")
+	for _, n := range []string{"A.RAF", "B.RAF"} {
+		p := filepath.Join(work, folder, "RAW", n)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call("POST", "/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": false})
+	if code := call("POST", "/api/archive/delete", map[string]any{"files": []string{"x"}}).Code; code != 400 {
+		t.Errorf("NAS-Abgleich aus: %d, erwartet 400", code)
+	}
+	call("POST", "/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": true})
+	if code := call("POST", "/api/archive/delete", map[string]any{}).Code; code != 400 {
+		t.Errorf("nichts ausgewählt: %d, erwartet 400", code)
+	}
+	call("POST", "/api/archive/sync", map[string]any{"folders": []string{folder}})
+	if m := status(); m["copied"] != 2.0 {
+		t.Fatalf("Sync: %v", m)
+	}
+	b := filepath.Join(folder, "RAW", "B.RAF")
+	if err := os.Remove(filepath.Join(work, b)); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(call("POST", "/api/archive/preview", struct{}{}).Body.String()), "\n")
+	var p struct {
+		PreviewID int `json:"previewId"`
+		Delete    []struct {
+			Path string `json:"path"`
+		} `json:"delete"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &p); err != nil || p.PreviewID == 0 || len(p.Delete) != 1 || p.Delete[0].Path != b {
+		t.Fatalf("Vorschau: %+v %v", p, err)
+	}
+	for _, q := range []string{"p=999&i=0", fmt.Sprintf("p=%d&i=1", p.PreviewID), fmt.Sprintf("p=%d&i=-1", p.PreviewID), "path=C:/Windows/win.ini"} {
+		if code := call("GET", "/api/archive/thumb?"+q, nil).Code; code != 404 {
+			t.Errorf("Vorschaubild %s: %d, erwartet 404", q, code)
+		}
+	}
+	if code := call("POST", "/api/archive/delete", map[string]any{"files": []string{b}}).Code; code != 200 {
+		t.Fatalf("Löschen: %d", code)
+	}
+	if m := status(); m["deleted"] != 1.0 || m["deleting"] != true || m["errors"] != nil {
+		t.Fatalf("Löschen: %v", m)
+	}
+	if _, err := os.Stat(filepath.Join(nas, b)); !os.IsNotExist(err) {
+		t.Error("B liegt noch auf dem NAS")
+	}
+	if _, err := os.Stat(filepath.Join(nas, folder, "RAW", "A.RAF")); err != nil {
+		t.Errorf("A wurde gelöscht: %v", err)
 	}
 }
