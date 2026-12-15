@@ -465,7 +465,13 @@ function syncFolderRow(f, i) {
   for (const c of f.changes) count[c.action] = (count[c.action] || 0) + 1;
   const summary = Object.entries(count).map(([a, n]) => `${n.toLocaleString('de-DE')} ${ACTION_LABEL[a]}`).join(' · ');
   const name = f.folder.split(/[\\/]/);
-  const badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
+  let badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
+  // Nur Verschiebungen aus einem einzigen Ordner: Er wurde lokal umbenannt – kein neuer Inhalt.
+  const from = new Set(f.changes.map((c) => (c.action === 'verschieben' ? c.from.split(/[\\/]/).slice(0, name.length).join('\\') : '')));
+  if (f.state === 'neu' && from.size === 1 && !from.has('')) {
+    const old = [...from][0];
+    badge = `<span class="badge nas" title="vorher: ${esc(old)}">umbenannt</span>`;
+  }
   return `<details class="sync-folder" data-i="${i}"><summary>
       <input type="checkbox" class="sync-pick" checked aria-label="${esc(name.at(-1))} synchronisieren">
       <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
