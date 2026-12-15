@@ -20,6 +20,8 @@ async function api(path, body) {
   return data;
 }
 
+// Größen wie im Windows Explorer (1 GB = 1024³ Byte) – überall gleich, auch bei
+// Karten: Eine 128-GB-Karte steht hier wie dort als 119,2 GB.
 const fmtBytes = (n) => {
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
@@ -403,10 +405,6 @@ document.addEventListener('keydown', (e) => {
 let drives = []; // gefundene Karten mit Kurzinfo (Größe, Kamera, Anzahl, Zeitraum)
 
 const cardTitle = (d) => d.camera || d.label || 'Kamerakarte';
-// Kartengrößen in "Hersteller-GB" (1 GB = 10⁹ Byte): So steht es auf der Karte – 128 GB statt 119,2.
-const fmtGB = (n, digits = 1) => (n >= 1e12
-  ? `${(n / 1e12).toLocaleString('de-DE', { maximumFractionDigits: digits })} TB`
-  : `${(n / 1e9).toLocaleString('de-DE', { maximumFractionDigits: digits })} GB`);
 // "13.07.2024", "25.10.–06.12.2026" oder "28.12.2025–03.01.2026"
 function fmtSpan(a, b) {
   const de = (d) => d.split('-').reverse().join('.');
@@ -441,7 +439,7 @@ function renderCardInfo() {
   const parts = [d.files
     ? `${plural(d.files, 'Datei', 'Dateien')} vom ${fmtSpan(d.first, d.last)}`
     : 'Keine Fotos oder Videos auf der Karte'];
-  if (d.size) parts.push(`${fmtGB(used)} von ${fmtGB(d.size, 0)} belegt`);
+  if (d.size) parts.push(`${fmtBytes(used)} von ${fmtBytes(d.size)} belegt`);
   if (d.fs) parts.push(d.fs);
   const pct = d.size ? Math.round((used / d.size) * 100) : 0;
   box.innerHTML = `${ICON_CARD}
@@ -464,7 +462,7 @@ function openSourceList() {
     ? drives.map((d, i) => `<li role="option" data-i="${i}" class="${d.path.toLowerCase() === cur ? 'current' : ''}">
         ${ICON_CARD}<div class="ci-text">
           <div class="ci-title">${esc(cardTitle(d))}<span class="mono muted">${esc(d.path)}</span></div>
-          <div class="muted num">${[plural(d.files, 'Datei', 'Dateien'), d.size ? fmtGB(d.size, 0) : ''].filter(Boolean).join(' · ')}</div>
+          <div class="muted num">${[plural(d.files, 'Datei', 'Dateien'), d.size ? fmtBytes(d.size) : ''].filter(Boolean).join(' · ')}</div>
         </div></li>`).join('')
     : '<li class="empty">Keine Karte gefunden – Karte einstecken und ↻ drücken</li>';
   list.hidden = false;
