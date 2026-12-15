@@ -41,10 +41,11 @@ const (
 
 // Change ist eine Datei, die der Sync anfassen würde.
 type Change struct {
-	Path   string `json:"path"`
-	Action Action `json:"action"`
-	From   string `json:"from,omitempty"` // verschieben: alter Pfad; doppelt: wo sie schon liegt
-	Size   int64  `json:"size"`
+	Path   string    `json:"path"`
+	Action Action    `json:"action"`
+	From   string    `json:"from,omitempty"` // verschieben: alter Pfad; doppelt: wo sie schon liegt
+	Size   int64     `json:"size"`
+	Kind   meta.Kind `json:"kind,omitempty"` // "video": ohne Vorschaubild
 }
 
 // Zustände eines Fotoordners in der Vorschau.
@@ -185,14 +186,14 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string) Pr
 			continue
 		}
 		replaced[strings.ToLower(n.Path)] = true
-		fd.Changes = append(fd.Changes, Change{Path: f.Path, Action: ActionReplace, Size: f.Size})
+		fd.Changes = append(fd.Changes, Change{Path: f.Path, Action: ActionReplace, Size: f.Size, Kind: meta.KindOf(f.Path)})
 		fd.Bytes += f.Size
 		p.Replace++
 		p.Bytes += f.Size
 	}
 	for _, f := range rest {
 		fd := folder(f.Folder)
-		c := Change{Path: f.Path, Action: ActionCopy, Size: f.Size}
+		c := Change{Path: f.Path, Action: ActionCopy, Size: f.Size, Kind: meta.KindOf(f.Path)}
 		for _, n := range byKey[sameKey(f)] {
 			k := strings.ToLower(n.Path)
 			if !sameTime(n.ModTime, f.ModTime) || replaced[k] {
