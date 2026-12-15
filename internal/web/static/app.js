@@ -502,6 +502,7 @@ async function pollSync() {
       .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString('de-DE')} ${w}`);
     text = parts.length ? parts.join(' · ') : 'Nichts übertragen.';
     if (p.copied || p.replaced) text += ' – jede Kopie per SHA-256 geprüft';
+    text += ` · Dauer ${fmtDuration(p.seconds)}`;
     $('#sync-preview').disabled = false;
     previewSync(syncPicked || new Set()); // die Liste zeigt danach, was noch fehlt – mit der Auswahl von eben
   }
@@ -1563,6 +1564,14 @@ function progressLine(p, samples) {
   if (p.current) text += ` · ${p.current}`;
   return text;
 }
+// fmtDuration: Dauer eines Imports oder Syncs, z. B. "45 s", "4 min 12 s", "1 h 05 min".
+function fmtDuration(sec) {
+  const s = Math.round(sec);
+  if (s < 1) return 'unter 1 s';
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`;
+}
 const barValue = (p) => (p.totalBytes ? p.bytes / p.totalBytes : (p.total ? p.done / p.total : 0));
 $('#start').onclick = async () => {
   const btn = $('#start');
@@ -1616,6 +1625,7 @@ async function poll() {
     }[state];
     text = `${ok.toLocaleString('de-DE')} kopiert und per SHA-256 geprüft · ${p.skipped.toLocaleString('de-DE')} schon vorhanden`;
     if (skippedDays) text += ` · ${plural(skippedDays, 'Tag', 'Tage')} übersprungen – die sind nur noch auf der Karte`;
+    text += ` · Dauer ${fmtDuration(p.seconds)}`;
     for (const d of Object.keys(events)) if (madeFolders[events[d]]) events[d] = madeFolders[events[d]];
     $('#start').disabled = false;
   }
