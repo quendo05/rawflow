@@ -94,6 +94,12 @@ option { background: var(--surface); color: var(--fg); }
 button { font: inherit; height: 32px; padding: 0 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--hover); }
 button:active { transform: translateY(1px); }
+/* Knopf mit zwei Texten (normal / beim Laden) im selben Feld: Er ist immer so
+   breit wie der längere und springt beim Wechsel nicht. */
+button.swap { display: inline-grid; place-items: center; }
+button.swap > span { grid-area: 1 / 1; }
+button.swap > span + span, button.swap.busy > span:first-child { visibility: hidden; }
+button.swap.busy > span + span { visibility: visible; }
 button:disabled { opacity: .45; cursor: default; transform: none; background: var(--surface); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
 button.primary:hover { filter: brightness(1.08); }
