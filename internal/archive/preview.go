@@ -53,6 +53,9 @@ func (p *Progress) counter(folders *atomic.Int64) func(photoFolder bool) {
 // gebracht hat (darf nil sein: dann wird nie verschoben); p (darf nil sein) zählt mit.
 func SyncPreview(ctx context.Context, cfg config.Config, proto *Protocol, p *Progress) (Preview, error) {
 	c, err := compare(ctx, cfg, proto, p)
+	if err == nil {
+		c.checkFree(filepath.Clean(cfg.WorkDir), proto)
+	}
 	return c.preview, err
 }
 
@@ -88,7 +91,10 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 	case err != nil:
 		return comparison{}, fmt.Errorf("Arbeitsordner lesen: %w", err)
 	}
-	if len(local.Folders) == 0 {
+	workID := importer.ReadFolderID(cfg.WorkDir)
+	// Alles lokal freigegeben: Dann ist ein leerer Arbeitsordner kein Irrtum –
+	// solange es derselbe Ordner ist wie beim letzten Sync.
+	if len(local.Folders) == 0 && !(proto.anyFreed(workID, dir) && strings.EqualFold(proto.WorkPath(workID, dir), filepath.Clean(cfg.WorkDir))) {
 		return comparison{}, ErrNoPhotos
 	}
 
@@ -109,16 +115,19 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 	}
 	// Verschieben darf der Sync nur, was er selbst gebracht hat und was seitdem
 	// unverändert auf dem NAS liegt – das sagt das Protokoll.
-	workID := importer.ReadFolderID(cfg.WorkDir)
 	c := comparison{dir: dir, local: local, nas: nas, synced: proto.Files(workID, dir)}
-	ours := map[string]bool{}
+	ours, freed := map[string]bool{}, map[string]bool{}
 	for _, n := range nas.Files {
 		k := strings.ToLower(n.Path)
 		if s, ok := c.synced[k]; ok && s.Size == n.Size && sameTime(s.Time, n.ModTime) {
-			ours[k] = true
+			if s.Freed {
+				freed[k] = true // nur noch auf dem NAS: nie verschieben, nie löschen
+			} else {
+				ours[k] = true
+			}
 		}
 	}
-	c.preview = diff(local, nas, ours, proto.Renames(workID, dir))
+	c.preview = diff(local, nas, ours, proto.Renames(workID, dir), freed)
 	// Leere Ordner nur vorschlagen, wenn auf dem NAS wirklich nichts darin liegt
 	// (der Abgleich übersieht Systemdateien und Verknüpfungen).
 	var empty []string
@@ -128,9 +137,11 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 		}
 	}
 	c.preview.EmptyFolders = empty
-	if wp := proto.WorkPath(workID, dir); wp != "" && !strings.EqualFold(wp, filepath.Clean(cfg.WorkDir)) && len(c.preview.Delete) > 0 {
-		c.preview.Delete = nil
-		c.preview.DeleteBlocked = fmt.Sprintf("Der letzte Sync lief mit dem Arbeitsordner %s. Was lokal gelöscht ist, schlägt rawflow erst nach einem Sync mit dem jetzigen Arbeitsordner zum Löschen vor.", wp)
+	// Ein kopierter Arbeitsordner (gleiche Kennung) sähe alles Neuere als "lokal
+	// gelöscht" – und lokal freigeben sollte nur der Ordner, mit dem gesynct wurde.
+	if wp := proto.WorkPath(workID, dir); wp != "" && !strings.EqualFold(wp, filepath.Clean(cfg.WorkDir)) && len(c.preview.Delete)+len(c.preview.Free) > 0 {
+		c.preview.Delete, c.preview.Free = nil, nil
+		c.preview.DeleteBlocked = fmt.Sprintf("Der letzte Sync lief mit dem Arbeitsordner %s. Löschen schlägt rawflow erst nach einem Sync mit dem jetzigen Arbeitsordner vor.", wp)
 	}
 	return c, nil
 }

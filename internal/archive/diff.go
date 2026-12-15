@@ -74,6 +74,10 @@ type Preview struct {
 	Move      int          `json:"move"`
 	Duplicate int          `json:"duplicate"`
 	Bytes     int64        `json:"bytes"`
+	// Was im Arbeitsordner liegt – für "Alles schon auf dem NAS – 14 Ordner, …".
+	LocalFolders int   `json:"localFolders"` // Fotoordner mit mindestens einer Datei
+	LocalFiles   int   `json:"localFiles"`
+	LocalBytes   int64 `json:"localBytes"`
 	// Delete: Dateien, die lokal gelöscht wurden und noch auf dem NAS liegen (siehe
 	// Diff). Der Sync fasst sie nie an – nur das Löschen nach Bestätigung.
 	Delete []DeleteFile `json:"delete,omitempty"`
@@ -88,6 +92,20 @@ type Preview struct {
 	// Sync merkt sie sich im Protokoll, damit Reste im alten Ordner auch nach dem
 	// Verschieben noch als Lösch-Vorschlag erscheinen.
 	Renamed []Rename `json:"-"`
+	// Free: Fotoordner, die komplett auf dem NAS liegen und lokal gelöscht werden
+	// dürfen ("Lokal Platz schaffen"), älteste zuerst. Ob darin lokal noch etwas
+	// liegt, das der Abgleich nicht sieht, prüft checkFree (Blocked).
+	Free []FreeFolder `json:"free,omitempty"`
+	// FreeBlocked: warum es Free gerade gar nicht gibt ("" = kein Grund).
+	FreeBlocked string `json:"freeBlocked,omitempty"`
+}
+
+// FreeFolder ist ein Fotoordner, der lokal gelöscht werden darf.
+type FreeFolder struct {
+	Folder  string `json:"folder"`
+	Files   int    `json:"files"`
+	Bytes   int64  `json:"bytes"`
+	Blocked string `json:"blocked,omitempty"` // warum doch nicht (z. B. ein versteckter Ordner liegt nicht auf dem NAS)
 }
 
 // Rename: Fotoordner From (NAS) heißt lokal jetzt To.
@@ -144,12 +162,21 @@ type DeleteFile struct {
 // Ob verschobene oder doppelte Dateien wirklich gleich sind, prüft der Sync
 // selbst per Hash, bevor er etwas tut – die Vorschau liest keine Inhalte.
 func Diff(local, nas Tree, synced map[string]bool) Preview {
-	return diff(local, nas, synced, nil)
+	return diff(local, nas, synced, nil, nil)
 }
 
 // diff ist Diff mit den Umbenennungen, die ein früherer Sync schon ausgeführt
-// hat (renamed: alter NAS-Ordner klein → neuer Name, aus dem Protokoll).
-func diff(local, nas Tree, synced map[string]bool, renamed map[string]string) Preview {
+// hat (renamed: alter NAS-Ordner klein → neuer Name, aus dem Protokoll), und
+// den lokal freigegebenen NAS-Dateien (freed, Pfad klein; siehe Synced.Freed).
+// Freigegebene stehen nicht in synced: Sie werden nie verschoben und nie zum
+// Löschen vorgeschlagen. Sie zählen nur dafür, ob ein Ordner (wieder) komplett
+// auf dem NAS liegt (Preview.Free).
+//
+// Free: Ein Fotoordner darf lokal gelöscht werden, wenn er lokal Dateien hat und
+// jede davon am selben Pfad gleich (Größe + Zeit) auf dem NAS liegt, wie der
+// Sync sie gebracht hat (synced oder freed); außerdem gibt es in ihm nichts zu
+// tun, keinen Lösch-Vorschlag und keine halbe Kopie (.part).
+func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, freed map[string]bool) Preview {
 	nasAt := map[string]FileInfo{} // Pfad (klein) → NAS-Datei
 	byKey := map[string][]FileInfo{}
 	for _, f := range nas.Files {
@@ -173,7 +200,11 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string) Pr
 	// Erst die Dateien am selben Pfad, dann die übrigen: So nimmt eine Verschiebung
 	// nie eine Datei weg, die an ihrem Platz schon als "gleich" zählt.
 	var rest []FileInfo
+	withFiles := map[string]bool{}
 	for _, f := range local.Files {
+		withFiles[strings.ToLower(f.Folder)] = true
+		p.LocalFiles++
+		p.LocalBytes += f.Size
 		fd := folder(f.Folder)
 		n, ok := nasAt[strings.ToLower(f.Path)]
 		if !ok {
@@ -224,6 +255,7 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string) Pr
 			p.Bytes += f.Size
 		}
 	}
+	p.LocalFolders = len(withFiles)
 	nasFolder := map[string]bool{}
 	for _, name := range nas.Folders {
 		nasFolder[strings.ToLower(name)] = true
@@ -272,7 +304,51 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string) Pr
 		p.Folders = append(p.Folders, *fd)
 	}
 	slices.SortFunc(p.Folders, func(a, b FolderDiff) int { return cmp.Compare(a.Folder, b.Folder) })
+	p.Free = freeable(local, nasAt, synced, freed, p)
 	return p
+}
+
+// freeable sucht die Fotoordner, die lokal gelöscht werden dürfen (Regel siehe diff).
+func freeable(local Tree, nasAt map[string]FileInfo, synced, freed map[string]bool, p Preview) []FreeFolder {
+	busy := map[string]bool{} // Fotoordner (klein), in denen es etwas zu tun gibt
+	for _, fd := range p.Folders {
+		if len(fd.Changes) > 0 {
+			busy[strings.ToLower(fd.Folder)] = true
+		}
+	}
+	for _, d := range p.Delete {
+		busy[strings.ToLower(d.Folder)] = true
+	}
+	for _, f := range local.Partial {
+		busy[strings.ToLower(f.Folder)] = true
+	}
+	free := map[string]*FreeFolder{}
+	var order []string
+	for _, f := range local.Files {
+		k := strings.ToLower(f.Folder)
+		if free[k] == nil {
+			free[k] = &FreeFolder{Folder: f.Folder}
+			order = append(order, k)
+		}
+		ff := free[k]
+		ff.Files++
+		ff.Bytes += f.Size
+		pk := strings.ToLower(f.Path)
+		if n, ok := nasAt[pk]; !ok || n.Size != f.Size || !sameTime(n.ModTime, f.ModTime) || !synced[pk] && !freed[pk] {
+			busy[k] = true
+		}
+	}
+	var out []FreeFolder
+	for _, k := range order {
+		if !busy[k] {
+			out = append(out, *free[k])
+		}
+	}
+	// Älteste zuerst: Event- und Monatsordner beginnen mit dem Datum.
+	slices.SortFunc(out, func(a, b FreeFolder) int {
+		return cmp.Or(cmp.Compare(filepath.Base(a.Folder), filepath.Base(b.Folder)), cmp.Compare(a.Folder, b.Folder))
+	})
+	return out
 }
 
 // deletable sucht die Lösch-Vorschläge (Regeln siehe Diff).
