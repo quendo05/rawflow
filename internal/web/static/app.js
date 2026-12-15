@@ -327,6 +327,7 @@ async function previewSync(keep = null) {
     list.hidden = true;
     $('#sync-actions').hidden = true;
     $('#delete-panel').hidden = true;
+    $('#free-panel').hidden = true;
   });
   let res;
   try {
@@ -351,6 +352,7 @@ async function previewSync(keep = null) {
     status.classList.add('error');
     status.textContent = res.error;
     $('#delete-panel').hidden = true;
+    $('#free-panel').hidden = true;
     return;
   }
   // "3 Dateien kopieren, 1 ersetzen" – das Substantiv nur beim ersten Teil.
@@ -363,7 +365,8 @@ async function previewSync(keep = null) {
     : '';
   if (!parts.length && !dupes) {
     status.classList.add('ok');
-    status.textContent = `Alles schon auf dem NAS (Stand ${time}).`;
+    status.textContent = `Alles schon auf dem NAS – ${plural(res.localFolders || 0, 'Ordner', 'Ordner')}, `
+      + `${plural(res.localFiles || 0, 'Datei', 'Dateien')}, ${fmtBytes(res.localBytes || 0)}. (Stand ${time})`;
   } else if (!parts.length) {
     status.innerHTML = `<strong>Nichts zu kopieren.</strong> ${esc(dupes)}. <span class="muted">(Stand ${time})</span>`;
   } else {
@@ -379,6 +382,7 @@ async function previewSync(keep = null) {
   syncView = res.previewId || 0;
   renderSyncFolders(res.folders || [], keep);
   renderDelete(res);
+  renderFree(res);
 }
 
 function renderSyncFolders(folders, keep = null) {
@@ -481,7 +485,7 @@ function renderDelete(res) {
   delPreview = res.previewId || 0;
   delFiles = res.delete || [];
   const empty = res.emptyFolders || [];
-  $('#delete-panel').hidden = !delFiles.length && !empty.length && !res.deleteBlocked;
+  $('#delete-panel').hidden = false; // auch ohne Vorschläge: sagen, dass nichts zu löschen ist
   $('#delete-blocked').hidden = !res.deleteBlocked;
   $('#delete-blocked-text').textContent = res.deleteBlocked || '';
   // Ordner → { folder, was, emptied, subs, files, shots }. Lokal geleerte
@@ -534,12 +538,91 @@ function renderDelete(res) {
   list.hidden = !html;
   fixThumbs(list);
   $('#delete-actions').hidden = !html;
-  $('#delete-intro').textContent = delTotal
-    ? 'Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.'
-    : 'Diese Ordner sind auf dem NAS leer und lokal nicht mehr da.';
-  $('#delete-intro').hidden = !html;
+  const intro = $('#delete-intro');
+  intro.className = `sync-status${html ? '' : ' ok'}`;
+  intro.textContent = delTotal ? 'Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.'
+    : html ? 'Diese Ordner sind auf dem NAS leer und lokal nicht mehr da.'
+    : 'Nichts zu löschen – alles, was der Sync aufs NAS gebracht hat, liegt lokal noch.';
+  intro.hidden = !html && !!res.deleteBlocked; // gesperrt: Das sagt die Box darunter
   updateDeleteSelection();
 }
+
+// --- Lokal Platz schaffen ---
+// Ordner, die komplett auf dem NAS liegen (res.free), lokal löschen. Nichts ist
+// vorab angehakt; welche Ordner wirklich gehen, prüft der Server im Job nochmal.
+let freeFolders = [];
+
+function renderFree(res) {
+  freeFolders = res.free || [];
+  const open = freeFolders.filter((f) => !f.blocked);
+  $('#free-panel').hidden = false;
+  let html = open.length > 1 ? '<label class="check sync-all"><input type="checkbox" id="free-all"> Alle</label>' : '';
+  for (const [i, f] of freeFolders.entries()) {
+    const parts = f.folder.split(/[\\/]/);
+    const meta = `<span class="meta">${plural(f.files, 'Datei', 'Dateien')} · ${fmtBytes(f.bytes)}</span>`;
+    const name = `<span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong>`;
+    html += f.blocked
+      ? `<div class="delete-head free-row blocked" title="Bleibt: ${esc(f.blocked)}"><input type="checkbox" disabled aria-label="gesperrt"> ${name}
+          <span class="reason">${esc(f.blocked)}</span>${meta}</div>`
+      : `<label class="check delete-head free-row"><input type="checkbox" class="free-pick" data-i="${i}"> ${name}${meta}</label>`;
+  }
+  const list = $('#free-list');
+  list.innerHTML = html;
+  list.hidden = !freeFolders.length;
+  $('#free-actions').hidden = !open.length;
+  const intro = $('#free-intro');
+  intro.className = `sync-status${freeFolders.length ? '' : ' muted'}`;
+  intro.textContent = freeFolders.length
+    ? 'Diese Ordner liegen komplett auf dem NAS. Lokal löschen schafft Platz – auf dem NAS bleiben sie.'
+    : res.freeBlocked || res.deleteBlocked || 'Noch nichts – sobald ein Ordner komplett auf dem NAS liegt, kannst du ihn hier lokal löschen.';
+  updateFreeSelection();
+}
+
+const pickedFree = () => [...$('#free-list').querySelectorAll('.free-pick:checked')].map((c) => freeFolders[c.dataset.i]);
+
+function updateFreeSelection() {
+  const boxes = [...$('#free-list').querySelectorAll('.free-pick')];
+  const picked = pickedFree();
+  const all = $('#free-all');
+  if (all) {
+    all.checked = picked.length > 0 && picked.length === boxes.length;
+    all.indeterminate = picked.length > 0 && picked.length < boxes.length;
+  }
+  const bytes = picked.reduce((n, f) => n + f.bytes, 0);
+  $('#free-selection').textContent = picked.length ? `${plural(picked.length, 'Ordner', 'Ordner')} · ${fmtBytes(bytes)} frei` : '';
+  const btn = $('#free-start');
+  btn.textContent = picked.length ? `${plural(picked.length, 'Ordner', 'Ordner')} lokal löschen` : 'Lokal löschen';
+  btn.disabled = !picked.length || !!syncTimer;
+}
+
+$('#free-list').addEventListener('change', (e) => {
+  if (e.target.id === 'free-all') $('#free-list').querySelectorAll('.free-pick').forEach((c) => { c.checked = e.target.checked; });
+  updateFreeSelection();
+});
+
+$('#free-start').onclick = async () => {
+  const picked = pickedFree();
+  if (!picked.length || syncTimer || isBusy($('#sync-preview'))) return;
+  const bytes = picked.reduce((n, f) => n + f.bytes, 0);
+  const text = `${plural(picked.length, 'Ordner', 'Ordner')} (${fmtBytes(bytes)}) lokal endgültig löschen? `
+    + 'Vorher liest rawflow jede Datei lokal und auf dem NAS und prüft sie per SHA-256 – passt etwas nicht, bleibt der Ordner. '
+    + 'Danach liegen die Fotos nur noch auf dem NAS; ohne Snapshot dort gibt es keine zweite Kopie. '
+    + (picked.length === 1 ? 'Lightroom zeigt ihn danach als fehlend, bis du ihn dort entfernst.' : 'Lightroom zeigt sie danach als fehlend, bis du sie dort entfernst.');
+  const groups = [{ folder: 'Lokal löschen', files: picked.map((f) => f.folder) }];
+  if (!(await confirmDialog({ text, groups, ok: $('#free-start').textContent }))) return;
+  if (syncTimer) return;
+  syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // Sync-Auswahl bleibt danach stehen
+  $('#free-start').disabled = true;
+  try {
+    await api('/api/archive/free', { folders: picked.map((f) => f.folder) });
+  } catch (err) {
+    $('#free-intro').className = 'sync-status error';
+    $('#free-intro').textContent = err.message;
+    updateFreeSelection();
+    return;
+  }
+  followSync('free');
+};
 
 // emptiedSub: der lokal leere Unterordner einer Datei, z. B. "RAW" ("" = direkt im Fotoordner).
 function emptiedSub(d) {
@@ -631,18 +714,20 @@ $('#delete-start').onclick = async () => {
   try {
     await api('/api/archive/delete', { files: files.map((d) => d.path), folders });
   } catch (err) {
+    $('#delete-intro').className = 'sync-status error';
     $('#delete-intro').textContent = err.message;
     updateDeleteSelection();
     return;
   }
-  followSync(true);
+  followSync('delete');
 };
 
 
-function followSync(deleting = false) {
+// mode: 'sync', 'delete' (auf dem NAS) oder 'free' (lokal Platz schaffen).
+function followSync(mode = 'sync') {
   $('#sync-progress').hidden = false;
   $('#sync-progress').className = 'panel job';
-  $('#sync-progress-title').textContent = deleting ? 'Löschen läuft' : 'Sync läuft';
+  $('#sync-progress-title').textContent = { sync: 'Sync läuft', delete: 'Löschen läuft', free: 'Prüfen und lokal löschen läuft' }[mode];
   // Wie bei "Jetzt prüfen": Der Spinner kommt sofort und bleibt mindestens LOADING_MIN.
   syncShown = showLoading(() => $('#sync-progress-title').classList.add('loading'), true);
   syncEnding = false;
@@ -652,6 +737,7 @@ function followSync(deleting = false) {
   $('#sync-preview').disabled = true;
   $('#sync-start').disabled = true;
   $('#delete-start').disabled = true;
+  $('#free-start').disabled = true;
   syncSamples = [];
   clearInterval(syncTimer);
   syncTimer = setInterval(pollSync, 500);
@@ -680,18 +766,21 @@ async function pollSync() {
     $('#sync-cancel').hidden = true;
     if (!p.cancelled) $('#sync-bar').value = 1;
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
-    const what = p.deleting ? 'Löschen' : 'Sync';
+    const what = p.deleting ? 'Löschen' : p.freeing ? 'Platz schaffen' : 'Sync';
     $('#sync-progress').className = `panel job ${state}`;
     $('#sync-progress-title').textContent = {
       done: `${what} abgeschlossen`,
       failed: `${what} mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
       cancelled: `${what} abgebrochen`,
     }[state];
-    const parts = (p.deleting
+    const parts = (p.freeing
+      ? [[p.freed, `Ordner lokal gelöscht (${fmtBytes(p.freedBytes)} frei)`], [p.kept, 'stehen gelassen']]
+      : p.deleting
       ? [[p.deleted, 'gelöscht'], [p.kept, 'nicht gelöscht, weil sich etwas geändert hat'], [p.foldersRemoved, (p.foldersRemoved === 1 ? 'leerer Ordner entfernt' : 'leere Ordner entfernt') + (p.localRemoved ? ` (${p.localRemoved} auch lokal)` : '')]]
       : [[p.copied, 'kopiert'], [p.replaced, 'ersetzt'], [p.moved, 'verschoben'], [p.skipped, 'schon da']])
       .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString('de-DE')} ${w}`);
-    text = parts.length ? parts.join(' · ') : p.deleting ? 'Nichts gelöscht.' : 'Nichts übertragen.';
+    text = parts.length ? parts.join(' · ') : p.deleting || p.freeing ? 'Nichts gelöscht.' : 'Nichts übertragen.';
+    if (p.freed) text += ' – vorher jede Datei per SHA-256 gegen das NAS geprüft';
     if (p.copied || p.replaced) text += ' – jede Kopie per SHA-256 geprüft';
     text += ` · Dauer ${fmtDuration(p.seconds)}`;
     $('#sync-preview').disabled = false;
@@ -1816,7 +1905,7 @@ function remaining(p, samples) {
 
 // progressLine: Fortschritt eines laufenden Imports oder Syncs.
 function progressLine(p, samples) {
-  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} Dateien`;
+  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} ${p.freeing ? 'Ordner' : 'Dateien'}`;
   if (!p.deleting) text += ` · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
   if (!p.finished && p.totalBytes) text += ` · ${remaining(p, samples)}`;
   if (p.current) text += ` · ${p.current}`;
@@ -1893,4 +1982,4 @@ async function poll() {
 
 loadConfig().then(loadDrives);
 // Läuft noch ein Sync (Seite neu geladen), gleich wieder anzeigen.
-api('/api/archive/sync/status').then((p) => { if (p.running) followSync(p.deleting); }).catch(() => {});
+api('/api/archive/sync/status').then((p) => { if (p.running) followSync(p.deleting ? 'delete' : p.freeing ? 'free' : 'sync'); }).catch(() => {});

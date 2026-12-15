@@ -307,6 +307,10 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .del-tile:has(> input:checked) .thumb { outline: 2px solid var(--warn); outline-offset: -2px; }
 .delete-empty { margin: 0; padding: 0 16px 8px 40px; list-style: none; font-size: 13px; }
 .delete-empty label { min-height: 28px; margin: 0; }
+.free-row + .free-row, .sync-all + .free-row { border-top: 1px solid var(--line); }
+.delete-list > .sync-all { padding-left: 16px; } /* Häkchen in einer Linie mit denen der Zeilen */
+.free-row.blocked > :not(.reason) { opacity: .45; }
+.free-row .reason { color: var(--warn); }
 .delete-blocked { margin-top: 16px; }
 .delete-blocked p { margin: 0; }
 .sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
