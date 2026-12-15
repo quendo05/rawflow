@@ -26,6 +26,11 @@ type Synced struct {
 	Size int64     `json:"size"`
 	Time time.Time `json:"time"`
 	Hash string    `json:"sha256"`
+	// Freed: Lokal freigegeben ("Lokal Platz schaffen") – liegt nur noch auf dem
+	// NAS. Solche Dateien schlägt der Abgleich nie zum Löschen vor und verschiebt
+	// sie nie, auch wenn ihr Ordner lokal wieder auftaucht (neuer Import in dasselbe
+	// Event, ein paar Fotos zurückgeholt). Ein neuer Eintrag (Sync) setzt es zurück.
+	Freed bool `json:"freed,omitempty"`
 }
 
 // protocolPair: alles, was zwischen einem Arbeitsordner (Kennung, siehe
@@ -152,6 +157,46 @@ func (p *Protocol) change(workID, nasDir string, add []Synced, drop []string) {
 	for _, f := range add {
 		pr.byPath[strings.ToLower(f.Path)] = f // ersetzt einen alten Eintrag
 	}
+}
+
+// Persistent: Das Protokoll wird gespeichert. Ließ es sich beim Start nicht
+// lesen, lebt es nur im Speicher (siehe LoadProtocol).
+func (p *Protocol) Persistent() bool { return p != nil && p.path != "" }
+
+// SetFreed setzt oder nimmt die Markierung "lokal freigegeben" (Synced.Freed).
+func (p *Protocol) SetFreed(workID, nasDir string, freed bool, paths ...string) {
+	if p == nil || workID == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pr := p.pair(workID, nasDir, false)
+	if pr == nil {
+		return
+	}
+	for _, path := range paths {
+		if s, ok := pr.byPath[strings.ToLower(path)]; ok {
+			s.Freed = freed
+			pr.byPath[strings.ToLower(path)] = s
+		}
+	}
+}
+
+// anyFreed: Wurde aus diesem Paar schon etwas lokal freigegeben?
+func (p *Protocol) anyFreed(workID, nasDir string) bool {
+	if p == nil || workID == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pr := p.pair(workID, nasDir, false); pr != nil {
+		for _, s := range pr.byPath {
+			if s.Freed {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // WorkPath liefert den Pfad des Arbeitsordners beim letzten Sync ("" = unbekannt).
