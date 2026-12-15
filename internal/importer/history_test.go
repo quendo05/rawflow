@@ -89,45 +89,48 @@ func TestHistorySync(t *testing.T) {
 	old := item("DSCF0003.RAF", t0.Add(2*time.Minute))
 
 	h, _ := LoadHistory("")
-	h.Add("A", now.AddDate(0, 0, -1), a, b)
-	h.Add("B", now.AddDate(0, -2, 0), other)                                                    // andere Karte, vor 2 Monaten gesehen
-	h.Add("ALT", now.AddDate(0, -7, 0), old)                                                    // formatierte Karte, 7 Monate her
+	h.Add("w", "A", now.AddDate(0, 0, -1), a, b)
+	h.Add("w", "B", now.AddDate(0, -2, 0), other)                                               // andere Karte, vor 2 Monaten gesehen
+	h.Add("w", "ALT", now.AddDate(0, -7, 0), old)                                               // formatierte Karte, 7 Monate her
 	h.Sync("A", []Item{{Name: a.Name, Size: a.Size, ModTime: a.ModTime.Add(time.Second)}}, now) // b in der Kamera gelöscht
 
-	if !h.Has(a) || h.Has(b) {
-		t.Errorf("Karte A: a=%v (soll bleiben), b=%v (soll weg)", h.Has(a), h.Has(b))
+	if !h.Has(a, "w") || h.Has(b, "w") {
+		t.Errorf("Karte A: a=%v (soll bleiben), b=%v (soll weg)", h.Has(a, "w"), h.Has(b, "w"))
 	}
-	if !h.Has(other) {
+	if !h.Has(other, "w") {
 		t.Error("Eintrag von Karte B wurde beim Einlesen von A gelöscht")
 	}
-	if h.Has(old) {
+	if h.Has(old, "w") {
 		t.Error("7 Monate alter Eintrag wurde nicht aufgeräumt")
 	}
 	// a wurde gerade gesehen: Die 6 Monate laufen neu.
 	h.Sync("C", nil, now.AddDate(0, 5, 0))
-	if !h.Has(a) || h.Has(other) {
-		t.Errorf("nach 5 Monaten: a=%v (soll bleiben), other=%v (7 Monate ungesehen, soll weg)", h.Has(a), h.Has(other))
+	if !h.Has(a, "w") || h.Has(other, "w") {
+		t.Errorf("nach 5 Monaten: a=%v (soll bleiben), other=%v (7 Monate ungesehen, soll weg)", h.Has(a, "w"), h.Has(other, "w"))
 	}
 
 	// Ohne Karten-ID (macOS) wird nichts pro Karte gelöscht.
-	h.Add("", now, b)
+	h.Add("w", "", now, b)
 	h.Sync("", nil, now)
-	if !h.Has(b) {
+	if !h.Has(b, "w") {
 		t.Error("ohne Karten-ID darf Sync nur nach Alter aufräumen")
 	}
 }
 
-// Eine kaputte Datei wird beiseitegelegt statt überschrieben.
 // Eine leere History{} (Nullwert) muss benutzbar sein, ohne LoadHistory.
 func TestHistoryZero(t *testing.T) {
 	var h History
 	it := Item{Name: "a.JPG", Size: 1, ModTime: time.Now()}
-	h.Add("", time.Now(), it)
-	if !h.Has(it) || h.Len() != 1 {
-		t.Errorf("Nullwert: has=%v len=%d", h.Has(it), h.Len())
+	h.Add("w", "", time.Now(), it)
+	if !h.Has(it, "w") || h.Len() != 1 {
+		t.Errorf("Nullwert: has=%v len=%d", h.Has(it, "w"), h.Len())
+	}
+	if h.Has(it, "anderer") || h.Has(it, "") {
+		t.Error("Eintrag gilt auch für einen anderen oder unbekannten Arbeitsordner")
 	}
 }
 
+// Eine kaputte Datei wird beiseitegelegt statt überschrieben.
 func TestHistoryBroken(t *testing.T) {
 	path := filepath.Join(t.TempDir(), HistoryFile)
 	if err := os.WriteFile(path, []byte("{kaputt"), 0o644); err != nil {

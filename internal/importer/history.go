@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,9 @@ type HistoryEntry struct {
 	// Card: Seriennummer + Pfad der Quelle, von der die Datei zuletzt kam (leer = unbekannt).
 	Card string    `json:"card,omitempty"`
 	Seen time.Time `json:"seen"` // zuletzt auf einer eingelesenen Karte gesehen
+	// WorkDir: Kennung des Arbeitsordners (FolderIDFile), in den die Datei kam.
+	// Leer bei Einträgen von vor dieser Kennung – siehe AdoptLegacy.
+	WorkDir string `json:"workDir,omitempty"`
 }
 
 // History merkt sich alle importierten Dateien. Damit erkennt rawflow Fotos, die
@@ -70,28 +74,84 @@ func LoadHistory(path string) (*History, error) {
 }
 
 // find liefert den Index des passenden Eintrags oder -1.
-// Passt, wenn Name + Größe gleich sind und die Zeit stimmt (sameTime).
-func (h *History) find(k string, t time.Time) int {
+// Passt, wenn Name + Größe gleich sind, die Zeit stimmt (sameTime) und die
+// Datei in den Arbeitsordner workDir importiert wurde.
+func (h *History) find(k string, t time.Time, workDir string) int {
 	for i, e := range h.entries[k] {
-		if sameTime(e.Time, t) {
+		if sameTime(e.Time, t) && e.WorkDir == workDir {
 			return i
 		}
 	}
 	return -1
 }
 
-// Has meldet, ob die Datei schon einmal importiert wurde. Eine nil-History ist leer.
-func (h *History) Has(it Item) bool {
-	if h == nil {
+// Has meldet, ob die Datei schon einmal in den Arbeitsordner mit der Kennung
+// workDir importiert wurde. Ohne Kennung (neuer Ordner) gilt nichts als
+// importiert. Eine nil-History ist leer.
+func (h *History) Has(it Item, workDir string) bool {
+	if h == nil || workDir == "" {
 		return false
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.find(fileKey(it.Name, it.Size), it.ModTime) >= 0
+	return h.find(fileKey(it.Name, it.Size), it.ModTime, workDir) >= 0
 }
 
-// Add trägt Dateien ein (oder frischt sie auf), die gerade auf der Karte card liegen.
-func (h *History) Add(card string, now time.Time, items ...Item) {
+// AdoptLegacy ordnet Einträge ohne Arbeitsordner-Kennung (von vor ihrer
+// Einführung) dem Arbeitsordner workDir zu und legt dessen Kennung dafür an.
+// Einmalig nach dem Update: Die alten Imports gingen in den damals eingestellten
+// Ordner. Nur wenn dort schon etwas liegt und er noch keine Kennung hat – fehlt
+// die Platte, ist der Ordner leer (also wohl nicht der alte) oder hat er schon
+// eine Kennung (also von dieser Version neu angelegt), werden die alten Einträge
+// nicht übernommen. Sie zählen dann nirgends (Gelöschtes käme höchstens wieder
+// als neu – die sichere Richtung), bis Add sie einzeln einem Ordner zuordnet, in
+// dem die Datei gefunden wird, oder sie verfallen (Sync).
+// Liefert, wie viele Einträge zugeordnet wurden.
+func (h *History) AdoptLegacy(workDir string) (int, error) {
+	if h == nil || workDir == "" {
+		return 0, nil
+	}
+	h.mu.Lock()
+	legacy := 0
+	for _, l := range h.entries {
+		for _, e := range l {
+			if e.WorkDir == "" {
+				legacy++
+			}
+		}
+	}
+	h.mu.Unlock()
+	if legacy == 0 {
+		return 0, nil
+	}
+	entries, err := os.ReadDir(workDir)
+	if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.IsDir() }) {
+		return 0, nil
+	}
+	if _, err := os.Lstat(filepath.Join(workDir, FolderIDFile)); err == nil {
+		return 0, nil
+	}
+	id, err := EnsureFolderID(workDir)
+	if err != nil {
+		return 0, err
+	}
+	h.mu.Lock()
+	n := 0
+	for _, l := range h.entries {
+		for i := range l {
+			if l[i].WorkDir == "" {
+				l[i].WorkDir = id
+				n++
+			}
+		}
+	}
+	h.mu.Unlock()
+	return n, h.Save()
+}
+
+// Add trägt Dateien ein (oder frischt sie auf), die gerade auf der Karte card
+// liegen und im Arbeitsordner mit der Kennung workDir sind.
+func (h *History) Add(workDir, card string, now time.Time, items ...Item) {
 	if h == nil {
 		return
 	}
@@ -102,11 +162,19 @@ func (h *History) Add(card string, now time.Time, items ...Item) {
 	}
 	for _, it := range items {
 		k := fileKey(it.Name, it.Size)
-		if i := h.find(k, it.ModTime); i >= 0 {
+		i := h.find(k, it.ModTime, workDir)
+		if i < 0 && workDir != "" {
+			// Alter Eintrag ohne Kennung: Die Datei liegt nachweislich in diesem
+			// Ordner, also gehört er hierher – statt einen zweiten anzulegen.
+			if i = h.find(k, it.ModTime, ""); i >= 0 {
+				h.entries[k][i].WorkDir = workDir
+			}
+		}
+		if i >= 0 {
 			h.entries[k][i].Card, h.entries[k][i].Seen = card, now
 			continue
 		}
-		h.entries[k] = append(h.entries[k], HistoryEntry{Name: it.Name, Size: it.Size, Time: it.ModTime.UTC(), Card: card, Seen: now})
+		h.entries[k] = append(h.entries[k], HistoryEntry{Name: it.Name, Size: it.Size, Time: it.ModTime.UTC(), Card: card, Seen: now, WorkDir: workDir})
 	}
 }
 
@@ -184,7 +252,10 @@ func (h *History) Save() error {
 		if c := a.Time.Compare(b.Time); c != 0 {
 			return c
 		}
-		return strings.Compare(a.Name, b.Name)
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.WorkDir, b.WorkDir)
 	})
 	data, err := json.MarshalIndent(list, "", " ")
 	if err != nil {

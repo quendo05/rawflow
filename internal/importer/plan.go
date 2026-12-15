@@ -322,6 +322,7 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		p.Items[i] = it
 	}
 	idx := scanWorkDir(cfg.WorkDir, parents, allParents(cfg, years, parents), cfg.ExportFolder)
+	folderID := ReadFolderID(cfg.WorkDir) // leer = neuer Ordner, nichts darin gilt als gelöscht
 	p.Existing = mergeEvents(idx.events, opt.NASEvents)
 
 	// 2. Was ist schon importiert? Daraus ergibt sich pro Tag ein fester Ordner.
@@ -405,7 +406,7 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 			folderExists[it.Folder] = exists
 		}
 		it.FolderExists = exists
-		if opt.History.Has(it) {
+		if opt.History.Has(it, folderID) {
 			if !opt.Restore[it.Date] && !opt.RestoreFiles[it.Src] {
 				it.Status, it.Dest = StatusDeleted, dest
 				p.Deleted++

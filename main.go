@@ -34,6 +34,12 @@ func main() {
 	if err != nil {
 		log.Printf("Warnung: %v", err) // läuft trotzdem weiter, nur ohne die alte Historie
 	}
+	// Einmalig nach dem Update: alte Einträge dem eingestellten Arbeitsordner zuordnen.
+	if n, err := hist.AdoptLegacy(store.Get().WorkDir); err != nil {
+		log.Printf("Warnung: Import-Historie dem Arbeitsordner zuordnen: %v", err)
+	} else if n > 0 {
+		log.Printf("Import-Historie: %d ältere Einträge dem Arbeitsordner zugeordnet", n)
+	}
 
 	// Nur an 127.0.0.1 binden: die App ist so von außen (Netzwerk) nicht erreichbar.
 	ln, err := net.Listen("tcp", *addr)
