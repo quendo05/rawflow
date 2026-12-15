@@ -191,3 +191,37 @@ func TestSaveKeepsNASSync(t *testing.T) {
 		t.Errorf("%d %s: NASSync = %v, erwartet true", rec.Code, rec.Body, c.NASSync)
 	}
 }
+
+func TestSyncPreviewEndpoint(t *testing.T) {
+	h := newTestServer(t)
+	post := func(path string, body any) map[string]any {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest("POST", path, bytes.NewReader(b))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var m map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil || rec.Code != 200 {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+		return m
+	}
+	work, nas := t.TempDir(), t.TempDir()
+	japan := filepath.Join(work, "Unbekannt", "2024", "2024-07-13 Japan", "RAW")
+	if err := os.MkdirAll(japan, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(japan, "A.RAF"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	post("/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": true})
+	if m := post("/api/archive/preview", struct{}{}); m["copy"] != 1.0 || m["error"] != nil {
+		t.Errorf("Vorschau: %v", m)
+	}
+	post("/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": false})
+	if m := post("/api/archive/preview", struct{}{}); m["error"] == nil {
+		t.Errorf("NAS-Abgleich aus, trotzdem Vorschau: %v", m)
+	}
+}

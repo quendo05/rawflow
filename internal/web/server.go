@@ -119,6 +119,7 @@ func New(cfg *config.Store, hist *importer.History) http.Handler {
 	mux.HandleFunc("GET /api/config", s.getConfig)
 	mux.HandleFunc("POST /api/config", s.postConfig)
 	mux.HandleFunc("POST /api/archive/check", s.postArchiveCheck)
+	mux.HandleFunc("POST /api/archive/preview", s.postSyncPreview)
 	mux.HandleFunc("GET /api/cameras", s.getCameras)
 	mux.HandleFunc("GET /api/drives", s.getDrives)
 	mux.HandleFunc("POST /api/scan", s.postScan)
@@ -256,6 +257,31 @@ func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, archiveCheck{OK: true, Foreign: foreign, Lookalike: archive.Lookalikes(cfg, foreign)})
+}
+
+// syncPreview ist das Ergebnis von postSyncPreview. Wie bei archiveCheck ist ein
+// nicht erreichbares NAS ein Zustand, kein Fehler der Anfrage – darum immer 200.
+type syncPreview struct {
+	archive.Preview
+	Error string `json:"error,omitempty"`
+}
+
+// postSyncPreview vergleicht Arbeitsordner und NAS-Ordner aus den gespeicherten
+// Einstellungen und sagt, was ein Sync täte. Gelesen werden nur Namen, Größen und
+// Zeiten; auf dem NAS wird nichts geschrieben. Dauert höchstens archive.PreviewTimeout;
+// schließt die Seite die Anfrage, bricht der Vergleich ab (r.Context()).
+func (s *Server) postSyncPreview(w http.ResponseWriter, r *http.Request) {
+	cfg := s.cfg.Get()
+	if !cfg.NASSync {
+		writeJSON(w, syncPreview{Error: "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet."})
+		return
+	}
+	p, err := archive.SyncPreview(r.Context(), cfg)
+	if err != nil {
+		writeJSON(w, syncPreview{Error: err.Error()})
+		return
+	}
+	writeJSON(w, syncPreview{Preview: p})
 }
 
 // getCameras liefert die eingebaute Kameraliste für die Suche in den Einstellungen.
