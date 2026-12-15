@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -328,5 +329,183 @@ func TestDauer(t *testing.T) {
 		if got := dauer(d); got != want {
 			t.Errorf("dauer(%s) = %q, erwartet %q", d, got, want)
 		}
+	}
+}
+
+// Lösch-Vorschläge: nur, was der Sync gebracht hat, lokal fehlt und dessen
+// Ordner lokal noch Dateien hat. Jeder Fall, der hier "nichts" erwartet, ist ein
+// Foto, das sonst vom NAS verschwände.
+func TestDiffDelete(t *testing.T) {
+	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
+	tokio := filepath.Join("Fuji", "2024", "2024-07-13 Tokio")
+	kyoto := filepath.Join("Fuji", "2024", "2024-07-14 Kyoto")
+	at := func(folder string, parts ...string) FileInfo { // Datei in einem beliebigen Unterordner
+		return FileInfo{Path: filepath.Join(append([]string{folder}, parts...)...), Folder: folder, Size: 10, ModTime: t0}
+	}
+	tests := []struct {
+		name      string
+		local     Tree
+		nas       Tree
+		synced    []string
+		delete    []string // NAS-Pfade
+		folder    string   // erwarteter Fotoordner des ersten Vorschlags ("" = wie der NAS-Ordner)
+		elsewhere string
+		empty     []string
+		renamed   map[string]string // vom Sync gemerkte Umbenennungen
+	}{
+		{
+			name:   "lokal gelöscht, Ordner hat noch Fotos",
+			local:  Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0), f(japan, "B.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path, f(japan, "B.RAF", 0, t0).Path},
+			delete: []string{f(japan, "B.RAF", 0, t0).Path},
+		},
+		{
+			name:   "nicht vom Sync gebracht – bleibt",
+			local:  Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0), f(japan, "B.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+		},
+		{
+			name:   "Ordner lokal ganz weg (Platte ab?) – bleibt",
+			local:  Tree{Folders: []string{kyoto}, Files: []FileInfo{f(kyoto, "K.RAF", 10, t0)}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+		},
+		{
+			name:   "Ordner lokal leer – bleibt",
+			local:  Tree{Folders: []string{japan, kyoto}, Files: []FileInfo{f(kyoto, "K.RAF", 10, t0)}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+		},
+		{
+			name:   "RAW lokal leer, JPG noch da – RAFs bleiben",
+			local:  Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "JPG", "A.JPG")}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "JPG", "A.JPG"), at(japan, "RAW", "A.RAF")}},
+			synced: []string{at(japan, "JPG", "A.JPG").Path, at(japan, "RAW", "A.RAF").Path},
+		},
+		{
+			name:   "Groß/Klein anders – dieselbe Datei, kein Vorschlag",
+			local:  Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "a.raf", 10, t0)}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+		},
+		{
+			name:   "lokal bearbeitet – wird ersetzt, nicht gelöscht",
+			local:  Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 12, t0.Add(time.Hour))}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+		},
+		{
+			name:   "Ordner umbenannt – Quelle der Verschiebung, kein Vorschlag",
+			local:  Tree{Folders: []string{tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+		},
+		{
+			name:   "umbenannt und aussortiert – Vorschlag unter dem neuen Namen",
+			local:  Tree{Folders: []string{tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0), f(japan, "B.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path, f(japan, "B.RAF", 0, t0).Path},
+			delete: []string{f(japan, "B.RAF", 0, t0).Path},
+			folder: tokio,
+		},
+		{
+			name: "ein Foto in bestehenden Ordner kopiert, alter Ordner lokal gelöscht – bleibt",
+			local: Tree{Folders: []string{kyoto}, Files: []FileInfo{
+				f(kyoto, "K.RAF", 10, t0), f(kyoto, "A.RAF", 10, t0)}},
+			nas: Tree{Folders: []string{japan, kyoto}, Files: []FileInfo{
+				f(japan, "A.RAF", 10, t0), f(japan, "B.RAF", 10, t0), f(kyoto, "K.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path, f(japan, "B.RAF", 0, t0).Path, f(kyoto, "K.RAF", 0, t0).Path},
+		},
+		{
+			name:  "ein Foto in neuen Ordner kopiert, alter Ordner mit mehr Fotos lokal gelöscht – bleibt",
+			local: Tree{Folders: []string{tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			nas: Tree{Folders: []string{japan}, Files: []FileInfo{
+				f(japan, "A.RAF", 10, t0), f(japan, "B.RAF", 10, t0), f(japan, "C.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path, f(japan, "B.RAF", 0, t0).Path, f(japan, "C.RAF", 0, t0).Path},
+		},
+		{
+			name:  "Umbenennung schon gesynct – Rest im alten Ordner ist Vorschlag",
+			local: Tree{Folders: []string{tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			nas: Tree{Folders: []string{japan, tokio}, Files: []FileInfo{
+				f(japan, "B.RAF", 10, t0), f(tokio, "A.RAF", 10, t0)}},
+			synced:  []string{f(japan, "B.RAF", 0, t0).Path, f(tokio, "A.RAF", 0, t0).Path},
+			delete:  []string{f(japan, "B.RAF", 0, t0).Path},
+			folder:  tokio,
+			renamed: map[string]string{strings.ToLower(japan): tokio},
+		},
+		{
+			name: "aufgeteilt auf zwei Ordner – Rest bleibt",
+			local: Tree{Folders: []string{tokio, kyoto}, Files: []FileInfo{
+				f(tokio, "A.RAF", 10, t0), f(kyoto, "B.RAF", 10, t0)}},
+			nas: Tree{Folders: []string{japan}, Files: []FileInfo{
+				f(japan, "A.RAF", 10, t0), f(japan, "B.RAF", 10, t0), f(japan, "C.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path, f(japan, "B.RAF", 0, t0).Path, f(japan, "C.RAF", 0, t0).Path},
+		},
+		{
+			name: "gleicher Name im selben Ordner noch da – Hinweis",
+			local: Tree{Folders: []string{japan}, Files: []FileInfo{
+				f(japan, "A.RAF", 10, t0), at(japan, "RAW", "Auswahl", "B.RAF")}},
+			nas:       Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0), f(japan, "B.RAF", 11, t0)}},
+			synced:    []string{f(japan, "A.RAF", 0, t0).Path, f(japan, "B.RAF", 0, t0).Path},
+			delete:    []string{f(japan, "B.RAF", 0, t0).Path},
+			elsewhere: at(japan, "RAW", "Auswahl", "B.RAF").Path,
+		},
+		{
+			name:  "leerer Ordner nur auf dem NAS",
+			local: Tree{Folders: []string{tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			nas:   Tree{Folders: []string{japan, tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			empty: []string{japan},
+		},
+		{
+			name:  "halbe Kopie im Ordner – nicht leer",
+			local: Tree{Folders: []string{tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			nas:   Tree{Folders: []string{japan, tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}, Partial: []FileInfo{f(japan, "B.RAF.part", 1, t0)}},
+		},
+		{
+			name:  "leer, aber lokal da – kein Aufräum-Vorschlag",
+			local: Tree{Folders: []string{japan, tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+			nas:   Tree{Folders: []string{japan, tokio}, Files: []FileInfo{f(tokio, "A.RAF", 10, t0)}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synced := map[string]bool{}
+			for _, s := range tt.synced {
+				synced[strings.ToLower(s)] = true
+			}
+			p := diff(tt.local, tt.nas, synced, tt.renamed)
+			var got []string
+			for _, d := range p.Delete {
+				got = append(got, d.Path)
+				if !synced[strings.ToLower(d.Path)] {
+					t.Errorf("%s ist ein Vorschlag, hat der Sync aber nicht gebracht", d.Path)
+				}
+			}
+			if !slices.Equal(got, tt.delete) {
+				t.Fatalf("Vorschläge %q, erwartet %q", got, tt.delete)
+			}
+			if !slices.Equal(p.EmptyFolders, tt.empty) {
+				t.Errorf("leere Ordner %q, erwartet %q", p.EmptyFolders, tt.empty)
+			}
+			if len(p.Delete) == 0 {
+				return
+			}
+			d := p.Delete[0]
+			if want := cmp.Or(tt.folder, d.NASFolder); d.Folder != want {
+				t.Errorf("Ordner %q, erwartet %q", d.Folder, want)
+			}
+			if d.Elsewhere != tt.elsewhere {
+				t.Errorf("Elsewhere %q, erwartet %q", d.Elsewhere, tt.elsewhere)
+			}
+			for _, fd := range p.Folders {
+				for _, c := range fd.Changes {
+					if strings.EqualFold(c.Path, d.Path) || strings.EqualFold(c.From, d.Path) {
+						t.Errorf("%s ist Vorschlag und zugleich %s", d.Path, c.Action)
+					}
+				}
+			}
+		})
 	}
 }
