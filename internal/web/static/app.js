@@ -254,6 +254,8 @@ $('#nas-check').onclick = () => { if (!isBusy($('#nas-check'))) checkNAS(true); 
 const ACTION_LABEL = { kopieren: 'kopieren', ersetzen: 'ersetzen', verschieben: 'verschieben', doppelt: 'schon da' };
 let syncSeq = 0;
 let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste erst beim Aufklappen
+let syncSame = []; // Ordner, die schon gleich sind – der Sync trägt sie nur ins Protokoll ein
+let syncTimer, syncSamples = [];
 
 // streamLines liest eine NDJSON-Antwort (eine JSON-Zeile nach der anderen) und
 // ruft onLine für jede Zeile auf, sobald sie da ist. Gibt die letzte zurück.
@@ -279,7 +281,7 @@ async function streamLines(path, body, onLine) {
 
 async function previewSync() {
   const btn = $('#sync-preview'), status = $('#sync-status'), list = $('#sync-folders');
-  if (isBusy(btn)) return; // vor ++syncSeq: sonst hielte sich der laufende Vergleich für veraltet
+  if (isBusy(btn) || syncTimer) return; // vor ++syncSeq: sonst hielte sich der laufende Vergleich für veraltet; während des Syncs nicht
   setBusy(btn, true);
   const seq = ++syncSeq;
   let shown = false;
@@ -289,6 +291,7 @@ async function previewSync() {
     status.className = 'sync-status loading';
     status.textContent = 'Vergleiche Arbeitsordner und NAS …';
     list.hidden = true;
+    $('#sync-actions').hidden = true;
   });
   let res;
   try {
@@ -304,10 +307,11 @@ async function previewSync() {
   await done();
   if (seq !== syncSeq) return;
   setBusy(btn, false);
-  btn.disabled = false;
+  btn.disabled = !!syncTimer; // während eines Syncs bleibt er gesperrt
   btn.textContent = 'Neu berechnen';
   status.className = 'sync-status';
   list.hidden = true;
+  $('#sync-actions').hidden = true;
   if (res.error) {
     status.classList.add('error');
     status.textContent = res.error;
@@ -343,7 +347,10 @@ function renderSyncFolders(folders) {
   const onlyNAS = folders.filter((f) => f.state === 'nur-nas' && f.onlyNas); // ohne die, die der Sync leer räumt
   const keptFiles = folders.reduce((n, f) => n + f.onlyNas, 0);
   syncTodo = todo;
-  let html = todo.map(syncFolderRow).join('');
+  syncSame = same.map((f) => f.folder);
+  // Alle angehakt; die Auswahl gilt nur für diese Vorschau.
+  let html = todo.length > 1 ? '<label class="check sync-all"><input type="checkbox" id="sync-all" class="sync-pick" checked> Alle Ordner</label>' : '';
+  html += todo.map(syncFolderRow).join('');
   const rest = [];
   if (same.length) rest.push(`${plural(same.length, 'Ordner ist', 'Ordner sind')} schon gleich`);
   if (onlyNAS.length) rest.push(`${plural(onlyNAS.length, 'Ordner liegt', 'Ordner liegen')} nur auf dem NAS`);
@@ -351,6 +358,99 @@ function renderSyncFolders(folders) {
   if (rest.length) html += `<p class="sync-rest muted">${esc(rest.join(' · '))}</p>`;
   list.innerHTML = html;
   list.hidden = !html;
+  $('#sync-actions').hidden = !todo.length;
+  updateSyncSelection();
+}
+
+// pickedFolders: die angehakten Ordner mit Änderungen.
+const pickedFolders = () => [...document.querySelectorAll('#sync-folders .sync-folder .sync-pick:checked')]
+  .map((c) => syncTodo[c.closest('.sync-folder').dataset.i]).filter(Boolean);
+
+function updateSyncSelection() {
+  const picked = pickedFolders();
+  const all = $('#sync-all');
+  if (all) {
+    all.checked = picked.length === syncTodo.length;
+    all.indeterminate = picked.length > 0 && picked.length < syncTodo.length; // "teilweise"
+  }
+  const bytes = picked.reduce((n, f) => n + f.bytes, 0);
+  $('#sync-selection').textContent = picked.length === syncTodo.length
+    ? (bytes ? fmtBytes(bytes) : '')
+    : `${picked.length.toLocaleString('de-DE')} von ${plural(syncTodo.length, 'Ordner', 'Ordnern')} ausgewählt` + (bytes ? ` · ${fmtBytes(bytes)}` : '');
+  $('#sync-start').disabled = !picked.length || !!syncTimer;
+}
+$('#sync-folders').addEventListener('change', (e) => {
+  if (e.target.id === 'sync-all') {
+    document.querySelectorAll('#sync-folders .sync-folder .sync-pick').forEach((c) => { c.checked = e.target.checked; });
+  }
+  updateSyncSelection();
+});
+
+$('#sync-start').onclick = async () => {
+  const picked = pickedFolders();
+  if (!picked.length || syncTimer) return;
+  $('#sync-start').disabled = true;
+  try {
+    // Die schon gleichen Ordner gehen mit: Der Sync trägt sie ins Protokoll ein,
+    // damit er sie später verschieben darf. Kopiert wird dort nichts.
+    await api('/api/archive/sync', { folders: [...picked.map((f) => f.folder), ...syncSame] });
+  } catch (err) {
+    $('#sync-status').className = 'sync-status error';
+    $('#sync-status').textContent = err.message;
+    $('#sync-start').disabled = false;
+    return;
+  }
+  followSync();
+};
+
+// followSync zeigt den laufenden Sync an, bis er fertig ist.
+function followSync() {
+  $('#sync-progress').hidden = false;
+  $('#sync-progress').className = 'panel job';
+  $('#sync-progress-title').textContent = 'Sync läuft';
+  $('#sync-cancel').hidden = false;
+  $('#sync-cancel').disabled = false;
+  $('#sync-cancel').textContent = 'Abbrechen';
+  $('#sync-preview').disabled = true;
+  $('#sync-start').disabled = true;
+  syncSamples = [];
+  clearInterval(syncTimer);
+  syncTimer = setInterval(pollSync, 500);
+  pollSync();
+}
+$('#sync-cancel').onclick = () => {
+  $('#sync-cancel').disabled = true;
+  $('#sync-cancel').textContent = 'Wird abgebrochen …';
+  api('/api/archive/sync/cancel', {});
+};
+
+async function pollSync() {
+  let p;
+  try { p = await api('/api/archive/sync/status'); } catch { return; } // nächster Versuch in 500 ms
+  const errors = p.errors || [];
+  $('#sync-bar').value = barValue(p);
+  let text = p.comparing ? 'Vergleiche Arbeitsordner und NAS, prüfe Schreibzugriff …' : progressLine(p, syncSamples);
+  if (p.finished) {
+    clearInterval(syncTimer);
+    syncTimer = null;
+    $('#sync-cancel').hidden = true;
+    if (!p.cancelled) $('#sync-bar').value = 1;
+    const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
+    $('#sync-progress').className = `panel job ${state}`;
+    $('#sync-progress-title').textContent = {
+      done: 'Sync abgeschlossen',
+      failed: `Sync mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
+      cancelled: 'Sync abgebrochen',
+    }[state];
+    const parts = [[p.copied, 'kopiert'], [p.replaced, 'ersetzt'], [p.moved, 'verschoben'], [p.skipped, 'schon da']]
+      .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString('de-DE')} ${w}`);
+    text = parts.length ? parts.join(' · ') : 'Nichts übertragen.';
+    if (p.copied || p.replaced) text += ' – jede Kopie per SHA-256 geprüft';
+    $('#sync-preview').disabled = false;
+    previewSync(); // die Liste zeigt danach, was noch fehlt
+  }
+  $('#sync-progress-text').textContent = text;
+  $('#sync-errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
 }
 
 // Ein Fotoordner mit Änderungen, aufklappbar bis auf die einzelnen Dateien.
@@ -363,6 +463,7 @@ function syncFolderRow(f, i) {
   const name = f.folder.split(/[\\/]/);
   const badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
   return `<details class="sync-folder" data-i="${i}"><summary>
+      <input type="checkbox" class="sync-pick" checked aria-label="${esc(name.at(-1))} synchronisieren">
       <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
       <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
     </summary><ul></ul></details>`;
@@ -1371,7 +1472,9 @@ let samples = []; // [Zeit, Bytes] der letzten Sekunden – daraus die Restzeit
 
 // Restzeit aus dem Tempo der letzten 20 s: reagiert auf langsamere Karten oder
 // Platten, springt aber nicht bei jeder Datei.
-function remaining(p) {
+// remaining schätzt die Restzeit aus den Bytes der letzten Sekunden (samples
+// gehört dem Job: Import und Sync führen je eine eigene Liste).
+function remaining(p, samples) {
   const now = performance.now();
   samples.push([now, p.bytes]);
   while (samples.length > 2 && now - samples[0][0] > 20000) samples.shift();
@@ -1382,6 +1485,15 @@ function remaining(p) {
   if (s < 3600) return `noch ca. ${Math.round(s / 60)} min`;
   return `noch ca. ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
+
+// progressLine: Fortschritt eines laufenden Imports oder Syncs.
+function progressLine(p, samples) {
+  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} Dateien · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
+  if (!p.finished && p.totalBytes) text += ` · ${remaining(p, samples)}`;
+  if (p.current) text += ` · ${p.current}`;
+  return text;
+}
+const barValue = (p) => (p.totalBytes ? p.bytes / p.totalBytes : (p.total ? p.done / p.total : 0));
 $('#start').onclick = async () => {
   const btn = $('#start');
   btn.disabled = true;
@@ -1396,7 +1508,7 @@ $('#start').onclick = async () => {
     }
     $('#preview').hidden = true;
     $('#progress').hidden = false;
-    $('#progress').className = 'panel';
+    $('#progress').className = 'panel job';
     $('#progress-title').textContent = 'Import läuft';
     $('#cancel').hidden = false;
     $('#cancel').disabled = false;
@@ -1417,10 +1529,8 @@ $('#cancel').onclick = () => {
 async function poll() {
   const p = await api('/api/import/status');
   const errors = p.errors || [];
-  $('#bar').value = p.totalBytes ? p.bytes / p.totalBytes : (p.total ? p.done / p.total : 0);
-  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} Dateien · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
-  if (!p.finished && p.totalBytes) text += ` · ${remaining(p)}`;
-  if (p.current) text += ` · ${p.current}`;
+  $('#bar').value = barValue(p);
+  let text = progressLine(p, samples);
   if (p.finished) {
     clearInterval(timer);
     $('#cancel').hidden = true;
@@ -1428,7 +1538,7 @@ async function poll() {
     if (!p.cancelled) $('#bar').value = 1;
     const ok = p.copied;
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
-    $('#progress').className = `panel ${state}`;
+    $('#progress').className = `panel job ${state}`;
     $('#progress-title').textContent = {
       done: 'Import abgeschlossen',
       failed: `Import mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
@@ -1444,3 +1554,5 @@ async function poll() {
 }
 
 loadConfig().then(loadDrives);
+// Läuft noch ein Sync (Seite neu geladen), gleich wieder anzeigen.
+api('/api/archive/sync/status').then((p) => { if (p.running) followSync(); }).catch(() => {});
