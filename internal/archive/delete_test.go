@@ -3,7 +3,9 @@ package archive
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -274,7 +276,7 @@ func TestPruneUp(t *testing.T) {
 	}
 }
 
-// Mehrere Dateien aus einem Ordner: der leere Ordner zählt einmal.
+// Mehrere Dateien aus einem Ordner: Gezählt wird der Fotoordner, und zwar einmal.
 func TestDeleteCountsFolders(t *testing.T) {
 	work, nas := t.TempDir(), t.TempDir()
 	cfg := config.Default()
@@ -282,18 +284,16 @@ func TestDeleteCountsFolders(t *testing.T) {
 	proto, _ := LoadProtocol(filepath.Join(t.TempDir(), ProtocolFile))
 	herbst := filepath.Join("Fuji", "2024", "2024-10-03 Herbst")
 	var raws []string
-	for _, n := range []string{"H1.RAF", "H2.RAF", "H3.RAF"} {
-		raws = append(raws, filepath.Join(herbst, "RAW", n))
+	for _, n := range []string{"RAW/H1.RAF", "RAW/H2.RAF", "RAW/H3.RAF", "Video/H4.MOV"} {
+		raws = append(raws, filepath.Join(herbst, filepath.FromSlash(n)))
 		put(t, filepath.Join(work, raws[len(raws)-1]), n, t0)
 	}
-	put(t, filepath.Join(work, herbst, "JPG", "H.JPG"), "j", t0)
 	runSync(t, cfg, proto, herbst)
 	for _, r := range raws {
 		os.Remove(filepath.Join(work, r))
 	}
-	put(t, filepath.Join(work, herbst, "RAW", "N.RAF"), "n", t0) // neu, noch nicht gesynct
-	if st := runDelete(t, cfg, proto, raws, nil); st.Deleted != 3 || st.FoldersRemoved != 1 || len(st.Errors) > 0 {
-		t.Errorf("%+v – erwartet 3 gelöscht, 1 Ordner entfernt", st)
+	if st := runDelete(t, cfg, proto, raws, nil); st.Deleted != 4 || st.FoldersRemoved != 1 || len(st.Errors) > 0 {
+		t.Errorf("%+v – erwartet 4 gelöscht, 1 Ordner entfernt", st)
 	}
 }
 
@@ -328,5 +328,79 @@ func TestDeleteAfterRenameSync(t *testing.T) {
 	}
 	if exists(filepath.Join(nas, japan)) || !exists(filepath.Join(nas, tokio, "RAW", "A.RAF")) {
 		t.Error("alter Japan-Ordner soll weg sein, Tokio bleiben")
+	}
+}
+
+// Lokal ausgeräumter Ordner: Die Fotos sind Vorschläge mit Warnung, auch wenn
+// RAW\ lokal ganz fehlt. Nach dem Löschen ist das Event auf dem NAS ganz weg –
+// lokal bleibt der leere Ordner, wie er ist.
+func TestDeleteEmptiedFolder(t *testing.T) {
+	work, nas := t.TempDir(), t.TempDir()
+	cfg := config.Default()
+	cfg.WorkDir, cfg.ArchiveDir = work, nas
+	proto, _ := LoadProtocol(filepath.Join(t.TempDir(), ProtocolFile))
+	test := filepath.Join("Fuji", "2024", "2024-11-28 Test")
+	a, b := filepath.Join(test, "RAW", "A.RAF"), filepath.Join(test, "RAW", "B.JPG")
+	put(t, filepath.Join(work, a), "a", t0)
+	put(t, filepath.Join(work, b), "b", t0)
+	runSync(t, cfg, proto, test)
+	put(t, filepath.Join(nas, test, "RAW", "Thumbs.db"), "t", t0)
+	if err := os.RemoveAll(filepath.Join(work, test, "RAW")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := SyncPreview(context.Background(), cfg, proto, nil)
+	if err != nil || len(p.Delete) != 2 || !p.Delete[0].Emptied || !p.Delete[1].Emptied {
+		t.Fatalf("Vorschläge %+v, %v – erwartet A und B mit Warnung", p.Delete, err)
+	}
+	if st := runDelete(t, cfg, proto, []string{a, b}, nil); st.Deleted != 2 || len(st.Errors) > 0 {
+		t.Fatalf("Löschen: %+v", st)
+	}
+	if exists(filepath.Join(nas, test)) || !exists(filepath.Join(nas, "Fuji", "2024")) {
+		t.Error("Event soll auf dem NAS ganz weg sein, der Jahresordner bleiben")
+	}
+	if !exists(filepath.Join(work, test)) {
+		t.Error("lokaler Ordner wurde angefasst")
+	}
+}
+
+// RAW ist eine Verknüpfung auf eine abgesteckte Platte: Windows meldet für die
+// Datei "gibt es nicht" – gelöscht wird trotzdem nichts.
+func TestDeleteOneDanglingLink(t *testing.T) {
+	work, nas, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
+	event := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
+	a := filepath.Join(event, "RAW", "A.RAF")
+	put(t, filepath.Join(nas, a), "a", t0)
+	if err := os.MkdirAll(filepath.Join(work, event), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(elsewhere, "RAW")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(work, event, "RAW")
+	if err := os.Symlink(target, link); err != nil {
+		// Windows ohne Admin-Rechte: Junction statt Symlink – gleiches Problem.
+		if runtime.GOOS != "windows" || exec.Command("cmd", "/c", "mklink", "/J", link, target).Run() != nil {
+			t.Skipf("Verknüpfung anlegen geht hier nicht: %v", err)
+		}
+	}
+	if err := os.Remove(target); err != nil { // Platte ab
+		t.Fatal(err)
+	}
+	root, _ := os.OpenRoot(nas)
+	defer root.Close()
+	d := DeleteFile{Path: a, Folder: event, NASFolder: event, Emptied: true}
+	if err := deleteOne(root, work, Synced{Path: a, Size: 1, Time: t0}, d); err != errChanged {
+		t.Errorf("deleteOne: %v, erwartet errChanged", err)
+	}
+	if !exists(filepath.Join(nas, a)) {
+		t.Error("NAS-Datei wurde gelöscht")
+	}
+	// Ohne Verknüpfung (RAW lokal ganz weg) wird gelöscht.
+	if err := os.Remove(filepath.Join(work, event, "RAW")); err != nil {
+		t.Fatal(err)
+	}
+	if err := deleteOne(root, work, Synced{Path: a, Size: 1, Time: t0}, d); err != nil || exists(filepath.Join(nas, a)) {
+		t.Errorf("RAW lokal weg: %v, Datei noch da: %v", err, exists(filepath.Join(nas, a)))
 	}
 }
