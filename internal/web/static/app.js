@@ -33,10 +33,14 @@ const fmtBytes = (n) => {
 // showLoading(show) startet den Zeitgeber; das zurückgegebene done() wartet, falls
 // nötig, die Mindestzeit ab – danach zeigt der Aufrufer das Ergebnis. done() immer
 // aufrufen, auch bei Fehlern: Es hält auch einen noch nicht abgelaufenen Zeitgeber an.
+// immediate: für Knöpfe, deren ganzer Sinn "prüfen" ist ("Jetzt prüfen"). Deren
+// Ergebnis ist oft dasselbe wie vorher – ohne sofortige Anzeige sähe der Klick
+// aus, als wäre nichts passiert. Die Mindestzeit gilt auch dann.
 const LOADING_DELAY = 300, LOADING_MIN = 500;
-function showLoading(show) {
+function showLoading(show, immediate = false) {
   let shownAt = 0;
-  const timer = setTimeout(() => { shownAt = performance.now(); show(); }, LOADING_DELAY);
+  const start = () => { shownAt = performance.now(); show(); };
+  const timer = immediate ? (start(), 0) : setTimeout(start, LOADING_DELAY);
   return async () => {
     clearTimeout(timer);
     const left = shownAt ? LOADING_MIN - (performance.now() - shownAt) : 0;
@@ -178,7 +182,7 @@ const nasCheckKey = () => JSON.stringify([config?.archiveDir || '', config?.work
 function maybeCheckNAS() {
   if (nasCheckKey() !== nasCheckedKey) checkNAS();
 }
-async function checkNAS() {
+async function checkNAS(immediate = false) {
   const dir = config?.archiveDir || '';
   const status = $('#nas-status');
   const seq = ++nasCheckSeq; // nur die letzte Prüfung zählt, falls mehrere unterwegs sind
@@ -197,12 +201,12 @@ async function checkNAS() {
   setBusy($('#nas-check'), true);
   const done = showLoading(() => {
     if (seq !== nasCheckSeq) return; // eine neuere Prüfung hat schon übernommen
-    status.className = 'nas-status';
+    status.className = 'nas-status loading';
     status.textContent = 'Prüfe NAS …';
     $('#nas-when').textContent = '';
     $('#nas-settings').hidden = true;
     $('#nas-check').disabled = true;
-  });
+  }, immediate);
   let res;
   try {
     res = await api('/api/archive/check', { archiveDir: dir });
@@ -241,7 +245,7 @@ function shortList(names, max = 5) {
   const head = names.slice(0, max).join(', ');
   return names.length > max ? `${head} und ${names.length - max} weitere` : head;
 }
-$('#nas-check').onclick = () => { if (!isBusy($('#nas-check'))) checkNAS(); };
+$('#nas-check').onclick = () => { if (!isBusy($('#nas-check'))) checkNAS(true); };
 
 // --- Sync-Vorschau ---
 // Läuft nur auf Knopfdruck: Bei vielen Ordnern übers Netz dauert das Durchlaufen.
@@ -280,7 +284,7 @@ async function previewSync() {
   const done = showLoading(() => {
     shown = true;
     btn.disabled = true;
-    status.className = 'sync-status';
+    status.className = 'sync-status loading';
     status.textContent = 'Vergleiche Arbeitsordner und NAS …';
     list.hidden = true;
   });
@@ -521,7 +525,7 @@ async function loadDrives() {
     src.value = drives[0].path;
     src.dataset.auto = '1';
   }
-  $('#scan-info').classList.remove('error');
+  $('#scan-info').classList.remove('error', 'loading');
   $('#scan-info').textContent = drives.length > 1
     ? `${drives.length} Karten gefunden – über ▾ im Quellfeld auswählen.`
     : drives.length ? '' : 'Keine Karte gefunden – Pfad eingeben oder Karte einstecken und ↻ drücken.';
@@ -1287,7 +1291,7 @@ function renderNASLine(plan) {
   $('#nas-line').title = tip.length ? tip.join(' – ').replace(/^./, (c) => c.toUpperCase()) : '';
 }
 // Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
-$('#nas-retry').onclick = () => $('#scan').click(); // der Knopf sperrt sich selbst, solange er liest
+$('#nas-retry').onclick = () => scanCard(true); // "Erneut prüfen": sofort sichtbar, dass es prüft
 $('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = !e.target.checked; });
 
 function renderPlan(plan) {
@@ -1310,7 +1314,8 @@ function renderPlan(plan) {
   updateSummary(plan);
 }
 
-$('#scan').onclick = async () => {
+// scanCard liest die Karte ein; immediate siehe showLoading.
+async function scanCard(immediate = false) {
   const btn = $('#scan');
   if (isBusy(btn)) return;
   setBusy(btn, true);
@@ -1318,8 +1323,9 @@ $('#scan').onclick = async () => {
     btn.disabled = true;
     btn.classList.add('busy'); // zeigt "Lese Karte …" – gleich breit, siehe .swap
     $('#scan-info').classList.remove('error');
+    $('#scan-info').classList.add('loading');
     $('#scan-info').textContent = 'Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.';
-  });
+  }, immediate);
   $('#progress').hidden = true;
   showError('#sum-error', '');
   skipped.clear();
@@ -1350,8 +1356,10 @@ $('#scan').onclick = async () => {
     setBusy(btn, false);
     btn.disabled = false;
     btn.classList.remove('busy');
+    $('#scan-info').classList.remove('loading');
   }
-};
+}
+$('#scan').onclick = () => scanCard();
 
 // --- Import ---
 let timer;
