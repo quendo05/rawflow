@@ -215,6 +215,30 @@ $('#nas-check').onclick = checkNAS;
 // Läuft nur auf Knopfdruck: Bei vielen Ordnern übers Netz dauert das Durchlaufen.
 const ACTION_LABEL = { kopieren: 'kopieren', ersetzen: 'ersetzen', verschieben: 'verschieben', doppelt: 'schon da' };
 let syncSeq = 0;
+let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste erst beim Aufklappen
+
+// streamLines liest eine NDJSON-Antwort (eine JSON-Zeile nach der anderen) und
+// ruft onLine für jede Zeile auf, sobald sie da ist. Gibt die letzte zurück.
+async function streamLines(path, body, onLine) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '', last = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) onLine(last = JSON.parse(line));
+    }
+  }
+  if (buf.trim()) onLine(last = JSON.parse(buf));
+  return last;
+}
+
 async function previewSync() {
   const seq = ++syncSeq;
   const btn = $('#sync-preview'), status = $('#sync-status'), list = $('#sync-folders');
@@ -224,7 +248,14 @@ async function previewSync() {
   list.hidden = true;
   let res;
   try {
-    res = await api('/api/archive/preview', {});
+    // Zwischenstände zeigen, wie weit er ist – bei einem großen Archiv dauert das.
+    res = await streamLines('/api/archive/preview', {}, (line) => {
+      if (!line.progress || seq !== syncSeq) return;
+      const { local, nas } = line.progress;
+      status.textContent = `Vergleiche Arbeitsordner und NAS … ${plural(local, 'Ordner', 'Ordner')} lokal`
+        + (nas ? `, ${nas.toLocaleString('de-DE')} auf dem NAS gelesen` : ' gelesen');
+    });
+    if (!res?.done) throw new Error('Verbindung zum Server abgebrochen – nochmal versuchen.');
   } catch (err) { res = { error: err.message }; }
   if (seq !== syncSeq) return;
   btn.disabled = false;
@@ -263,6 +294,7 @@ function renderSyncFolders(folders) {
   const same = folders.filter((f) => f.state === 'gleich');
   const onlyNAS = folders.filter((f) => f.state === 'nur-nas' && f.onlyNas); // ohne die, die der Sync leer räumt
   const keptFiles = folders.reduce((n, f) => n + f.onlyNas, 0);
+  syncTodo = todo;
   let html = todo.map(syncFolderRow).join('');
   const rest = [];
   if (same.length) rest.push(`${plural(same.length, 'Ordner ist', 'Ordner sind')} schon gleich`);
@@ -274,12 +306,24 @@ function renderSyncFolders(folders) {
 }
 
 // Ein Fotoordner mit Änderungen, aufklappbar bis auf die einzelnen Dateien.
-function syncFolderRow(f) {
+// Die Dateizeilen fehlen zunächst: Beim ersten Sync eines ganzen Archivs wären
+// das zehntausende Elemente auf einmal – syncFiles baut sie beim Aufklappen.
+function syncFolderRow(f, i) {
   const count = {};
   for (const c of f.changes) count[c.action] = (count[c.action] || 0) + 1;
   const summary = Object.entries(count).map(([a, n]) => `${n.toLocaleString('de-DE')} ${ACTION_LABEL[a]}`).join(' · ');
   const name = f.folder.split(/[\\/]/);
-  const files = f.changes.map((c) => {
+  const badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
+  return `<details class="sync-folder" data-i="${i}"><summary>
+      <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
+      <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
+    </summary><ul></ul></details>`;
+}
+
+// syncFiles: die Dateizeilen eines Ordners.
+function syncFiles(f) {
+  const name = f.folder.split(/[\\/]/);
+  return f.changes.map((c) => {
     const rel = c.path.slice(f.folder.length + 1);
     // Herkunft ohne den Teil, den sie mit diesem Ordner teilt (Kamera\Jahr\…).
     const src = (c.from || '').split(/[\\/]/);
@@ -288,12 +332,16 @@ function syncFolderRow(f) {
     const from = c.from ? `<span class="muted" title="${esc(c.from)}">${c.action === 'doppelt' ? 'liegt schon in' : 'aus'} ${esc(src.slice(same).join('\\'))}</span>` : '';
     return `<li><span class="badge outline act-${esc(c.action)}">${esc(ACTION_LABEL[c.action])}</span><span class="mono">${esc(rel)}</span>${from}<span class="size">${fmtBytes(c.size)}</span></li>`;
   }).join('');
-  const badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
-  return `<details class="sync-folder"><summary>
-      <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
-      <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
-    </summary><ul>${files}</ul></details>`;
 }
+// "toggle" steigt nicht auf – darum in der Capture-Phase am Container lauschen.
+$('#sync-folders').addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!d.open || !d.matches('.sync-folder') || d.dataset.filled) return;
+  const f = syncTodo[d.dataset.i];
+  if (!f) return; // Ordner aus einer älteren Vorschau, schon ersetzt
+  d.dataset.filled = '1';
+  d.querySelector('ul').innerHTML = syncFiles(f);
+}, true);
 $('#sync-preview').onclick = previewSync;
 // --- Kamerasuche ---
 // Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
