@@ -193,18 +193,14 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .tile { position: relative; margin: 0; min-width: 0; }
 .tile .thumb { aspect-ratio: 3 / 2; border-radius: 4px; overflow: hidden; background: var(--hover); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .tile .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.tile .thumb { position: relative; }
-/* Hochformat: Vorschaubild ist quer gespeichert → drehen und ganz zeigen (nicht beschneiden).
-   Vor dem Drehen ist die Fläche so hoch wie die Kachel breit ist und umgekehrt. */
-.tile .thumb img.rot6, .tile .thumb img.rot8 { position: absolute; left: 50%; top: 50%; width: 66.667%; height: 150%; object-fit: contain; }
-.tile .thumb img.rot6 { transform: translate(-50%, -50%) rotate(90deg); }
-.tile .thumb img.rot8 { transform: translate(-50%, -50%) rotate(-90deg); }
-.tile .thumb img.rot3 { transform: rotate(180deg); }
+/* Hochformat (der Server dreht die Vorschau schon aufrecht): ganz zeigen statt beschneiden */
+.tile .thumb img.tall { object-fit: contain; }
 .tile .thumb svg { width: 32px; height: 32px; }
 .tile .thumb.empty::after { content: "keine Vorschau"; font-size: 12px; }
 .tile figcaption { display: flex; gap: 4px; margin-top: 4px; font-size: 12px; white-space: nowrap; overflow: hidden; }
 .tile figcaption .mono { overflow: hidden; text-overflow: ellipsis; }
 .tile figcaption .ext { color: var(--muted); margin-left: auto; }
+.tile-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-badge { position: absolute; top: 4px; left: 4px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--fg); background: var(--surface); opacity: .9; }
 .tile-badge.warn { color: var(--warn); }
 .tile-badge.gone { color: var(--gone); }
@@ -292,19 +288,13 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .sync-folder .crumb { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .sync-folder summary strong { white-space: nowrap; }
 .sync-folder .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sync-folder ul { margin: 0; padding: 0 16px 8px 36px; list-style: none; font-size: 13px; }
-.sync-folder li { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.sync-folder li .badge { margin-left: 0; min-width: 80px; text-align: center; }
-.sync-folder li .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.sync-folder li .size { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.badge.act-ersetzen { color: var(--warn); }
-.badge.act-doppelt, .badge.act-verschieben { color: var(--muted); } /* kostet keine Übertragung */
+.sync-folder .sync-thumbs { padding-left: 40px; }
 .sync-rest { margin: 0; padding: 8px 16px; font-size: 13px; }
 /* Klickfläche ums Häkchen: ganze Zeilenhöhe, 8px links und rechts davon. */
 .sync-folder summary .pick-hit { display: flex; align-items: center; align-self: stretch; margin: -4px 0 -4px -4px; padding: 0 8px; cursor: pointer; }
 /* Abgewählt: alles außer dem Häkchen tritt zurück – der Ordner wird nicht gesynct. */
 .sync-folder:has(> summary .sync-pick:not(:checked)) summary > :not(.pick-hit),
-.sync-folder:has(> summary .sync-pick:not(:checked)) > ul { opacity: .45; }
+.sync-folder:has(> summary .sync-pick:not(:checked)) > .sync-thumbs { opacity: .45; }
 .sync-all { min-height: 40px; margin: 0; padding: 4px 16px 4px 36px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .delete-list { margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; }
 .delete-group + .delete-group { border-top: 1px solid var(--line); }
