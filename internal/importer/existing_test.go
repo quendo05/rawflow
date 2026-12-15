@@ -38,7 +38,14 @@ func runJobWith(t *testing.T, plan Plan, h *History, card string) Progress {
 	for job.Snapshot().Running {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return job.Snapshot()
+	p := job.Snapshot()
+	// Die Dauer steht nach dem Ende fest und läuft nicht weiter (20 ms: länger als
+	// ein Uhr-Tick unter Windows, sonst sähe man das Weiterlaufen nicht).
+	time.Sleep(20 * time.Millisecond)
+	if p.Seconds < 0 || job.Snapshot().Seconds != p.Seconds {
+		t.Errorf("Dauer %v, danach %v – soll nach dem Ende stehen bleiben", p.Seconds, job.Snapshot().Seconds)
+	}
+	return p
 }
 
 // Importierte Fotos werden ordnerunabhängig erkannt und nie doppelt kopiert –

@@ -26,6 +26,7 @@ type Progress struct {
 	Errors     []string `json:"errors"`
 	Finished   bool     `json:"finished"`
 	Cancelled  bool     `json:"cancelled"`
+	Seconds    float64  `json:"seconds"` // Laufzeit bisher, nach dem Ende die Dauer
 }
 
 // Job führt einen Import im Hintergrund aus. Der Mutex schützt Progress,
@@ -34,6 +35,8 @@ type Job struct {
 	mu     sync.Mutex
 	p      Progress
 	cancel context.CancelFunc
+	start  time.Time // für Progress.Seconds
+	end    time.Time // null, solange der Import läuft
 }
 
 // Snapshot liefert eine Kopie des Fortschritts (thread-safe).
@@ -42,6 +45,7 @@ func (j *Job) Snapshot() Progress {
 	defer j.mu.Unlock()
 	p := j.p
 	p.Errors = append([]string(nil), j.p.Errors...)
+	p.Seconds = Elapsed(j.start, j.end)
 	return p
 }
 
@@ -58,7 +62,7 @@ func (j *Job) Cancel() {
 // die Karte, von der importiert wird.
 func Start(plan Plan, h *History, card string) *Job {
 	ctx, cancel := context.WithCancel(context.Background())
-	j := &Job{cancel: cancel}
+	j := &Job{cancel: cancel, start: time.Now()}
 	// Schon importierte Dateien zählen gar nicht erst mit – sie werden nicht angefasst.
 	// Nur die, bei denen bloß Name + Größe passen, prüft der Import per Hash nach;
 	// ihr Lesen zählt für den Fortschritt wie eine Kopie.
@@ -82,6 +86,14 @@ func Start(plan Plan, h *History, card string) *Job {
 	return j
 }
 
+// Elapsed ist die Laufzeit eines Jobs in Sekunden: bis jetzt, oder bis end, wenn er fertig ist.
+func Elapsed(start, end time.Time) float64 {
+	if end.IsZero() {
+		end = time.Now()
+	}
+	return end.Sub(start).Seconds()
+}
+
 func (j *Job) update(f func(p *Progress)) {
 	j.mu.Lock()
 	f(&j.p)
@@ -89,7 +101,7 @@ func (j *Job) update(f func(p *Progress)) {
 }
 
 func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
-	defer j.update(func(p *Progress) { p.Running = false; p.Finished = true; p.Current = "" })
+	defer j.update(func(p *Progress) { p.Running = false; p.Finished = true; p.Current = ""; j.end = time.Now() })
 	// Die Historie am Ende speichern – auch nach Abbruch. defer läuft in umgekehrter
 	// Reihenfolge, also vor dem "Finished" oben: Die UI sieht erst danach "fertig".
 	defer func() {
