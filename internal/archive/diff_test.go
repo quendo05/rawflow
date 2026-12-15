@@ -352,6 +352,7 @@ func TestDiffDelete(t *testing.T) {
 		elsewhere string
 		empty     []string
 		renamed   map[string]string // vom Sync gemerkte Umbenennungen
+		emptied   bool              // erster Vorschlag: Unterordner lokal leer
 	}{
 		{
 			name:   "lokal gelöscht, Ordner hat noch Fotos",
@@ -373,16 +374,34 @@ func TestDiffDelete(t *testing.T) {
 			synced: []string{f(japan, "A.RAF", 0, t0).Path},
 		},
 		{
-			name:   "Ordner lokal leer – bleibt",
-			local:  Tree{Folders: []string{japan, kyoto}, Files: []FileInfo{f(kyoto, "K.RAF", 10, t0)}},
-			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
-			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+			name:    "Ordner lokal leer – Vorschlag mit Warnung",
+			local:   Tree{Folders: []string{japan, kyoto}, Files: []FileInfo{f(kyoto, "K.RAF", 10, t0)}},
+			nas:     Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			synced:  []string{f(japan, "A.RAF", 0, t0).Path},
+			delete:  []string{f(japan, "A.RAF", 0, t0).Path},
+			emptied: true,
 		},
 		{
-			name:   "RAW lokal leer, JPG noch da – RAFs bleiben",
-			local:  Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "JPG", "A.JPG")}},
-			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "JPG", "A.JPG"), at(japan, "RAW", "A.RAF")}},
-			synced: []string{at(japan, "JPG", "A.JPG").Path, at(japan, "RAW", "A.RAF").Path},
+			name:    "RAW lokal leer, JPG noch da – RAF mit Warnung",
+			local:   Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "JPG", "A.JPG")}},
+			nas:     Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "JPG", "A.JPG"), at(japan, "RAW", "A.RAF")}},
+			synced:  []string{at(japan, "JPG", "A.JPG").Path, at(japan, "RAW", "A.RAF").Path},
+			delete:  []string{at(japan, "RAW", "A.RAF").Path},
+			emptied: true,
+		},
+		{
+			name:   "Dateien direkt im Fotoordner, eine noch lokal – nicht leer",
+			local:  Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "A.JPG")}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "A.JPG"), at(japan, "B.JPG")}},
+			synced: []string{at(japan, "A.JPG").Path, at(japan, "B.JPG").Path},
+			delete: []string{at(japan, "B.JPG").Path},
+		},
+		{
+			name:   "RAW hat lokal nur noch einen Unterordner mit Fotos – nicht leer",
+			local:  Tree{Folders: []string{japan}, Files: []FileInfo{at(japan, "RAW", "Auswahl", "C.RAF")}},
+			nas:    Tree{Folders: []string{japan}, Files: []FileInfo{f(japan, "A.RAF", 10, t0)}},
+			synced: []string{f(japan, "A.RAF", 0, t0).Path},
+			delete: []string{f(japan, "A.RAF", 0, t0).Path},
 		},
 		{
 			name:   "Groß/Klein anders – dieselbe Datei, kein Vorschlag",
@@ -496,6 +515,9 @@ func TestDiffDelete(t *testing.T) {
 			if want := cmp.Or(tt.folder, d.NASFolder); d.Folder != want {
 				t.Errorf("Ordner %q, erwartet %q", d.Folder, want)
 			}
+			if d.Emptied != tt.emptied {
+				t.Errorf("Emptied %v, erwartet %v", d.Emptied, tt.emptied)
+			}
 			if d.Elsewhere != tt.elsewhere {
 				t.Errorf("Elsewhere %q, erwartet %q", d.Elsewhere, tt.elsewhere)
 			}
@@ -507,5 +529,24 @@ func TestDiffDelete(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Emptied gilt pro Unterordner: RAW lokal leer, JPG nicht.
+func TestDiffDeleteEmptiedPerSubfolder(t *testing.T) {
+	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
+	at := func(parts ...string) FileInfo {
+		return FileInfo{Path: filepath.Join(append([]string{japan}, parts...)...), Folder: japan, Size: 10, ModTime: t0}
+	}
+	local := Tree{Folders: []string{japan}, Files: []FileInfo{at("JPG", "A.JPG")}}
+	nas := Tree{Folders: []string{japan}, Files: []FileInfo{at("JPG", "A.JPG"), at("JPG", "B.JPG"), at("RAW", "A.RAF")}}
+	synced := map[string]bool{}
+	for _, f := range nas.Files {
+		synced[strings.ToLower(f.Path)] = true
+	}
+	p := Diff(local, nas, synced)
+	if len(p.Delete) != 2 || p.Delete[0].Path != at("JPG", "B.JPG").Path || p.Delete[0].Emptied ||
+		p.Delete[1].Path != at("RAW", "A.RAF").Path || !p.Delete[1].Emptied {
+		t.Errorf("Vorschläge %+v – erwartet JPG\\B ohne, RAW\\A mit Warnung", p.Delete)
 	}
 }
