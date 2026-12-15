@@ -44,7 +44,14 @@ func runSync(t *testing.T, cfg config.Config, proto *Protocol, folders ...string
 	for j.Status().Running {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return j.Status()
+	st := j.Status()
+	// Die Dauer steht nach dem Ende fest und läuft nicht weiter (20 ms: länger als
+	// ein Uhr-Tick unter Windows, sonst sähe man das Weiterlaufen nicht).
+	time.Sleep(20 * time.Millisecond)
+	if st.Seconds < 0 || j.Status().Seconds != st.Seconds {
+		t.Errorf("Dauer %v, danach %v – soll nach dem Ende stehen bleiben", st.Seconds, j.Status().Seconds)
+	}
+	return st
 }
 
 func TestSync(t *testing.T) {

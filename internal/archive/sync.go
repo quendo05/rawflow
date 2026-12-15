@@ -31,6 +31,7 @@ type SyncStatus struct {
 	Replaced   int      `json:"replaced"`
 	Moved      int      `json:"moved"`
 	Skipped    int      `json:"skipped"` // doppelt, schon gleich auf dem NAS
+	Seconds    float64  `json:"seconds"` // Laufzeit bisher, nach dem Ende die Dauer
 	Errors     []string `json:"errors,omitempty"`
 }
 
@@ -39,6 +40,8 @@ type SyncJob struct {
 	mu     sync.Mutex
 	st     SyncStatus
 	cancel context.CancelFunc
+	start  time.Time // für SyncStatus.Seconds
+	end    time.Time // null, solange der Sync läuft
 }
 
 // Status liefert eine Kopie des Zustands.
@@ -47,6 +50,7 @@ func (j *SyncJob) Status() SyncStatus {
 	defer j.mu.Unlock()
 	st := j.st
 	st.Errors = append([]string(nil), j.st.Errors...)
+	st.Seconds = importer.Elapsed(j.start, j.end)
 	return st
 }
 
@@ -68,10 +72,13 @@ func (j *SyncJob) fail(format string, args ...any) {
 // alles andere bleibt, wie es ist. Gelöscht wird auf dem NAS nichts.
 func StartSync(cfg config.Config, proto *Protocol, folders map[string]bool) *SyncJob {
 	ctx, cancel := context.WithCancel(context.Background())
-	j := &SyncJob{cancel: cancel, st: SyncStatus{Running: true, Comparing: true}}
+	j := &SyncJob{cancel: cancel, start: time.Now(), st: SyncStatus{Running: true, Comparing: true}}
 	go func() {
 		defer cancel()
-		defer j.update(func(s *SyncStatus) { s.Running, s.Finished, s.Comparing, s.Current = false, true, false, "" })
+		defer j.update(func(s *SyncStatus) {
+			s.Running, s.Finished, s.Comparing, s.Current = false, true, false, ""
+			j.end = time.Now() // update hält j.mu
+		})
 		j.run(ctx, cfg, proto, folders)
 		if ctx.Err() != nil {
 			j.update(func(s *SyncStatus) { s.Cancelled = true })
