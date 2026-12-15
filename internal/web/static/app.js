@@ -484,7 +484,7 @@ function renderDelete(res) {
   const groups = new Map();
   delFiles.forEach((d, i) => {
     const gk = [d.folder, d.nasFolder, !!d.emptied].join('|').toLowerCase();
-    if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), emptied: !!d.emptied, subs: new Set(), shots: new Map() });
+    if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), emptied: !!d.emptied, whole: !!d.folderEmpty, subs: new Set(), shots: new Map() });
     if (d.emptied) groups.get(gk).subs.add(emptiedSub(d) || 'Ordner');
     const name = d.path.split(/[\\/]/).at(-1);
     const base = name.replace(/\.[^.]*$/, '');
@@ -502,7 +502,9 @@ function renderDelete(res) {
     html += `<div class="delete-group"><label class="check delete-head"><input type="checkbox" class="del-pick-folder">
       <span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong>
       ${g.was ? `<span class="muted">liegt auf dem NAS noch in ${esc(g.was)}</span>` : ''}
-      ${g.emptied ? `<span class="badge warn" title="Lokal liegt darin keine Datei mehr. Hast du die Fotos nur woandershin verschoben, lass sie hier stehen.">${esc([...g.subs].join(', '))} lokal leer</span>` : ''}
+      ${g.emptied ? `<span class="badge warn" title="${g.whole
+        ? 'Lokal liegt in diesem Ordner nichts mehr. Ist er nach dem Löschen auch auf dem NAS leer, entfernt rawflow ihn auf beiden Seiten.'
+        : `Lokal liegt in ${esc([...g.subs].join(', '))} nichts mehr.`} Hast du die Fotos nur woandershin verschoben, lass sie stehen.">${g.whole ? 'lokal alles gelöscht' : `lokal alles aus ${esc([...g.subs].join(', '))} gelöscht`}</span>` : ''}
       <span class="meta">${plural(g.shots.size, 'Foto', 'Fotos')} · ${fmtBytes(bytes)}</span></label><div class="thumbs">`;
     for (const s of g.shots.values()) {
       const img = s.files.find((f) => f.kind !== 'video');
@@ -599,7 +601,7 @@ $('#delete-start').onclick = async () => {
   const byFolder = new Map();
   for (const d of files) {
     const name = d.nasFolder.split(/[\\/]/).at(-1) + (renamedFrom(d) ? ` (lokal jetzt ${d.folder.split(/[\\/]/).at(-1)})` : '')
-      + (d.emptied ? ` – ${emptiedSub(d) || 'Ordner'} lokal leer` : '');
+      + (d.folderEmpty ? ' – lokal alles gelöscht' : d.emptied ? ` – lokal alles aus ${emptiedSub(d)} gelöscht` : '');
     if (!byFolder.has(name)) byFolder.set(name, []);
     byFolder.get(name).push(d.path.split(/[\\/]/).slice(-2).join('\\')); // RAW\DSCF0001.RAF
   }
@@ -610,11 +612,21 @@ $('#delete-start').onclick = async () => {
     : `${plural(folders.length, 'Leeren Ordner', 'Leere Ordner')} auf dem NAS entfernen?`;
   if (files.length && folders.length) text += ` Dazu ${plural(folders.length, 'leerer Ordner', 'leere Ordner')}.`;
   if (files.length) text += ' Ohne Snapshot auf dem NAS ist das endgültig – rawflow hat keinen Papierkorb.';
-  const emptied = [...new Map(files.filter((d) => d.emptied).map((d) => {
-    const name = [d.folder.split(/[\\/]/).at(-1), emptiedSub(d)].filter(Boolean).join('\\'); // Japan\RAW
-    return [name.toLowerCase(), name];
-  })).values()];
-  if (emptied.length) text += ` ${emptied.length === 1 ? `„${emptied[0]}“ ist` : `${emptied.length} Ordner sind`} lokal leer – hast du die Fotos nur woandershin verschoben, brich lieber ab.`;
+  // Lokal ausgeräumt: ganze Ordner (verschwinden danach auf beiden Seiten) und einzelne Unterordner.
+  const names = (list) => [...new Map(list.map((n) => [n.toLowerCase(), n])).values()];
+  // Ganz weg nur, wenn alle Vorschläge des Ordners angehakt sind – sonst bleibt er.
+  const picked = new Set(files.map((d) => d.path.toLowerCase()));
+  const all = (d) => delFiles.every((x) => x.folder.toLowerCase() !== d.folder.toLowerCase() || picked.has(x.path.toLowerCase()));
+  const base = (d) => d.folder.split(/[\\/]/).at(-1);
+  const whole = names(files.filter((d) => d.folderEmpty && all(d)).map(base));
+  const part = names(files.filter((d) => d.emptied && !(d.folderEmpty && all(d))).map((d) => [base(d), emptiedSub(d)].filter(Boolean).join('\\')));
+  if (whole.length) {
+    text += whole.length === 1
+      ? ` „${whole[0]}“ ist lokal leer – ist er danach auch auf dem NAS leer, entfernt rawflow ihn auf beiden Seiten.`
+      : ` ${whole.length} Ordner sind lokal leer – sind sie danach auch auf dem NAS leer, entfernt rawflow sie auf beiden Seiten.`;
+  }
+  if (part.length) text += part.length === 1 ? ` In „${part[0]}“ ist lokal nichts mehr.` : ` In ${part.length} Ordnern ist lokal nichts mehr.`;
+  if (whole.length || part.length) text += ' Hast du Fotos nur woandershin verschoben, brich lieber ab.';
   if (files.length >= 50) text += ' Das sind viele: Prüf lieber nochmal, ob du lokal wirklich so viel aussortiert hast.';
   if (!(await confirmDialog({ text, groups, ok: $('#delete-start').textContent }))) return;
   if (syncTimer) return;
@@ -680,7 +692,7 @@ async function pollSync() {
       cancelled: `${what} abgebrochen`,
     }[state];
     const parts = (p.deleting
-      ? [[p.deleted, 'gelöscht'], [p.kept, 'nicht gelöscht, weil sich etwas geändert hat'], [p.foldersRemoved, p.foldersRemoved === 1 ? 'leerer Ordner entfernt' : 'leere Ordner entfernt']]
+      ? [[p.deleted, 'gelöscht'], [p.kept, 'nicht gelöscht, weil sich etwas geändert hat'], [p.foldersRemoved, (p.foldersRemoved === 1 ? 'leerer Ordner entfernt' : 'leere Ordner entfernt') + (p.localRemoved ? ` (${p.localRemoved} auch lokal)` : '')]]
       : [[p.copied, 'kopiert'], [p.replaced, 'ersetzt'], [p.moved, 'verschoben'], [p.skipped, 'schon da']])
       .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString('de-DE')} ${w}`);
     text = parts.length ? parts.join(' · ') : p.deleting ? 'Nichts gelöscht.' : 'Nichts übertragen.';
