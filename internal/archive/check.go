@@ -91,6 +91,7 @@ func check(ctx context.Context, archiveDir string, run func(string) ([]string, e
 const (
 	noAnswer = "keine Antwort nach %s – ist das NAS eingeschaltet und mit dem Netzwerk verbunden?"
 	tooSlow  = "Event-Ordner nach %s noch nicht gelesen – das NAS antwortet, aber sehr langsam"
+	treeSlow = "Vergleich nach %s abgebrochen – das NAS antwortet, aber sehr langsam"
 )
 
 // withTimeout führt f aus, wartet aber höchstens d. Dateizugriffe lassen sich
