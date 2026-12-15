@@ -58,6 +58,9 @@ func LoadHistory(path string) (*History, error) {
 		return h, nil
 	}
 	if err != nil {
+		// Nicht lesbar (z. B. gesperrt): nicht speichern, sonst überschriebe die
+		// leere Historie die echte.
+		h.path = ""
 		return h, fmt.Errorf("Import-Historie lesen: %w", err)
 	}
 	var list []HistoryEntry
@@ -231,7 +234,7 @@ func (h *History) Len() int {
 	return n
 }
 
-// Save schreibt die Historie sicher (writeFileAtomic).
+// Save schreibt die Historie sicher (WriteFileAtomic).
 func (h *History) Save() error {
 	if h == nil || h.path == "" {
 		return nil
@@ -258,12 +261,12 @@ func (h *History) Save() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(h.path, data)
+	return WriteFileAtomic(h.path, data)
 }
 
-// writeFileAtomic schreibt erst in eine Temp-Datei und benennt sie dann um.
+// WriteFileAtomic schreibt erst in eine Temp-Datei und benennt sie dann um.
 // Bricht das Schreiben mittendrin ab, bleibt die alte Datei heil.
-func writeFileAtomic(path string, data []byte) error {
+func WriteFileAtomic(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err

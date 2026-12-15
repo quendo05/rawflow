@@ -17,3 +17,7 @@ rawflow.config.json
 # Import-Historie (enthält Dateinamen und Aufnahmezeiten)
 rawflow.history.json
 rawflow.history.json.*
+
+# Sync-Protokoll (enthält Pfade und Dateinamen)
+rawflow.sync.json
+rawflow.sync.json.*
