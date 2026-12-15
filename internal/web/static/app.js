@@ -479,10 +479,13 @@ function renderDelete(res) {
   $('#delete-panel').hidden = !delFiles.length && !empty.length && !res.deleteBlocked;
   $('#delete-blocked').hidden = !res.deleteBlocked;
   $('#delete-blocked-text').textContent = res.deleteBlocked || '';
-  const groups = new Map(); // Ordner (klein) → { folder, shots: Map(Aufnahme → { base, files }) }
+  // Ordner → { folder, was, emptied, subs, shots: Map(Aufnahme → { base, files }) }. Lokal
+  // geleerte Unterordner (emptied) bekommen eine eigene Gruppe mit Warnung, ganz unten.
+  const groups = new Map();
   delFiles.forEach((d, i) => {
-    const gk = (d.folder + '|' + d.nasFolder).toLowerCase();
-    if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), shots: new Map() });
+    const gk = [d.folder, d.nasFolder, !!d.emptied].join('|').toLowerCase();
+    if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), emptied: !!d.emptied, subs: new Set(), shots: new Map() });
+    if (d.emptied) groups.get(gk).subs.add(emptiedSub(d) || 'Ordner');
     const name = d.path.split(/[\\/]/).at(-1);
     const base = name.replace(/\.[^.]*$/, '');
     const sk = (d.path.slice(0, -name.length) + base).toLowerCase();
@@ -493,12 +496,13 @@ function renderDelete(res) {
   delTotal = [...groups.values()].reduce((n, g) => n + g.shots.size, 0);
   const pre = !!config?.deletePreselect;
   let html = groups.size + (empty.length ? 1 : 0) > 1 ? '<label class="check sync-all"><input type="checkbox" id="delete-all"> Alle</label>' : '';
-  for (const g of groups.values()) {
+  for (const g of [...groups.values()].sort((a, b) => a.emptied - b.emptied)) {
     const parts = g.folder.split(/[\\/]/);
     const bytes = [...g.shots.values()].flatMap((s) => s.files).reduce((n, f) => n + f.size, 0);
     html += `<div class="delete-group"><label class="check delete-head"><input type="checkbox" class="del-pick-folder">
       <span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong>
       ${g.was ? `<span class="muted">liegt auf dem NAS noch in ${esc(g.was)}</span>` : ''}
+      ${g.emptied ? `<span class="badge warn" title="Lokal liegt darin keine Datei mehr. Hast du die Fotos nur woandershin verschoben, lass sie hier stehen.">${esc([...g.subs].join(', '))} lokal leer</span>` : ''}
       <span class="meta">${plural(g.shots.size, 'Foto', 'Fotos')} · ${fmtBytes(bytes)}</span></label><div class="thumbs">`;
     for (const s of g.shots.values()) {
       const img = s.files.find((f) => f.kind !== 'video');
@@ -507,7 +511,7 @@ function renderDelete(res) {
       const title = s.files.map((f) => `${f.path} · ${fmtBytes(f.size)}`).join('\n')
         + (elsewhere ? `\nIm selben Ordner liegt lokal noch ${elsewhere}` : '');
       html += `<label class="tile del-tile" title="${esc(title)}">
-        <input type="checkbox" class="del-pick" data-i="${s.files.map((f) => f.i).join(',')}"${pre && !elsewhere ? ' checked' : ''} aria-label="${esc(s.base)} löschen">
+        <input type="checkbox" class="del-pick" data-i="${s.files.map((f) => f.i).join(',')}"${pre && !elsewhere && !g.emptied ? ' checked' : ''} aria-label="${esc(s.base)} löschen">
         <div class="thumb">${img ? `<img loading="lazy" decoding="async" alt="" src="/api/archive/thumb?p=${delPreview}&i=${img.i}">` : ICON_VIDEO}</div>
         <figcaption><span class="mono">${esc(s.base)}</span><span class="ext">${esc(s.files.map((f) => f.name.split('.').pop().toUpperCase()).join('+'))}</span></figcaption>
         ${elsewhere ? '<span class="tile-badge warn">noch lokal?</span>' : ''}
@@ -516,8 +520,13 @@ function renderDelete(res) {
     html += '</div></div>';
   }
   if (empty.length) {
-    html += `<div class="delete-group"><div class="delete-head"><strong>Leere Ordner</strong><span class="meta">nur auf dem NAS, nichts mehr darin</span></div>
-      <ul class="delete-empty">${empty.map((f) => `<li><label class="check"><input type="checkbox" class="del-pick-empty" data-folder="${esc(f)}"${pre ? ' checked' : ''}> <span class="mono">${esc(f)}</span></label></li>`).join('')}</ul></div>`;
+    const row = (f) => {
+      const parts = f.split(/[\\/]/);
+      return `<li><label class="check"><input type="checkbox" class="del-pick-empty" data-folder="${esc(f)}"${pre ? ' checked' : ''}>
+        <span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong></label></li>`;
+    };
+    html += `<div class="delete-group"><div class="delete-head"><strong>Leere Ordner auf dem NAS</strong><span class="meta">lokal nicht mehr da</span></div>
+      <ul class="delete-empty">${empty.map(row).join('')}</ul></div>`;
   }
   const list = $('#delete-list');
   list.innerHTML = html;
@@ -527,12 +536,16 @@ function renderDelete(res) {
     img.remove();
   }));
   $('#delete-actions').hidden = !html;
-  const intro = [];
-  if (delTotal) intro.push(`${plural(delTotal, 'Foto', 'Fotos')} hast du lokal gelöscht – ${delTotal === 1 ? 'es liegt' : 'sie liegen'} noch auf dem NAS.`);
-  if (empty.length) intro.push(`${plural(empty.length, 'leerer Ordner liegt', 'leere Ordner liegen')} nur noch auf dem NAS.`);
-  $('#delete-intro').textContent = intro.join(' ');
-  $('#delete-intro').hidden = !intro.length;
+  $('#delete-intro').textContent = delTotal
+    ? 'Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.'
+    : 'Diese Ordner sind auf dem NAS leer und lokal nicht mehr da.';
+  $('#delete-intro').hidden = !html;
   updateDeleteSelection();
+}
+
+// emptiedSub: der lokal leere Unterordner einer Datei, z. B. "RAW" ("" = direkt im Fotoordner).
+function emptiedSub(d) {
+  return d.path.slice(d.nasFolder.length + 1).split(/[\\/]/).slice(0, -1).join('\\');
 }
 
 // renamedFrom: alter Ordnername auf dem NAS, wenn der Ordner lokal umbenannt wurde.
@@ -585,7 +598,8 @@ $('#delete-start').onclick = async () => {
   if ((!files.length && !folders.length) || syncTimer || isBusy($('#sync-preview'))) return;
   const byFolder = new Map();
   for (const d of files) {
-    const name = d.nasFolder.split(/[\\/]/).at(-1) + (renamedFrom(d) ? ` (lokal jetzt ${d.folder.split(/[\\/]/).at(-1)})` : '');
+    const name = d.nasFolder.split(/[\\/]/).at(-1) + (renamedFrom(d) ? ` (lokal jetzt ${d.folder.split(/[\\/]/).at(-1)})` : '')
+      + (d.emptied ? ` – ${emptiedSub(d) || 'Ordner'} lokal leer` : '');
     if (!byFolder.has(name)) byFolder.set(name, []);
     byFolder.get(name).push(d.path.split(/[\\/]/).slice(-2).join('\\')); // RAW\DSCF0001.RAF
   }
@@ -596,6 +610,11 @@ $('#delete-start').onclick = async () => {
     : `${plural(folders.length, 'Leeren Ordner', 'Leere Ordner')} auf dem NAS entfernen?`;
   if (files.length && folders.length) text += ` Dazu ${plural(folders.length, 'leerer Ordner', 'leere Ordner')}.`;
   if (files.length) text += ' Ohne Snapshot auf dem NAS ist das endgültig – rawflow hat keinen Papierkorb.';
+  const emptied = [...new Map(files.filter((d) => d.emptied).map((d) => {
+    const name = [d.folder.split(/[\\/]/).at(-1), emptiedSub(d)].filter(Boolean).join('\\'); // Japan\RAW
+    return [name.toLowerCase(), name];
+  })).values()];
+  if (emptied.length) text += ` ${emptied.length === 1 ? `„${emptied[0]}“ ist` : `${emptied.length} Ordner sind`} lokal leer – hast du die Fotos nur woandershin verschoben, brich lieber ab.`;
   if (files.length >= 50) text += ' Das sind viele: Prüf lieber nochmal, ob du lokal wirklich so viel aussortiert hast.';
   if (!(await confirmDialog({ text, groups, ok: $('#delete-start').textContent }))) return;
   if (syncTimer) return;
