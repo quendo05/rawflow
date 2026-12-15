@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,7 +203,7 @@ func TestReadTree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tr, err := ReadTree(context.Background(), root, cfg, nil)
+	tr, err := ReadTree(context.Background(), root, cfg, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func TestReadTree(t *testing.T) {
 	// Ein fremder Ordner oben ("Papa\2023\…") zählt nicht, wenn top ihn nicht kennt.
 	write(t, filepath.Join(root, "Papa", "2023", "2023-05 Urlaub", "D.JPG"), t0)
 	onlyFuji := func(name string) bool { return name == "Fuji" }
-	if tr, err := ReadTree(context.Background(), root, cfg, onlyFuji); err != nil || len(tr.Files) != 2 {
+	if tr, err := ReadTree(context.Background(), root, cfg, onlyFuji, nil); err != nil || len(tr.Files) != 2 {
 		t.Errorf("fremder Ordner mitgelesen: %+v, %v", tr.Files, err)
 	}
 
@@ -235,13 +236,13 @@ func TestReadTree(t *testing.T) {
 	cfg.Layout = config.LayoutYear
 	yr := t.TempDir()
 	write(t, filepath.Join(yr, "2024", "2024-07-13 Japan", "RAW", "A.RAF"), t0)
-	if tr, err := ReadTree(context.Background(), yr, cfg, nil); err != nil || len(tr.Files) != 1 || tr.Files[0].Folder != filepath.Join("2024", "2024-07-13 Japan") {
+	if tr, err := ReadTree(context.Background(), yr, cfg, nil, nil); err != nil || len(tr.Files) != 1 || tr.Files[0].Folder != filepath.Join("2024", "2024-07-13 Japan") {
 		t.Errorf("Jahr-Layout: %+v, %v", tr, err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ReadTree(ctx, root, cfg, nil); !errors.Is(err, context.Canceled) {
+	if _, err := ReadTree(ctx, root, cfg, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("abgebrochen: %v", err)
 	}
 }
@@ -252,24 +253,88 @@ func TestSyncPreview(t *testing.T) {
 	cfg.WorkDir, cfg.ArchiveDir = work, nas
 	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
 
-	if _, err := SyncPreview(context.Background(), cfg); !errors.Is(err, ErrNoPhotos) {
+	if _, err := SyncPreview(context.Background(), cfg, nil); !errors.Is(err, ErrNoPhotos) {
 		t.Errorf("leerer Arbeitsordner: %v", err)
 	}
 	write(t, filepath.Join(work, japan, "RAW", "A.RAF"), t0)
-	p, err := SyncPreview(context.Background(), cfg)
+	write(t, filepath.Join(nas, japan, "RAW", "B.RAF"), t0)
+	var prog Progress
+	p, err := SyncPreview(context.Background(), cfg, &prog)
 	if err != nil || p.Copy != 1 {
 		t.Fatalf("%+v, %v", p, err)
 	}
-	if entries, _ := os.ReadDir(nas); len(entries) != 0 {
+	if prog.LocalFolders.Load() != 1 || prog.NASFolders.Load() != 1 {
+		t.Errorf("Fortschritt: lokal %d, NAS %d Ordner", prog.LocalFolders.Load(), prog.NASFolders.Load())
+	}
+	if entries, _ := os.ReadDir(nas); len(entries) != 1 {
 		t.Errorf("Vorschau hat aufs NAS geschrieben: %v", entries)
 	}
 
 	cfg.ArchiveDir = filepath.Join(nas, "fehlt")
-	if _, err := SyncPreview(context.Background(), cfg); !errors.Is(err, ErrUnreachable) {
+	if _, err := SyncPreview(context.Background(), cfg, nil); !errors.Is(err, ErrUnreachable) {
 		t.Errorf("fehlender NAS-Ordner: %v", err)
 	}
 	cfg.ArchiveDir = ""
-	if _, err := SyncPreview(context.Background(), cfg); !errors.Is(err, ErrNotSet) {
+	if _, err := SyncPreview(context.Background(), cfg, nil); !errors.Is(err, ErrNotSet) {
 		t.Errorf("kein NAS-Ordner: %v", err)
+	}
+}
+
+func TestUntilStalled(t *testing.T) {
+	const stall = 50 * time.Millisecond
+	var seen atomic.Int64
+
+	// Hängt (wie ein eingeschlafenes NAS): Abbruch nach etwa stall, f bekommt ctx.Done.
+	stopped := make(chan struct{})
+	start := time.Now()
+	_, err := untilStalled(context.Background(), &seen, stall, func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		close(stopped)
+		return 0, ctx.Err()
+	})
+	if !errors.Is(err, errStalled) || time.Since(start) > 20*stall {
+		t.Fatalf("hängend: %v nach %s", err, time.Since(start))
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Error("f wurde nach dem Abbruch nicht beendet")
+	}
+
+	// Langsam, aber es geht voran: läuft weit über stall hinaus durch.
+	v, err := untilStalled(context.Background(), &seen, stall, func(ctx context.Context) (int, error) {
+		for range 10 {
+			time.Sleep(stall / 2)
+			seen.Add(1)
+		}
+		return 42, nil
+	})
+	if err != nil || v != 42 {
+		t.Errorf("langsam, aber voran: %d, %v", v, err)
+	}
+
+	// Seite geschlossen: ctx des Aufrufers abgebrochen. f ignoriert ctx (steckt
+	// wie in einem hängenden Netzwerkzugriff) – untilStalled kehrt trotzdem sofort zurück.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stuck := make(chan struct{})
+	defer close(stuck)
+	start = time.Now()
+	if _, err := untilStalled(ctx, &seen, time.Hour, func(context.Context) (int, error) {
+		<-stuck
+		return 0, nil
+	}); !errors.Is(err, context.Canceled) || time.Since(start) > time.Second {
+		t.Errorf("abgebrochen: %v nach %s", err, time.Since(start))
+	}
+}
+
+func TestDauer(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		time.Second: "1 Sekunde", 3 * time.Second: "3 Sekunden", 30 * time.Second: "30 Sekunden",
+		time.Minute: "1 Minute", 2 * time.Minute: "2 Minuten", 90 * time.Second: "90 Sekunden",
+	} {
+		if got := dauer(d); got != want {
+			t.Errorf("dauer(%s) = %q, erwartet %q", d, got, want)
+		}
 	}
 }

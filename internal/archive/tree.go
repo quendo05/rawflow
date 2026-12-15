@@ -30,7 +30,13 @@ func photoDepth(cfg config.Config) int {
 // top (nil = alle) wählt die Ordner ganz oben aus: Auf dem NAS nur die, die auch
 // lokal oder als Kamera/Jahr erwartet sind (ExpectedTop) – ein fremder Ordner
 // wie "Papa\2023\…" zählt dann nicht mit und kann den Abgleich nicht stören.
-func ReadTree(ctx context.Context, root string, cfg config.Config, top func(string) bool) (Tree, error) {
+//
+// seen (darf nil sein) wird für jeden gelesenen Eintrag aufgerufen, mit true bei
+// einem Fotoordner – für Fortschrittsanzeige und Stillstand-Erkennung.
+func ReadTree(ctx context.Context, root string, cfg config.Config, top func(string) bool, seen func(photoFolder bool)) (Tree, error) {
+	if seen == nil {
+		seen = func(bool) {}
+	}
 	var t Tree
 	depth := photoDepth(cfg)
 	yearLevel := 2 // Kamera\Jahr
@@ -56,6 +62,7 @@ func ReadTree(ctx context.Context, root string, cfg config.Config, top func(stri
 		rel, _ := filepath.Rel(root, path)
 		parts := strings.Split(rel, string(filepath.Separator))
 		level := len(parts)
+		seen(level == depth && d.IsDir())
 		switch {
 		case level < depth: // Kamera- oder Jahresebene
 			if !d.IsDir() || level == yearLevel && !isYear(d.Name()) || level == 1 && top != nil && !top(d.Name()) {
