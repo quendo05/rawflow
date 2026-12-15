@@ -539,7 +539,7 @@ function renderDelete(res) {
   fixThumbs(list);
   $('#delete-actions').hidden = !html;
   const intro = $('#delete-intro');
-  intro.className = `sync-status${html ? '' : ' ok'}`;
+  intro.className = 'sync-status'; // auch "Nichts zu löschen" neutral – das ist eine Auskunft, kein Erfolg
   intro.textContent = delTotal ? 'Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.'
     : html ? 'Diese Ordner sind auf dem NAS leer und lokal nicht mehr da.'
     : 'Nichts zu löschen – alles, was der Sync aufs NAS gebracht hat, liegt lokal noch.';
@@ -571,7 +571,7 @@ function renderFree(res) {
   list.hidden = !freeFolders.length;
   $('#free-actions').hidden = !open.length;
   const intro = $('#free-intro');
-  intro.className = `sync-status${freeFolders.length ? '' : ' muted'}`;
+  intro.className = 'sync-status';
   intro.textContent = freeFolders.length
     ? 'Diese Ordner liegen komplett auf dem NAS. Lokal löschen schafft Platz – auf dem NAS bleiben sie.'
     : res.freeBlocked || res.deleteBlocked || 'Noch nichts – sobald ein Ordner komplett auf dem NAS liegt, kannst du ihn hier lokal löschen.';
