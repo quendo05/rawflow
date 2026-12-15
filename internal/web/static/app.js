@@ -757,7 +757,11 @@ $('#sync-folders').addEventListener('toggle', (e) => {
   d.dataset.filled = '1';
   d.querySelector('ul').innerHTML = syncFiles(f);
 }, true);
-$('#sync-preview').onclick = () => previewSync(); // "Neu berechnen": wieder alle angehakt
+// "Neu berechnen": wieder alle angehakt, das Ergebnis des letzten Syncs/Löschens verschwindet.
+$('#sync-preview').onclick = () => {
+  if (!syncTimer) $('#sync-progress').hidden = true;
+  previewSync();
+};
 // --- Kamerasuche ---
 // Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
 // wurden, dann die eingebaute Liste. Schon hinzugefügte fehlen.
