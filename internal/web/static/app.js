@@ -51,6 +51,27 @@ function showLoading(show, immediate = false) {
 const isBusy = (el) => el.dataset.busy === '1';
 const setBusy = (el, on) => (on ? (el.dataset.busy = '1') : delete el.dataset.busy);
 
+// confirmDialog fragt nach, bevor etwas Unumkehrbares passiert. items (Dateien)
+// zeigt es als Liste, höchstens 5. "Abbrechen" ist vorausgewählt, Esc bricht auch ab.
+function confirmDialog({ text, items = [], ok }) {
+  const d = $('#confirm');
+  const shown = items.slice(0, 5);
+  $('#confirm-text').textContent = text;
+  $('#confirm-list').innerHTML = shown.map((i) => `<li title="${esc(i)}">${esc(i)}</li>`).join('')
+    + (items.length > shown.length ? `<li class="muted">und ${(items.length - shown.length).toLocaleString('de-DE')} weitere</li>` : '');
+  $('#confirm-list').hidden = !items.length;
+  $('#confirm-ok').textContent = ok;
+  d.showModal();
+  // Auf den Knopf (submit) und Esc (cancel) direkt reagieren – das close-Event
+  // kommt nicht in jedem Browser verlässlich an.
+  return new Promise((res) => {
+    const stop = new AbortController();
+    const finish = (ok) => { stop.abort(); d.close(); res(ok); };
+    d.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); finish(e.submitter?.value === 'ok'); }, { signal: stop.signal });
+    d.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); }, { signal: stop.signal });
+  });
+}
+
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // --- Tabs ---
@@ -257,6 +278,8 @@ let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste ers
 let syncSame = []; // Ordner, die schon gleich sind – der Sync trägt sie nur ins Protokoll ein
 let syncTimer, syncSamples = [];
 let syncPicked = null; // Ordner (klein), die beim letzten Sync angehakt waren – null = alle anhaken
+let syncShown = null; // wartet, bis der Spinner mindestens LOADING_MIN zu sehen war
+let syncEnding = false; // das Ende wird gerade angezeigt (pollSync kann doppelt laufen)
 
 // streamLines liest eine NDJSON-Antwort (eine JSON-Zeile nach der anderen) und
 // ruft onLine für jede Zeile auf, sobald sie da ist. Gibt die letzte zurück.
@@ -396,6 +419,14 @@ $('#sync-folders').addEventListener('change', (e) => {
 $('#sync-start').onclick = async () => {
   const picked = pickedFolders();
   if (!picked.length || syncTimer) return;
+  // Ersetzen überschreibt die Version auf dem NAS – vorher nachfragen.
+  const replace = picked.flatMap((f) => f.changes.filter((c) => c.action === 'ersetzen').map((c) => c.path));
+  if (replace.length && !(await confirmDialog({
+    text: `Bist du sicher, dass du ${plural(replace.length, 'Datei', 'Dateien')} auf dem NAS ersetzen willst? Die Version auf dem NAS wird durch deine lokale überschrieben.`,
+    items: replace,
+    ok: replace.length === 1 ? 'Datei ersetzen' : `${replace.length.toLocaleString('de-DE')} Dateien ersetzen`,
+  }))) return;
+  if (syncTimer) return; // inzwischen anderswo gestartet
   syncPicked = new Set(picked.map((f) => f.folder.toLowerCase()));
   $('#sync-start').disabled = true;
   try {
@@ -416,6 +447,9 @@ function followSync() {
   $('#sync-progress').hidden = false;
   $('#sync-progress').className = 'panel job';
   $('#sync-progress-title').textContent = 'Sync läuft';
+  // Wie bei "Jetzt prüfen": Der Spinner kommt sofort und bleibt mindestens LOADING_MIN.
+  syncShown = showLoading(() => $('#sync-progress-title').classList.add('loading'), true);
+  syncEnding = false;
   $('#sync-cancel').hidden = false;
   $('#sync-cancel').disabled = false;
   $('#sync-cancel').textContent = 'Abbrechen';
@@ -435,12 +469,17 @@ $('#sync-cancel').onclick = () => {
 async function pollSync() {
   let p;
   try { p = await api('/api/archive/sync/status'); } catch { return; } // nächster Versuch in 500 ms
+  if (!syncTimer) return; // eine verspätete Antwort, das Ergebnis steht schon da
   const errors = p.errors || [];
   $('#sync-bar').value = barValue(p);
   let text = p.comparing ? 'Vergleiche Arbeitsordner und NAS, prüfe Schreibzugriff …' : progressLine(p, syncSamples);
   if (p.finished) {
+    if (syncEnding) return;
+    syncEnding = true;
     clearInterval(syncTimer);
+    await syncShown?.();
     syncTimer = null;
+    $('#sync-progress-title').classList.remove('loading');
     $('#sync-cancel').hidden = true;
     if (!p.cancelled) $('#sync-bar').value = 1;
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
