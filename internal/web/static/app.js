@@ -123,8 +123,11 @@ const pickedTemplate = () => {
   const [layout, grouping] = tplKey(...($('#settings').template.value || '|').split('|')).split('|');
   return { layout, grouping };
 };
-$('#templates').innerHTML = TEMPLATES.map(([layout, grouping, levels], i) => `<option value="${layout}|${grouping}">`
-  + `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : '2024-07 bzw. 2024-07-13 Event'}${i ? '' : '  (Standard)'}</option>`).join('');
+// Zwei Gruppen im Menü: monatlich oder täglich sortiert – so sieht man es sofort.
+const tplOptions = (grouping) => TEMPLATES.filter((t) => t[1] === grouping).map(([layout, , levels]) => `<option value="${layout}|${grouping}">`
+  + `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : '2024-07 bzw. 2024-07-13 Event'}${layout === 'camera-year' && grouping === 'month' ? '  (Standard)' : ''}</option>`).join('');
+$('#templates').innerHTML = `<optgroup label="Monatlich sortiert – Tage ohne Event im Monatsordner (2024-07)">${tplOptions('month')}</optgroup>`
+  + `<optgroup label="Täglich sortiert – jeder Tag ein eigener Ordner (2024-07-13)">${tplOptions('day')}</optgroup>`;
 
 // --- Ordnerstruktur-Beispiel ---
 // Zeigt live, welche Ordner mit den aktuellen Einstellungen entstehen.
