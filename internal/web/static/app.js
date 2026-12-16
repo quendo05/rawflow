@@ -309,7 +309,7 @@ async function previewSync(keep = null) {
     $('#sync-actions').hidden = true;
     $('#delete-panel').hidden = true;
     $('#free-panel').hidden = true;
-  });
+  }, true); // sofort: Das Ergebnis ist oft dasselbe wie vorher – sonst sähe der Klick wirkungslos aus
   let res;
   try {
     // Der Vergleich läuft auf dem Server als Job: nachfragen, bis er fertig ist.
