@@ -1,59 +1,81 @@
 # rawflow
 
-Kleines lokales Tool, das Fotos und Videos von der SD-Karte in eine saubere
-Ordnerstruktur kopiert – sortiert nach Kamera, Jahr und Event. Gedacht für
-einen Workflow mit Lightroom Classic: importieren → lokal sichten/bearbeiten →
-fertige Events später aufs NAS archivieren (geplant für v2).
+Fotos und Videos von der SD-Karte in eine saubere Ordnerstruktur importieren, mit dem
+NAS abgleichen und lokal wieder Platz schaffen. Gedacht für einen Workflow mit
+Lightroom Classic: importieren → lokal sichten und bearbeiten → aufs NAS sichern →
+lokal aufräumen.
 
-```
-E:\Fotos\
-└── Fujifilm X-T2\
-    └── 2024\
-        ├── 2024-07\                    ← Tage ohne Event, pro Monat
-        │   └── RAW\
-        └── 2024-07-13 Japan - Tokyo\   ← Event, benannt nach dem Starttag
-            ├── RAW\      DSCF1234.RAF, DSCF1234.JPG
-            ├── Video\    DSCF1240.MOV
-            └── Export\   (leer, für Lightroom-Exporte)
-```
+![Import: Karte einlesen, Tage zu Events zusammenfassen](docs/import.png)
 
-## Features (v1)
+## Download
 
-- Eine einzige Binärdatei, Oberfläche läuft im Browser auf `localhost`
-- Liest Kameramodell + Aufnahmedatum aus JPG, RAF, CR2, CR3, RW2, ORF, NEF, ARW, DNG, MP4/MOV
-  – in reinem Go, **kein exiftool nötig**
-- Vorschau als Ordnerbaum: Aufnahmetage per Drag & Drop oder Tastatur zu Events zusammenfassen
-- Events heißen nach ihrem Starttag (`2024-07-13 Japan - Tokyo`), dürfen über Monate gehen, aber nicht über Jahre
-- Bestehende Event-Ordner werden erkannt: Fotos lassen sich nachträglich dazulegen, Tage im Zeitraum eines Events werden automatisch zugeordnet
-- Einzelne Tage lassen sich überspringen: Sie bleiben auf der Karte und erscheinen beim nächsten Einlesen wieder als neu
-- Import-Historie: Lokal gelöschte Fotos (Ausschuss) gelten beim nächsten Einlesen nicht wieder als neu,
-  sondern als „gelöscht“ – erneut importiert werden sie nur auf Wunsch, einzeln über die Kachel oder für ganze Tage. Die Historie (`rawflow.history.json` bei den
-  Einstellungen) räumt sich selbst auf: Was von einer Karte verschwindet, fliegt raus (Karten erkennt rawflow
-  an der Seriennummer – manche Kameras wie die X-T2 vergeben keine, dann gilt nur die nächste Regel);
-  Einträge, die 6 Monate auf keiner Karte mehr gesehen wurden, verschwinden ebenfalls
-- Einstellbar: Ordnerebenen (Kamera \ Jahr, Jahr \ Kamera, Jahr), Tage ohne Event pro Monat
-  oder pro Tag, Namen der Unterordner für Fotos, Videos und Exporte
-- Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)
+Unter [Releases](../../releases/latest):
+
+- **Windows 10/11:** `rawflow-<Version>-setup.exe` installiert rawflow pro Benutzer, ohne
+  Admin-Rechte, mit Startmenü-Eintrag. `rawflow.exe` ist dieselbe App ohne Installer.
+  Die App ist nicht signiert: Bei der SmartScreen-Warnung *Weitere Informationen →
+  Trotzdem ausführen* wählen.
+- **macOS (ungetestet):** `rawflow-macos-arm64` (Apple Silicon) bzw. `rawflow-macos-amd64`
+  (Intel), die Browser-Version. Vor dem ersten Start `chmod +x` auf die Datei, dann per
+  Rechtsklick → *Öffnen* bestätigen.
+
+## Features
+
+**Import**
+
+- Liest Kameramodell und Aufnahmedatum aus JPG, RAF, CR2, CR3, RW2, ORF, NEF, ARW, DNG,
+  MP4/MOV – in reinem Go, **kein exiftool nötig**
+- Vorschau als Ordnerbaum mit Vorschaubildern: Aufnahmetage per Maus, Drag & Drop oder
+  Tastatur zu Events zusammenfassen
+- Events heißen nach ihrem Starttag (`2024-07-13 Japan - Tokyo`), dürfen über Monate
+  gehen, aber nicht über Jahre
+- Bestehende Event-Ordner werden erkannt: Fotos lassen sich nachträglich dazulegen,
+  Tage im Zeitraum eines Events werden automatisch zugeordnet
+- Einzelne Tage lassen sich überspringen: Sie bleiben auf der Karte und erscheinen beim
+  nächsten Einlesen wieder als neu
+- Import-Historie: Lokal gelöschte Fotos (Ausschuss) gelten beim nächsten Einlesen nicht
+  wieder als neu, sondern als „gelöscht“ – erneut importiert werden sie nur auf Wunsch
 - Duplikate werden erkannt (Name + Größe, bestätigt per SHA-256) und übersprungen
-- Jede Kopie wird nach dem Schreiben erneut gelesen und per SHA-256 mit dem Original verglichen
+- Jede Kopie wird nach dem Schreiben erneut gelesen und per SHA-256 geprüft
 - Die SD-Karte wird nie verändert
+
+**NAS**
+
+![NAS: Abgleich mit Vorschau, was kopiert wird](docs/nas.png)
+
+- Abgleich mit einem NAS-Ordner: zeigt vorab pro Ordner, was kopiert wird, und kopiert
+  nur auf Knopfdruck – jede Kopie wird vom NAS zurückgelesen und per SHA-256 geprüft
+- rawflow schreibt nur in den eingestellten NAS-Ordner, Ordner daneben fasst es nie an
+- **Auf dem NAS löschen:** Was lokal gelöscht wurde und vorher per Sync aufs NAS kam,
+  lässt sich dort gezielt entfernen – mit Liste und Rückfrage, nie ganze fremde Ordner
+- **Lokal Platz schaffen:** Ordner, die komplett auf dem NAS liegen, lokal löschen –
+  vorher liest rawflow jede Datei lokal und auf dem NAS und vergleicht beide per SHA-256
+
+**Einstellungen**
+
+![Einstellungen: Ordnerstruktur mit Vorschau](docs/settings.png)
+
+- Ordnerstruktur aus Vorlagen: `Kamera \ Jahr`, `Jahr \ Kamera`, `Jahr` oder
+  `Jahr \ Monat`, Tage ohne Event monatlich oder täglich – mit Live-Vorschau
+- Namen der Unterordner für Fotos, Videos und Exporte
+- Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)
+- Größe (klein, normal, groß) und Farben (System, hell, dunkel)
 
 ## Benutzung
 
-`rawflow.exe` starten – unter Windows öffnet sich ein eigenes Fenster, unter macOS
-der Browser. Unter *Einstellungen* Arbeitsordner (in der Windows-App per *Wählen…*)
-und Ordnerstruktur festlegen, dann unter *Import* die Karte einlesen, Tage zu Events
-zusammenfassen, importieren.
+rawflow starten – unter Windows öffnet sich ein eigenes Fenster, unter macOS der Browser.
+Unter *Einstellungen* Arbeitsordner, NAS-Ordner und Ordnerstruktur festlegen, dann unter
+*Import* die Karte einlesen, Tage zu Events zusammenfassen, importieren. Unter *NAS*
+abgleichen und lokal Platz schaffen.
 
-Einstellungen, Import-Historie und Sync-Protokoll liegen wie bei anderen Programmen im
-Benutzerordner: `%APPDATA%\rawflow` (macOS: `~/Library/Application Support/rawflow`).
-Die Programmdatei kann also irgendwo liegen. **Portabel:** Liegt neben der Programmdatei
-schon eine `rawflow.config.json`, bleibt alles dort (so lief rawflow bis 0.7) – zum
-Umziehen die `rawflow.*.json` bei geschlossener App nach `%APPDATA%\rawflow` verschieben.
+Einstellungen, Import-Historie und Sync-Protokoll liegen in `%APPDATA%\rawflow`
+(macOS: `~/Library/Application Support/rawflow`), Log und WebView2-Cache der Windows-App in
+`%LOCALAPPDATA%\rawflow`. Beim Deinstallieren bleiben beide erhalten. **Portabel:** Liegt neben
+der Programmdatei schon eine `rawflow.config.json`, bleibt alles dort.
 
-Optionen: `-config <pfad>`; nur Browser-Version: `-addr 127.0.0.1:8080` (fester Port), `-no-browser`.
-Die Windows-App schreibt Warnungen nach `%LOCALAPPDATA%\rawflow\rawflow.log` (portabel: neben
-der Config) und lässt sich nur einmal starten – ein zweiter Start holt das offene Fenster nach vorn.
+Optionen: `-config <pfad>`; nur Browser-Version: `-addr 127.0.0.1:8080` (fester Port),
+`-no-browser`. Die Windows-App lässt sich nur einmal starten – ein zweiter Start holt das
+offene Fenster nach vorn.
 
 ## Bauen
 
@@ -93,16 +115,12 @@ beim ersten Start per Rechtsklick → *Öffnen* bestätigen.
 |---|---|
 | `internal/meta` | EXIF-/Video-Metadaten lesen (eigener minimaler TIFF-Parser) |
 | `internal/importer` | Scannen, Zielpfade planen, verifiziert kopieren |
+| `internal/archive` | NAS-Abgleich, Löschen auf dem NAS, lokal Platz schaffen |
 | `internal/config` | Einstellungen laden/speichern |
 | `internal/web` | HTTP-API + eingebettete Oberfläche (`go:embed`) |
 | `run_desktop.go` | Windows-Fenster (Wails), nur mit `-tags production` |
 | `run_browser.go` | Browser-Version: Server auf localhost, Browser öffnen |
-
-## Roadmap
-
-- **v2 – Archivieren:** fertige Event-Ordner (`RAW\` + `Export\`) auf eine
-  NAS-Freigabe verschieben: kopieren, verifizieren, dann lokal löschen
-- Screenshots
+| `installer/` | Windows-Installer (Inno Setup) |
 
 ## Lizenz
 
