@@ -88,6 +88,10 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .ci-bar span { display: block; height: 100%; background: var(--accent); }
 input, select { font: inherit; padding: 4px 8px; height: 32px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); min-width: 224px; }
 input:disabled { opacity: .5; cursor: not-allowed; }
+/* Pfadfeld mit "Wählen…"-Knopf daneben (nur in der Desktop-App sichtbar) */
+.pick-row { display: flex; gap: 8px; }
+.pick-row input { flex: 1; }
+small.error { color: var(--warn); }
 input[type="checkbox"] { min-width: 0; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
 input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 option { background: var(--surface); color: var(--fg); }

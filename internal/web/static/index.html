@@ -168,17 +168,17 @@
         <div class="panel-head"><h2>Quelle und Ziel</h2></div>
         <div class="panel-body grid-2">
           <label>Standard-Quelle (SD-Karte)
-            <input name="source" placeholder="F:\">
+            <span class="pick-row"><input name="source" placeholder="F:\"><button type="button" class="pick" data-field="source" hidden>Wählen…</button></span>
             <small>Leer lassen, wenn die Karte automatisch erkannt werden soll.</small>
           </label>
           <label>Arbeitsordner
-            <input name="workDir" placeholder="E:\Fotos">
+            <span class="pick-row"><input name="workDir" placeholder="E:\Fotos"><button type="button" class="pick" data-field="workDir" hidden>Wählen…</button></span>
             <small>Hierhin wird importiert.</small>
           </label>
           <div class="nas-setting">
             <label class="check"><input type="checkbox" name="nasSync"> Mit dem NAS abgleichen</label>
             <label>NAS-Ordner
-              <input name="archiveDir" placeholder="Z:\Fotos\Ich" autocomplete="off">
+              <span class="pick-row"><input name="archiveDir" placeholder="Z:\Fotos\Ich" autocomplete="off"><button type="button" class="pick" data-field="archiveDir" hidden>Wählen…</button></span>
               <small>Dein eigener Ordner auf dem NAS. rawflow schreibt, verschiebt und löscht nur darin – Ordner daneben fasst es nie an.</small>
             </label>
             <label class="check"><input type="checkbox" name="deletePreselect"> Lokal gelöschte Fotos zum Löschen vorab anhaken</label>
