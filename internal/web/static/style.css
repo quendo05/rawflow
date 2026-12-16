@@ -11,6 +11,7 @@
   --muted: light-dark(#6b6b66, #9a9a94);
   --line: light-dark(#dcdcd7, #34343a);
   --hover: light-dark(rgba(0, 0, 0, .04), rgba(255, 255, 255, .05));
+  --select: light-dark(rgba(0, 0, 0, .07), rgba(255, 255, 255, .1)); /* markierter Listeneintrag */
   --accent: light-dark(#2f6f5e, #5fb89d);
   --accent-fg: light-dark(#ffffff, #0f1f1a);
   --accent-soft: light-dark(rgba(47, 111, 94, .14), rgba(95, 184, 157, .16));
@@ -73,9 +74,18 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .combo input { padding-right: 32px; }
 .combo-btn { position: absolute; right: 1px; top: 1px; height: 30px; width: 30px; padding: 0; border: none; background: none; color: var(--muted); }
 .combo-btn:hover { color: var(--fg); background: none; }
-.combo-list { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; min-width: 100%; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.combo-list { font-weight: 400; position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; min-width: 100%; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
 .combo-list li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
-.combo-list li.active { background: var(--hover); }
+.combo-list li.active { background: var(--select); }
+.combo-list li.group { padding: 8px 12px 4px; cursor: default; color: var(--muted); font-size: 12px; font-weight: 600; }
+.combo-list li.group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
+#tpl-list li.current::after { content: "✓"; color: var(--accent); margin-left: auto; }
+/* Knopf, der wie ein Auswahlfeld aussieht und eine eigene Liste öffnet */
+.select-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 4px 8px; text-align: left; font-weight: 400; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); }
+.select-btn::after { content: "▾"; color: var(--muted); }
+.select-btn:hover { background: var(--surface); border-color: var(--muted); }
+.select-btn[aria-expanded="true"], .select-btn:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 0; border-color: var(--accent); }
+.select-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .combo-list li.current .ci-title::after { content: "✓"; color: var(--accent); margin-left: auto; }
 .combo-list li.empty { cursor: default; color: var(--muted); }
 .combo-list .ico { width: 20px; height: 20px; flex: none; color: var(--accent); }

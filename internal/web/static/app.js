@@ -123,11 +123,79 @@ const pickedTemplate = () => {
   const [layout, grouping] = tplKey(...($('#settings').template.value || '|').split('|')).split('|');
   return { layout, grouping };
 };
-// Zwei Gruppen im Menü: monatlich oder täglich sortiert – so sieht man es sofort.
-const tplOptions = (grouping) => TEMPLATES.filter((t) => t[1] === grouping).map(([layout, , levels]) => `<option value="${layout}|${grouping}">`
-  + `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : '2024-07 bzw. 2024-07-13 Event'}${layout === 'camera-year' && grouping === 'month' ? '  (Standard)' : ''}</option>`).join('');
-$('#templates').innerHTML = `<optgroup label="Monatlich">${tplOptions('month')}</optgroup>`
-  + `<optgroup label="Täglich">${tplOptions('day')}</optgroup>`;
+const tplPath = ([, grouping, levels]) => `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : '2024-07 bzw. 2024-07-13 Event'}`;
+
+// Vorlagen-Auswahl: eigene Liste statt <select>, wie bei Kamera und Karte – mit
+// Gruppen „Monatlich“/„Täglich“, Markierung unter der Maus und Pfeiltasten.
+// Der Wert steckt im versteckten Feld „template“ (zählt fürs Speichern/Verwerfen).
+const tplOrder = [...TEMPLATES.filter((t) => t[1] === 'month'), ...TEMPLATES.filter((t) => t[1] === 'day')];
+const tplValue = (t) => `${t[0]}|${t[1]}`;
+let tplActive = -1;
+$('#tpl-list').innerHTML = [['month', 'Monatlich'], ['day', 'Täglich']].map(([g, title]) =>
+  `<li class="group" role="presentation">${title}</li>` + tplOrder.map((t, i) => (t[1] !== g ? ''
+    : `<li role="option" id="tpl-${i}" data-i="${i}" aria-selected="false"><span class="ci-text">${esc(tplPath(t))}`
+    + `${i ? '' : '<span class="ci-sub">Standard</span>'}</span></li>`)).join('')).join('');
+// setTemplate: zeigt die Vorlage an; mit notify zählt es als Änderung (wie ein <select>).
+function setTemplate(value, notify) {
+  const f = $('#settings'), i = Math.max(0, tplOrder.findIndex((t) => tplValue(t) === value));
+  const changed = f.template.value !== tplValue(tplOrder[i]);
+  f.template.value = tplValue(tplOrder[i]);
+  $('#tpl-value').textContent = tplPath(tplOrder[i]);
+  $('#tpl-list').querySelectorAll('li[data-i]').forEach((li) => {
+    const on = +li.dataset.i === i;
+    li.classList.toggle('current', on);
+    li.setAttribute('aria-selected', on);
+  });
+  if (notify && changed) f.template.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function markTemplate() {
+  $('#tpl-list').querySelectorAll('li[data-i]').forEach((li) => li.classList.toggle('active', +li.dataset.i === tplActive));
+  $('#tpl-list li.active')?.scrollIntoView({ block: 'nearest' });
+  $('#tpl-button').setAttribute('aria-activedescendant', tplActive >= 0 ? `tpl-${tplActive}` : '');
+}
+function openTemplates() {
+  tplActive = tplOrder.findIndex((t) => tplValue(t) === $('#settings').template.value);
+  $('#tpl-list').hidden = false;
+  $('#tpl-button').setAttribute('aria-expanded', 'true');
+  markTemplate();
+}
+function closeTemplates() {
+  $('#tpl-list').hidden = true;
+  $('#tpl-button').setAttribute('aria-expanded', 'false');
+  $('#tpl-button').removeAttribute('aria-activedescendant');
+}
+$('#tpl-button').onclick = () => { if ($('#tpl-list').hidden) openTemplates(); else closeTemplates(); };
+$('#tpl-button').addEventListener('blur', closeTemplates);
+// mousedown statt click: sonst verliert der Knopf vorher den Fokus und die Liste ist schon zu.
+$('#tpl-list').addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const li = e.target.closest('li[data-i]');
+  if (!li) return;
+  setTemplate(tplValue(tplOrder[+li.dataset.i]), true);
+  closeTemplates();
+});
+$('#tpl-list').addEventListener('mousemove', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (li && +li.dataset.i !== tplActive) { tplActive = +li.dataset.i; markTemplate(); }
+});
+$('#tpl-button').addEventListener('keydown', (e) => {
+  const open = !$('#tpl-list').hidden, n = tplOrder.length;
+  const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (move || e.key === 'Home' || e.key === 'End') {
+    e.preventDefault();
+    if (!open) return openTemplates();
+    tplActive = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (tplActive + move + n) % n;
+    markTemplate();
+  } else if ((e.key === 'Enter' || e.key === ' ') && open) {
+    e.preventDefault(); // Enter: nicht das Formular absenden; Leertaste: nicht gleich wieder öffnen
+    if (tplActive >= 0) setTemplate(tplValue(tplOrder[tplActive]), true);
+    closeTemplates();
+  } else if (e.key === 'Escape' && open) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeTemplates();
+  }
+});
 
 // --- Ordnerstruktur-Beispiel ---
 // Zeigt live, welche Ordner mit den aktuellen Einstellungen entstehen.
@@ -249,7 +317,7 @@ function fillSettings() {
   for (const b of document.querySelectorAll('.pick')) b.hidden = !config.desktop; // Ordner-Dialog nur in der Desktop-App
   updatePickButtons();
   updateNASTab();
-  f.template.value = tplKey(config.layout, config.noEventGrouping);
+  setTemplate(tplKey(config.layout, config.noEventGrouping));
   renderStructureExample();
   $('#cam-rows').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
@@ -982,6 +1050,10 @@ $('#camera-list').addEventListener('mousedown', (e) => {
   const li = e.target.closest('li[data-i]');
   if (li) pickCamera(+li.dataset.i);
 });
+$('#camera-list').addEventListener('mousemove', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (li && +li.dataset.i !== camActive) { camActive = +li.dataset.i; markCamera(); }
+});
 $('#camera-search').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
@@ -1147,6 +1219,10 @@ $('#source-list').addEventListener('mousedown', (e) => {
   e.preventDefault();
   const li = e.target.closest('li[data-i]');
   if (li) chooseDrive(+li.dataset.i);
+});
+$('#source-list').addEventListener('mousemove', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (li && +li.dataset.i !== comboActive) { comboActive = +li.dataset.i; markActive(); }
 });
 $('#source').addEventListener('blur', closeSourceList);
 $('#source').addEventListener('keydown', (e) => {
