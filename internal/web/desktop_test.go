@@ -295,3 +295,30 @@ func TestSetThemeOnSave(t *testing.T) {
 		t.Errorf("SetTheme: %q, erwartet %q", got, want)
 	}
 }
+
+// Die Seite kommt mit Größe und Farben im <html>-Tag – kein Aufblitzen beim Start.
+func TestIndexCarriesLook(t *testing.T) {
+	s := newServer(t, Options{})
+	page := func() string {
+		rec := call(s, "GET", "/", nil)
+		if rec.Code != 200 {
+			t.Fatalf("GET /: %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if p := page(); !strings.Contains(p, `<html lang="de">`) {
+		t.Errorf("Standard: %q", p[:min(len(p), 80)])
+	}
+	if rec := call(s, "POST", "/api/config", map[string]any{"workDir": t.TempDir(), "theme": "light", "uiScale": "large"}); rec.Code != 200 {
+		t.Fatalf("Speichern: %d %s", rec.Code, rec.Body)
+	}
+	if want := `<html lang="de" data-theme="light" style="zoom: 1.15">`; !strings.Contains(page(), want) {
+		t.Errorf("fehlt %s", want)
+	}
+	if rec := call(s, "POST", "/api/config", map[string]any{"workDir": t.TempDir(), "theme": `"><script>`, "uiScale": "riesig"}); rec.Code != 200 {
+		t.Fatalf("Speichern: %d %s", rec.Code, rec.Body)
+	}
+	if p := page(); !strings.Contains(p, `<html lang="de">`) {
+		t.Errorf("unbekannte Werte landen im HTML: %q", p[:min(len(p), 80)])
+	}
+}

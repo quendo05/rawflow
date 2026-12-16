@@ -187,7 +187,7 @@ function updateNASTab() {
 }
 // Größe der Oberfläche: zoom skaliert alles gleichmäßig, wie Strg+Plus im Browser.
 // Gespeichert wird "" für normal; unbekannte Werte (Datei von Hand bearbeitet) gelten als normal.
-const UI_SCALE = { small: 0.9, large: 1.15 };
+const UI_SCALE = { small: 0.9, large: 1.15 }; // dieselben Werte wie uiZoom in server.go
 const knownScale = (v) => (Object.hasOwn(UI_SCALE, v) ? v : 'normal');
 const applyScale = (v) => { document.documentElement.style.zoom = UI_SCALE[knownScale(v)] || ''; };
 // Farben: "system" (gespeichert als "") folgt dem Betriebssystem, sonst fest hell oder dunkel.
