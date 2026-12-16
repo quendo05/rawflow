@@ -2,6 +2,7 @@ package archive
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -29,6 +30,43 @@ func ExpectedTop(cfg config.Config) func(name string) bool {
 	}
 	return func(name string) bool {
 		return known[strings.ToLower(name)] || byYear && isYear(name)
+	}
+}
+
+// withoutCameraFolders nimmt aus foreign die Ordner heraus, die am Inhalt als
+// Kameraordner zu erkennen sind: Sie enthalten einen Jahresordner. So zählt ein
+// Archiv auf dem NAS auch dann, wenn die Kamera (noch) nicht eingetragen ist
+// oder anders heißt. Bleiben: fast gleich geschriebene Namen eingetragener
+// Kameras (dafür gibt es den Hinweis zum Umbenennen) und alles bei Jahr oben,
+// wo Kameraordner nicht nach oben gehören. Nicht lesbar = bleibt fremd.
+func withoutCameraFolders(cfg config.Config, root *os.Root, foreign []string) []string {
+	if byYear(cfg) {
+		return foreign
+	}
+	alike := Lookalikes(cfg, foreign)
+	return slices.DeleteFunc(foreign, func(name string) bool {
+		_, ok := alike[name]
+		return !ok && hasYearDir(root, name)
+	})
+}
+
+// hasYearDir meldet, ob im Ordner name ein Jahresordner liegt. Gelesen wird
+// stückweise und nur bis zum ersten Treffer – ein großer fremder Ordner auf
+// einem langsamen NAS soll die Prüfung nicht in den Timeout treiben.
+func hasYearDir(root *os.Root, name string) bool {
+	d, err := root.Open(name)
+	if err != nil {
+		return false
+	}
+	defer d.Close()
+	for {
+		entries, err := d.ReadDir(64)
+		if slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.IsDir() && isYear(e.Name()) }) {
+			return true
+		}
+		if err != nil {
+			return false // Ende (io.EOF), kein Ordner oder nicht lesbar
+		}
 	}
 }
 

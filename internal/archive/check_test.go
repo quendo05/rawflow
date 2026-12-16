@@ -321,3 +321,44 @@ func TestLookalikes(t *testing.T) {
 		}
 	}
 }
+
+// Ohne eingetragene Kamera und mit leerem Arbeitsordner erkennt Check
+// Kameraordner auf dem NAS am Inhalt: Jahresordner darin. Ein fast gleich
+// geschriebener Name einer eingetragenen Kamera bleibt gemeldet (Hinweis zum Umbenennen).
+func TestCheckRecognizesCameraFolders(t *testing.T) {
+	work, nas := t.TempDir(), t.TempDir()
+	for _, d := range []string{
+		filepath.Join("Fujifilm X-T2", "2024", "2024-07-13 Japan"),
+		filepath.Join("Meine Kamera", "2019"),
+		filepath.Join("Fujifilm XT-2", "2023"),
+		filepath.Join("Papa", "Urlaub"),
+		"Leer",
+	} {
+		if err := os.MkdirAll(filepath.Join(nas, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"2024", filepath.Join("Papa", "2019")} { // Dateien, keine Jahresordner
+		if err := os.WriteFile(filepath.Join(nas, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Config{ArchiveDir: nas, WorkDir: work, Layout: config.LayoutCameraYear}
+	check := func(cams map[string]string, want ...string) {
+		t.Helper()
+		cfg.Cameras = cams
+		foreign, err := Check(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(foreign)
+		if !slices.Equal(foreign, want) {
+			t.Errorf("Kameras %v: fremd %v, erwartet %v", cams, foreign, want)
+		}
+	}
+	check(nil, "2024", "Leer", "Papa")
+	check(map[string]string{"X-T2": "Fujifilm X-T2"}, "2024", "Fujifilm XT-2", "Leer", "Papa")
+	// Bei Jahr oben gehört ein Kameraordner nicht nach oben – weiter melden.
+	cfg.Layout = config.LayoutYearCamera
+	check(nil, "Fujifilm X-T2", "Fujifilm XT-2", "Leer", "Meine Kamera", "Papa")
+}
