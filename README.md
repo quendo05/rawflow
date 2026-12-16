@@ -75,7 +75,8 @@ Releases für Windows (Fenster) und macOS (Browser-Version, Cross-Compile von Wi
 ./build.ps1
 ```
 
-Die Dateien landen in `dist/`. Icon, Manifest und Versionsinfo der Windows-App
+Die Dateien landen in `dist/windows/rawflow.exe`, `dist/macos-arm64/rawflow` und
+`dist/macos-amd64/rawflow`. Icon, Manifest und Versionsinfo der Windows-App
 stecken in `rsrc_windows_amd64.syso`, erzeugt aus `winres/` mit
 `go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --in winres/winres.json`
 (nur nötig, wenn sich dort etwas ändert). Hinweis macOS: Die Binärdatei ist nicht signiert –
