@@ -67,7 +67,7 @@ func within(path, dir string) bool {
 //
 // Geprüft wird cfg.ArchiveDir gegen Arbeitsordner, Layout und Kameras aus cfg.
 // foreign listet, was oben im NAS-Ordner liegt und nicht nach rawflow aussieht
-// (siehe ExpectedTop) – ein Hinweis, dass versehentlich die ganze Freigabe
+// (siehe ExpectedTop und withoutCameraFolders) – ein Hinweis, dass versehentlich die ganze Freigabe
 // gewählt wurde. Das ist kein Fehler: Der Sync fasst nur an, was er selbst kopiert hat.
 func Check(ctx context.Context, cfg config.Config) (foreign []string, err error) {
 	if cfg.ArchiveDir == "" {
@@ -79,7 +79,11 @@ func Check(ctx context.Context, cfg config.Config) (foreign []string, err error)
 	}
 	// Auch der Arbeitsordner wird erst in der Goroutine gelesen: Eine schlafende
 	// USB-Platte soll genauso unter den Timeout fallen wie das NAS.
-	return check(ctx, dir, func(dir string) ([]string, error) { return probe(dir, ExpectedTop(cfg)) })
+	return check(ctx, dir, func(dir string) ([]string, error) {
+		return probe(dir, ExpectedTop(cfg), func(root *os.Root, foreign []string) []string {
+			return withoutCameraFolders(cfg, root, foreign)
+		})
+	})
 }
 
 // check ist Check mit austauschbarer Prüfung, damit der Test den Timeout ohne echtes NAS auslösen kann.
@@ -123,8 +127,10 @@ func withTimeout[T any](ctx context.Context, d time.Duration, onTimeout string, 
 	}
 }
 
-// probe macht die eigentlichen Zugriffe für Check.
-func probe(dir string, known func(string) bool) ([]string, error) {
+// probe macht die eigentlichen Zugriffe für Check. drop sortiert aus den fremden
+// Namen noch aus, was sich erst am Inhalt erkennen lässt – über root, damit kein
+// Zugriff den NAS-Ordner verlässt.
+func probe(dir string, known func(string) bool, drop func(root *os.Root, foreign []string) []string) ([]string, error) {
 	st, err := os.Stat(dir)
 	if err != nil {
 		return nil, explainStatErr(dir, err, func(p string) error { _, err := os.Stat(p); return err })
@@ -149,7 +155,11 @@ func probe(dir string, known func(string) bool) ([]string, error) {
 	if err := root.Remove(name); err != nil {
 		return nil, fmt.Errorf("Testdatei %s im NAS-Ordner nicht löschbar: %w", name, err)
 	}
-	return foreignEntries(root, known)
+	foreign, err := foreignEntries(root, known)
+	if err != nil {
+		return nil, err
+	}
+	return drop(root, foreign), nil
 }
 
 // explainStatErr übersetzt einen Fehler beim Öffnen des NAS-Ordners in einen
