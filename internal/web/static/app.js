@@ -183,6 +183,8 @@ function fillSettings() {
   f.nasSync.checked = config.nasSync !== false;
   f.archiveDir.disabled = f.deletePreselect.disabled = !f.nasSync.checked;
   f.deletePreselect.checked = !!config.deletePreselect;
+  for (const b of document.querySelectorAll('.pick')) b.hidden = !config.desktop; // Ordner-Dialog nur in der Desktop-App
+  updatePickButtons();
   updateNASTab();
   f.layout.value = config.layout || 'camera-year';
   f.noEventGrouping.value = config.noEventGrouping || 'month';
@@ -289,28 +291,6 @@ let syncPicked = null;
 let syncShown = null; // wartet, bis der Spinner mindestens LOADING_MIN zu sehen war
 let syncEnding = false; // das Ende wird gerade angezeigt (pollSync kann doppelt laufen)
 
-// streamLines liest eine NDJSON-Antwort (eine JSON-Zeile nach der anderen) und
-// ruft onLine für jede Zeile auf, sobald sie da ist. Gibt die letzte zurück.
-async function streamLines(path, body, onLine) {
-  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buf = '', last = null;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += value;
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (line) onLine(last = JSON.parse(line));
-    }
-  }
-  if (buf.trim()) onLine(last = JSON.parse(buf));
-  return last;
-}
-
 // keep (Set, Ordner klein): nur diese angehakt lassen – nach einem Sync, damit
 // nicht aus Versehen wieder alle angehakt sind. Ohne keep ist alles angehakt.
 async function previewSync(keep = null) {
@@ -331,14 +311,21 @@ async function previewSync(keep = null) {
   });
   let res;
   try {
+    // Der Vergleich läuft auf dem Server als Job: nachfragen, bis er fertig ist.
     // Zwischenstände zeigen, wie weit er ist – bei einem großen Archiv dauert das.
-    res = await streamLines('/api/archive/preview', {}, (line) => {
-      if (!line.progress || !shown || seq !== syncSeq) return;
-      const { local, nas } = line.progress;
-      status.textContent = `Vergleiche Arbeitsordner und NAS … ${plural(local, 'Ordner', 'Ordner')} lokal`
-        + (nas ? `, ${nas.toLocaleString('de-DE')} auf dem NAS gelesen` : ' gelesen');
-    });
-    if (!res?.done) throw new Error('Verbindung zum Server abgebrochen – nochmal versuchen.');
+    res = await api('/api/archive/preview', {});
+    const job = res.job;
+    while (!res.done) {
+      if (res.progress && shown && seq === syncSeq) {
+        const { local, nas } = res.progress;
+        status.textContent = `Vergleiche Arbeitsordner und NAS … ${plural(local, 'Ordner', 'Ordner')} lokal`
+          + (nas ? `, ${nas.toLocaleString('de-DE')} auf dem NAS gelesen` : ' gelesen');
+      }
+      await new Promise((r) => setTimeout(r, 250));
+      res = await api('/api/archive/preview/status');
+      if (!res.job) throw new Error('rawflow wurde neu gestartet – nochmal berechnen.');
+      if (res.job !== job) throw new Error('Inzwischen wurde neu berechnet (anderes Fenster?) – nochmal versuchen.');
+    }
   } catch (err) { res = { error: err.message }; }
   await done();
   if (seq !== syncSeq) return;
@@ -1812,7 +1799,37 @@ function renderNASLine(plan) {
 }
 // Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
 $('#nas-retry').onclick = () => scanCard(true); // "Erneut prüfen": sofort sichtbar, dass es prüft
-$('#settings').nasSync.addEventListener('change', (e) => { $('#settings').archiveDir.disabled = $('#settings').deletePreselect.disabled = !e.target.checked; });
+$('#settings').nasSync.addEventListener('change', (e) => {
+  $('#settings').archiveDir.disabled = $('#settings').deletePreselect.disabled = !e.target.checked;
+  updatePickButtons();
+});
+// "Wählen…": der Ordner-Dialog von Windows (nur Desktop-App). Der Pfad landet im
+// Feld wie getippt – gespeichert wird erst mit "Speichern".
+function updatePickButtons() {
+  for (const b of document.querySelectorAll('.pick')) b.disabled = $('#settings')[b.dataset.field].disabled;
+}
+for (const b of document.querySelectorAll('.pick')) {
+  const hint = b.closest('label').querySelector('small');
+  const text = hint.textContent;
+  b.onclick = async () => {
+    const input = $('#settings')[b.dataset.field];
+    b.disabled = true;
+    hint.textContent = text;
+    hint.classList.remove('error');
+    try {
+      const { path } = await api('/api/pick-folder', { field: b.dataset.field, start: input.value.trim() });
+      if (path) {
+        input.value = path;
+        input.dispatchEvent(new Event('input', { bubbles: true })); // zählt als Änderung (markDirty)
+      }
+    } catch (err) {
+      hint.textContent = err.message;
+      hint.classList.add('error');
+    } finally {
+      b.disabled = input.disabled;
+    }
+  };
+}
 
 function renderPlan(plan) {
   lastPlan = plan;
