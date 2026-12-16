@@ -302,10 +302,17 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 type configResponse struct {
 	config.Config
 	Desktop bool `json:"desktop"`
+	// Imported: Es wurde schon etwas importiert – dann warnt die Oberfläche,
+	// bevor sich die Ordnerstruktur ändert.
+	Imported bool `json:"imported"`
+}
+
+func (s *Server) configResponse(c config.Config) configResponse {
+	return configResponse{c, s.opts.PickFolder != nil, s.hist.Len() > 0}
 }
 
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, configResponse{s.cfg.Get(), s.opts.PickFolder != nil})
+	writeJSON(w, s.configResponse(s.cfg.Get()))
 }
 
 func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
@@ -333,7 +340,7 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	if s.opts.SetTheme != nil {
 		s.opts.SetTheme(c.Theme)
 	}
-	writeJSON(w, configResponse{c, s.opts.PickFolder != nil})
+	writeJSON(w, s.configResponse(c))
 }
 
 // pickTitles: die Felder, für die es einen Ordner-Dialog gibt, mit seinem Titel.

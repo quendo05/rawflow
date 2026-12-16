@@ -190,20 +190,9 @@
         <div class="panel-head"><h2>Ordnerstruktur</h2></div>
         <div class="panel-body">
           <div class="grid-2">
-            <label>Ordnerebenen
-              <select name="layout">
-                <option value="camera-year">Kamera \ Jahr</option>
-                <option value="year-camera">Jahr \ Kamera</option>
-                <option value="year">Jahr</option>
-              </select>
-              <small>Darunter folgt immer der Event- oder Monatsordner.</small>
-            </label>
-            <label>Tage ohne Event
-              <select name="noEventGrouping">
-                <option value="month">pro Monat zusammenfassen (2024-07)</option>
-                <option value="day">pro Tag (2024-07-13)</option>
-              </select>
-              <small>Events heißen nach ihrem Starttag: „2024-07-13 Name“.</small>
+            <label>Vorlage
+              <select name="template" id="templates"></select>
+              <small>Was über dem Event liegt und wohin Tage ohne Event kommen. Events heißen immer nach ihrem Starttag: „2024-07-13 Name“.</small>
             </label>
           </div>
           <div class="grid-3">
