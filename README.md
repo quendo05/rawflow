@@ -76,7 +76,12 @@ Releases für Windows (Fenster) und macOS (Browser-Version, Cross-Compile von Wi
 ```
 
 Die Dateien landen in `dist/windows/rawflow.exe`, `dist/macos-arm64/rawflow` und
-`dist/macos-amd64/rawflow`. Icon, Manifest und Versionsinfo der Windows-App
+`dist/macos-amd64/rawflow`. Ist [Inno Setup 6](https://jrsoftware.org/isinfo.php) installiert
+(`winget install JRSoftware.InnoSetup`), baut das Skript zusätzlich den Installer
+`dist/rawflow-<Version>-setup.exe` aus `installer/rawflow.iss`: pro Benutzer, ohne Admin-Rechte,
+mit Startmenü-Eintrag und Deinstallation unter „Apps“. Die Version steht nur in
+`winres/winres.json` (dort an allen Stellen ändern, dann go-winres, siehe unten; sonst bricht
+`build.ps1` ab). Icon, Manifest und Versionsinfo der Windows-App
 stecken in `rsrc_windows_amd64.syso`, erzeugt aus `winres/` mit
 `go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --in winres/winres.json`
 (nur nötig, wenn sich dort etwas ändert). Hinweis macOS: Die Binärdatei ist nicht signiert –
