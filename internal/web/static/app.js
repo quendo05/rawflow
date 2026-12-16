@@ -288,6 +288,7 @@ let syncTimer, syncSamples = [];
 // Ordner (klein), die beim letzten Sync angehakt waren. Nach dem Sync bleiben nur
 // sie angehakt; nach einem Neuladen mitten im Sync ist sie leer – dann lieber nichts als alles.
 let syncPicked = null;
+let keepNext = null; // Auswahl für das nächste "Neu berechnen" nach einem Sync (siehe dort)
 let syncShown = null; // wartet, bis der Spinner mindestens LOADING_MIN zu sehen war
 let syncEnding = false; // das Ende wird gerade angezeigt (pollSync kann doppelt laufen)
 
@@ -367,6 +368,7 @@ async function previewSync(keep = null) {
   let ti = 0;
   for (const f of res.folders || []) for (const c of f.changes || []) c.ti = ti++;
   syncView = res.previewId || 0;
+  keepNext = null; // erst jetzt: Scheitert der Vergleich, gilt die Auswahl beim nächsten Versuch noch
   renderSyncFolders(res.folders || [], keep);
   renderDelete(res);
   renderFree(res);
@@ -771,7 +773,16 @@ async function pollSync() {
     if (p.copied || p.replaced) text += ' – jede Kopie per SHA-256 geprüft';
     text += ` · Dauer ${fmtDuration(p.seconds)}`;
     $('#sync-preview').disabled = false;
-    previewSync(syncPicked || new Set()); // die Liste zeigt danach, was noch fehlt – mit der Auswahl von eben
+    // Nicht von selbst neu vergleichen – das liest das ganze NAS nochmal (unterwegs
+    // per VPN spürbar). Die alten Listen stimmen nicht mehr: weg damit, bis zum Klick.
+    keepNext = syncPicked || new Set();
+    $('#sync-preview').textContent = 'Neu berechnen'; // auch nach Neuladen mitten im Sync
+    $('#sync-folders').hidden = true;
+    $('#sync-actions').hidden = true;
+    $('#delete-panel').hidden = true;
+    $('#free-panel').hidden = true;
+    $('#sync-status').className = 'sync-status';
+    $('#sync-status').textContent = '„Neu berechnen“ zeigt, was jetzt noch fehlt.';
   }
   $('#sync-progress-text').textContent = text;
   $('#sync-errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
@@ -845,9 +856,11 @@ $('#sync-folders').addEventListener('toggle', (e) => {
   fixThumbs(tiles);
 }, true);
 // "Neu berechnen": wieder alle angehakt, das Ergebnis des letzten Syncs/Löschens verschwindet.
+// Nach einem Sync bleiben beim ersten Mal nur die Ordner angehakt, die er übertragen
+// sollte – sonst wären aus Versehen wieder alle dabei.
 $('#sync-preview').onclick = () => {
   if (!syncTimer) $('#sync-progress').hidden = true;
-  previewSync();
+  previewSync(keepNext);
 };
 // --- Kamerasuche ---
 // Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
