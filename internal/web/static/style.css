@@ -262,14 +262,20 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 /* Segmented Control: wenige feste Optionen, alle sichtbar, ein Klick (statt Dropdown).
    Darunter echte Radio-Knöpfe – Pfeiltasten und Formular funktionieren wie gewohnt. */
 .seg-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; font-weight: 500; }
-.segmented { display: inline-flex; align-self: flex-start; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--surface); }
+.segmented { display: inline-flex; align-self: flex-start; border: 1px solid var(--line); border-radius: 4px; overflow: clip; background: var(--surface); }
 .segmented label { position: relative; margin: 0; font-weight: normal; }
-.segmented input { position: absolute; opacity: 0; pointer-events: none; }
-.segmented span { display: flex; align-items: center; height: 30px; padding: 0 16px; color: var(--muted); cursor: pointer; }
-.segmented label + label span { border-left: 1px solid var(--line); }
-.segmented span:hover { background: var(--hover); color: var(--fg); }
+/* Das Radio liegt unsichtbar genau über seinem Knopf. Ragte es heraus, würde
+   der Browser beim Fokussieren die Leiste verschieben (dunkler Strich unten) –
+   overflow: clip lässt ohnehin kein Scrollen zu. */
+.segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
+/* Feste Zeilenhöhe statt Zentrieren: so stehen Wörter verschiedener Größe
+   (Klein · Normal · Groß) auf einer gemeinsamen Grundlinie. */
+.segmented label > span { display: block; height: 30px; line-height: 30px; padding: 0 16px; white-space: nowrap; color: var(--muted); cursor: pointer; }
+.segmented label + label > span { border-left: 1px solid var(--line); }
+.segmented label > span:hover { background: var(--hover); color: var(--fg); }
 .segmented input:checked + span { background: var(--accent-soft); color: var(--accent); }
 .segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg-s, .seg-l { line-height: 1; } /* sitzen auf der Grundlinie der Zeile, ohne sie zu verschieben */
 .seg-s { font-size: 12px; }
 .seg-l { font-size: 16px; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
