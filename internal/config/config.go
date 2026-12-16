@@ -1,8 +1,8 @@
 // Package config lädt und speichert die Einstellungen von rawflow.
 //
-// Die Datei liegt als JSON neben der ausführbaren Datei (rawflow.config.json)
-// und ist per .gitignore aus dem Repo ausgeschlossen, weil sie persönliche
-// Pfade enthält.
+// Die Datei (rawflow.config.json) liegt im Benutzerordner oder portabel neben
+// der Programmdatei (siehe DefaultPath) und ist per .gitignore aus dem Repo
+// ausgeschlossen, weil sie persönliche Pfade enthält.
 package config
 
 import (
@@ -94,15 +94,6 @@ type Store struct {
 	mu   sync.RWMutex
 	path string
 	cfg  Config
-}
-
-// DefaultPath liefert den Pfad neben der .exe.
-func DefaultPath() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return FileName
-	}
-	return filepath.Join(filepath.Dir(exe), FileName)
 }
 
 // Load liest die Datei; fehlt sie, werden Standardwerte verwendet.

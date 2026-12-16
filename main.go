@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 
 	"github.com/quendo05/rawflow/internal/archive"
@@ -16,6 +17,7 @@ import (
 
 // app ist, was beide Startarten brauchen: geladene Daten und Startoptionen.
 type app struct {
+	cfgPath   string // Log und Browser-Cache richten sich danach (config.CacheDir)
 	store     *config.Store
 	hist      *importer.History
 	proto     *archive.Protocol
@@ -29,14 +31,20 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "Browser nicht automatisch öffnen")
 	flag.Parse()
 	setupLog(*cfgPath) // als Erstes: Die Warnungen beim Laden sollen im Log landen
+	// Welche Config gilt, steht im Log: Eine Exe an neuem Ort startet sonst
+	// scheinbar grundlos mit leeren Einstellungen (siehe config.DefaultPath).
+	log.Printf("rawflow startet, Einstellungen: %s", *cfgPath)
+	// Beim ersten Start gibt es den Ordner im Benutzerordner noch nicht.
+	if err := os.MkdirAll(filepath.Dir(*cfgPath), 0o755); err != nil {
+		log.Printf("Warnung: Ordner für die Einstellungen: %v", err) // Speichern meldet es dann genauer
+	}
 
 	store, err := config.Load(*cfgPath)
 	if err != nil {
 		fatal(fmt.Sprintf("Konfiguration %s: %v", *cfgPath, err))
 	}
 
-	// Die Import-Historie liegt immer neben der Config – zieht die Config um
-	// (z. B. später nach %APPDATA%), zieht die Historie automatisch mit.
+	// Historie und Sync-Protokoll liegen immer neben der Config (siehe config.DefaultPath).
 	hist, err := importer.LoadHistory(filepath.Join(filepath.Dir(*cfgPath), importer.HistoryFile))
 	if err != nil {
 		log.Printf("Warnung: %v", err) // läuft trotzdem weiter, nur ohne die alte Historie
@@ -52,5 +60,5 @@ func main() {
 		log.Printf("Import-Historie: %d ältere Einträge dem Arbeitsordner zugeordnet", n)
 	}
 
-	run(app{store: store, hist: hist, proto: proto, addr: *addr, noBrowser: *noBrowser})
+	run(app{cfgPath: *cfgPath, store: store, hist: hist, proto: proto, addr: *addr, noBrowser: *noBrowser})
 }

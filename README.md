@@ -27,8 +27,8 @@ E:\Fotos\
 - Bestehende Event-Ordner werden erkannt: Fotos lassen sich nachträglich dazulegen, Tage im Zeitraum eines Events werden automatisch zugeordnet
 - Einzelne Tage lassen sich überspringen: Sie bleiben auf der Karte und erscheinen beim nächsten Einlesen wieder als neu
 - Import-Historie: Lokal gelöschte Fotos (Ausschuss) gelten beim nächsten Einlesen nicht wieder als neu,
-  sondern als „gelöscht“ – erneut importiert werden sie nur auf Wunsch, einzeln über die Kachel oder für ganze Tage. Die Historie (`rawflow.history.json` neben der
-  Config) räumt sich selbst auf: Was von einer Karte verschwindet, fliegt raus (Karten erkennt rawflow
+  sondern als „gelöscht“ – erneut importiert werden sie nur auf Wunsch, einzeln über die Kachel oder für ganze Tage. Die Historie (`rawflow.history.json` bei den
+  Einstellungen) räumt sich selbst auf: Was von einer Karte verschwindet, fliegt raus (Karten erkennt rawflow
   an der Seriennummer – manche Kameras wie die X-T2 vergeben keine, dann gilt nur die nächste Regel);
   Einträge, die 6 Monate auf keiner Karte mehr gesehen wurden, verschwinden ebenfalls
 - Einstellbar: Ordnerebenen (Kamera \ Jahr, Jahr \ Kamera, Jahr), Tage ohne Event pro Monat
@@ -45,11 +45,15 @@ der Browser. Unter *Einstellungen* Arbeitsordner (in der Windows-App per *Wähle
 und Ordnerstruktur festlegen, dann unter *Import* die Karte einlesen, Tage zu Events
 zusammenfassen, importieren.
 
-Die Einstellungen landen in `rawflow.config.json` neben der Programmdatei.
+Einstellungen, Import-Historie und Sync-Protokoll liegen wie bei anderen Programmen im
+Benutzerordner: `%APPDATA%\rawflow` (macOS: `~/Library/Application Support/rawflow`).
+Die Programmdatei kann also irgendwo liegen. **Portabel:** Liegt neben der Programmdatei
+schon eine `rawflow.config.json`, bleibt alles dort (so lief rawflow bis 0.7) – zum
+Umziehen die `rawflow.*.json` bei geschlossener App nach `%APPDATA%\rawflow` verschieben.
 
 Optionen: `-config <pfad>`; nur Browser-Version: `-addr 127.0.0.1:8080` (fester Port), `-no-browser`.
-Die Windows-App schreibt Warnungen nach `rawflow.log` neben der Config und lässt sich
-nur einmal starten – ein zweiter Start holt das offene Fenster nach vorn.
+Die Windows-App schreibt Warnungen nach `%LOCALAPPDATA%\rawflow\rawflow.log` (portabel: neben
+der Config) und lässt sich nur einmal starten – ein zweiter Start holt das offene Fenster nach vorn.
 
 ## Bauen
 
@@ -58,9 +62,12 @@ Voraussetzung: [Go](https://go.dev/dl/) ≥ 1.26. Die Windows-App nutzt
 
 ```powershell
 go test ./...
-go run .                    # Browser-Version (zum Entwickeln)
+go run . -config dev/rawflow.config.json   # Browser-Version zum Entwickeln
 go run -tags production .   # Windows-Fenster
 ```
+
+Ohne `-config` nutzt auch `go run .` die echten Einstellungen, die Historie und das Sync-Protokoll
+aus `%APPDATA%\rawflow` – läuft daneben die App, schreiben beide in dieselben Dateien.
 
 Releases für Windows (Fenster) und macOS (Browser-Version, Cross-Compile von Windows aus):
 
