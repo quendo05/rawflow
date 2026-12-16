@@ -43,6 +43,7 @@ header.scrolled {
   background: color-mix(in srgb, var(--surface) 72%, transparent);
   backdrop-filter: blur(20px) saturate(180%);
 }
+.desktop h1 { display: none; }
 /* Was per Tastatur oder scrollIntoView ins Bild rückt, landet nicht unter der Kopfleiste. */
 html { scroll-padding-top: 64px; }
 h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
