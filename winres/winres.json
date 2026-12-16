@@ -28,7 +28,10 @@
         },
         "info": {
           "0409": {
-            "FileDescription": "rawflow – Fotos von der SD-Karte importieren und aufs NAS sichern",
+            "FileDescription": "rawflow",
+            "FileVersion": "0.7.0",
+            "InternalName": "rawflow",
+            "OriginalFilename": "rawflow.exe",
             "ProductName": "rawflow",
             "ProductVersion": "0.7.0",
             "LegalCopyright": "MIT License"
