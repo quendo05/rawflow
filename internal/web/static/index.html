@@ -247,14 +247,15 @@
       <div class="panel">
         <div class="panel-head"><h2>Darstellung</h2></div>
         <div class="panel-body grid-2">
-          <label>Größe
-            <select name="uiScale">
-              <option value="small">Klein</option>
-              <option value="">Normal</option>
-              <option value="large">Groß</option>
-            </select>
+          <div class="seg-field">
+            <span id="ui-scale-label">Größe</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="ui-scale-label">
+              <label><input type="radio" name="uiScale" value="small"><span class="seg-s">Klein</span></label>
+              <label><input type="radio" name="uiScale" value="normal"><span>Normal</span></label>
+              <label><input type="radio" name="uiScale" value="large"><span class="seg-l">Groß</span></label>
+            </div>
             <small>Schrift und Bedienelemente – die Vorschau siehst du sofort, gespeichert wird mit „Speichern“.</small>
-          </label>
+          </div>
         </div>
       </div>
 

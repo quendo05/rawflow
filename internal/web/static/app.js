@@ -176,11 +176,11 @@ function updateNASTab() {
   if (tab.hidden && !$('#tab-nas').hidden) document.querySelector('nav button[data-tab="settings"]').click();
 }
 // Größe der Oberfläche: zoom skaliert alles gleichmäßig, wie Strg+Plus im Browser.
-// Unbekannte Werte (Datei von Hand bearbeitet) gelten als normal.
+// Gespeichert wird "" für normal; unbekannte Werte (Datei von Hand bearbeitet) gelten als normal.
 const UI_SCALE = { small: 0.9, large: 1.15 };
-const knownScale = (v) => (Object.hasOwn(UI_SCALE, v) ? v : '');
+const knownScale = (v) => (Object.hasOwn(UI_SCALE, v) ? v : 'normal');
 const applyScale = (v) => { document.documentElement.style.zoom = UI_SCALE[knownScale(v)] || ''; };
-$('#settings').uiScale.addEventListener('change', (e) => applyScale(e.target.value));
+$('#settings').addEventListener('change', (e) => { if (e.target.name === 'uiScale') applyScale(e.target.value); });
 
 // fillSettings schreibt die gespeicherten Einstellungen (config) ins Formular –
 // beim Laden und bei „Abbrechen“, das so alle ungespeicherten Änderungen verwirft.
@@ -962,7 +962,7 @@ $('#settings').onsubmit = async (e) => {
       layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
       noEventGrouping: f.noEventGrouping.value, nasSync: f.nasSync.checked,
-      deletePreselect: f.deletePreselect.checked, uiScale: f.uiScale.value,
+      deletePreselect: f.deletePreselect.checked, uiScale: knownScale(f.uiScale.value) === 'normal' ? '' : f.uiScale.value,
     });
     await done();
     saving = false;
