@@ -49,6 +49,9 @@ type Config struct {
 	// DeletePreselect: In der Liste "Auf dem NAS löschen" ist alles vorab
 	// angehakt. Aus (Standard): Jeder hakt selbst an, was weg soll.
 	DeletePreselect bool `json:"deletePreselect"`
+	// UIScale: Größe der Oberfläche, "small" oder "large" ("" = normal). Nur die
+	// Oberfläche liest den Wert; Unbekanntes gilt dort als normal.
+	UIScale string `json:"uiScale,omitempty"`
 }
 
 // Werte für NoEventGrouping.
