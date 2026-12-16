@@ -105,7 +105,13 @@ func Lookalikes(cfg config.Config, foreign []string) map[string]string {
 
 // byYear: Bei diesen Layouts liegen oben im Ordner Jahre, keine Kameras.
 func byYear(cfg config.Config) bool {
-	return cfg.Layout == config.LayoutYearCamera || cfg.Layout == config.LayoutYear
+	return cfg.Layout == config.LayoutYearCamera || cfg.Layout == config.LayoutYear || cfg.Layout == config.LayoutYearMonth
+}
+
+// isMonthOf: ein Monatsordner im Jahr year, z. B. "2024-07" in "2024".
+func isMonthOf(year, name string) bool {
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
+	return len(name) == 7 && name[:5] == year+"-" && digit(name[5]) && digit(name[6]) && name[5:] >= "01" && name[5:] <= "12"
 }
 
 // squash lässt nur Buchstaben und Ziffern übrig, klein: "Fujifilm XT-2" → "fujifilmxt2".

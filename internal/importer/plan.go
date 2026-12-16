@@ -311,12 +311,13 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 			if !slices.Contains(years, it.Date[:4]) {
 				years = append(years, it.Date[:4])
 			}
-			pf := parentFolder(cfg, it.Camera, it.Date[:4])
-			if !slices.Contains(parentOf[it.Date], pf) {
-				parentOf[it.Date] = append(parentOf[it.Date], pf)
-			}
-			if !slices.Contains(parents, pf) {
-				parents = append(parents, pf)
+			for _, pf := range parentsOf(cfg, it.Camera, it.Date) {
+				if !slices.Contains(parentOf[it.Date], pf) {
+					parentOf[it.Date] = append(parentOf[it.Date], pf)
+				}
+				if !slices.Contains(parents, pf) {
+					parents = append(parents, pf)
+				}
 			}
 		}
 		p.Items[i] = it

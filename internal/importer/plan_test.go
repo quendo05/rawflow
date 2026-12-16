@@ -88,6 +88,7 @@ func TestBuildPlanLayout(t *testing.T) {
 		{config.LayoutCameraYear, "RAW", []string{"Fujifilm X-T2", "2024", "2024-07-13 Italien", "RAW"}},
 		{config.LayoutYearCamera, "RAW", []string{"2024", "Fujifilm X-T2", "2024-07-13 Italien", "RAW"}},
 		{config.LayoutYear, "", []string{"2024", "2024-07-13 Italien"}},
+		{config.LayoutYearMonth, "", []string{"2024", "2024-07", "2024-07-13 Italien"}},
 	}
 	for _, c := range cases {
 		cfg := testConfig()
@@ -204,5 +205,71 @@ func TestUnknownCameras(t *testing.T) {
 	cfg.Cameras["ILCE-7M3"] = "Sony A7 III"
 	if p := BuildPlan(items, cfg, Options{}); len(p.UnknownCameras) != 1 || p.UnknownCameras[0].Name != "Bastelkamera" {
 		t.Fatalf("nach dem Hinzufügen: %+v, erwartet nur noch Bastelkamera (Name = Modell)", p.UnknownCameras)
+	}
+}
+
+// Jahr\Monat: Tage ohne Event bekommen immer einen Tagesordner, ein Event
+// liegt im Monat seines Starttags – auch mit Fotos aus dem Folgemonat.
+func TestYearMonthLayout(t *testing.T) {
+	cfg := testConfig()
+	cfg.Layout = config.LayoutYearMonth
+	cfg.NoEventGrouping = config.GroupByMonth // gilt bei Jahr\Monat nicht
+	starts := map[string]string{"Reise": "2024-07-30"}
+	it := Item{Camera: "Fujifilm X-T2", Date: "2024-08-02"}
+	for event, want := range map[string]string{
+		"":      filepath.Join("2024", "2024-08", "2024-08-02"),
+		"Reise": filepath.Join("2024", "2024-07", "2024-07-30 Reise"),
+	} {
+		if got := folderFor(it, event, starts, cfg); got != want {
+			t.Errorf("%q: %q, erwartet %q", event, got, want)
+		}
+	}
+
+	// Keine Kameraebene: Für eine neue Kamera wird kein "2024" als Ordnername vorgeschlagen.
+	if f := cameraFolderOf(filepath.Join("2024", "2024-07", "2024-07-13 Japan"), cfg); f != "" {
+		t.Errorf("cameraFolderOf: %q, erwartet leer", f)
+	}
+
+	// Der Vormonat gehört zu den Elternordnern – aber nicht über den
+	// Jahreswechsel: Ein Event aus dem Dezember nimmt keine Januar-Fotos.
+	got := Parents([]Item{{Model: "X-T2", Date: "2024-08-02"}, {Model: "X-T2", Date: "2025-01-03"}}, cfg)
+	want := []string{filepath.Join("2024", "2024-08"), filepath.Join("2024", "2024-07"), filepath.Join("2025", "2025-01")}
+	if !slices.Equal(got, want) {
+		t.Errorf("Parents: %q, erwartet %q", got, want)
+	}
+
+	// Ein Event aus dem Vormonat ist Ziel für die neuen Fotos, und schon
+	// importierte Fotos in anderen Monaten werden wiedererkannt.
+	cfg.WorkDir = t.TempDir()
+	day := time.Date(2024, 7, 31, 10, 0, 0, 0, time.Local)
+	put := func(rel string, d time.Time) {
+		p := filepath.Join(cfg.WorkDir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, d, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join("2024", "2024-07", "2024-07-30 Reise", "RAW", "DSCF0001.RAF"), day)
+	put(filepath.Join("2024", "2024-07", "2024-07-30 Reise", "RAW", "DSCF0003.RAF"), day.AddDate(0, 0, 3)) // schon ein Foto vom 3. August
+	put(filepath.Join("2024", "2024-03", "2024-03-01", "RAW", "DSCF0009.RAF"), day)
+	items := []Item{
+		{Name: "DSCF0002.RAF", Model: "X-T2", Date: "2024-08-02", Size: 1, ModTime: day},
+		{Name: "DSCF0009.RAF", Model: "X-T2", Date: "2024-08-05", Size: 1, ModTime: day},
+	}
+	p := BuildPlan(items, cfg, Options{})
+	if len(p.Existing) != 1 || p.Existing[0].Event != "2024-07-30 Reise" {
+		t.Errorf("Existing: %+v, erwartet das Reise-Event aus dem Juli", p.Existing)
+	}
+	// Der 2. August liegt im Zeitraum des Events (30.7.–3.8.): Es wird vorgeschlagen.
+	if p.Suggest["2024-08-02"] != "2024-07-30 Reise" {
+		t.Errorf("Suggest: %v, erwartet das Reise-Event für den 2. August", p.Suggest)
+	}
+	if p.Items[0].Status != StatusNew || p.Items[1].Status != StatusDuplicate {
+		t.Errorf("Status: %q %q, erwartet neu und vorhanden", p.Items[0].Status, p.Items[1].Status)
 	}
 }

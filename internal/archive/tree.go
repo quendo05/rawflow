@@ -10,7 +10,7 @@ import (
 )
 
 // photoDepth: auf welcher Ebene die Fotoordner (Event- und Monatsordner) liegen.
-// Kamera\Jahr\Ordner und Jahr\Kamera\Ordner: 3; Jahr\Ordner: 2.
+// Kamera\Jahr\Ordner, Jahr\Kamera\Ordner und Jahr\Monat\Ordner: 3; Jahr\Ordner: 2.
 func photoDepth(cfg config.Config) int {
 	if cfg.Layout == config.LayoutYear {
 		return 2
@@ -43,9 +43,10 @@ func ReadTree(ctx context.Context, root string, cfg config.Config, top func(stri
 	var t Tree
 	depth := photoDepth(cfg)
 	yearLevel := 2 // Kamera\Jahr
-	if cfg.Layout == config.LayoutYearCamera || cfg.Layout == config.LayoutYear {
+	if byYear(cfg) {
 		yearLevel = 1
 	}
+	byMonth := cfg.Layout == config.LayoutYearMonth
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -68,7 +69,8 @@ func ReadTree(ctx context.Context, root string, cfg config.Config, top func(stri
 		seen(level == depth && d.IsDir())
 		switch {
 		case level < depth: // Kamera- oder Jahresebene
-			if !d.IsDir() || level == yearLevel && !isYear(d.Name()) || level == 1 && top != nil && !top(d.Name()) {
+			if !d.IsDir() || level == yearLevel && !isYear(d.Name()) || level == 1 && top != nil && !top(d.Name()) ||
+				byMonth && level == 2 && !isMonthOf(parts[0], d.Name()) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}

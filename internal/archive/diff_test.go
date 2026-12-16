@@ -236,6 +236,19 @@ func TestReadTree(t *testing.T) {
 		t.Errorf("Jahr-Layout: %+v, %v", tr, err)
 	}
 
+	// Jahr\Monat\Ordner: Die Monatsebene muss ein Monat dieses Jahres sein –
+	// ein Kameraordner oder ein Monat aus einem anderen Jahr zählt nicht.
+	cfg.Layout = config.LayoutYearMonth
+	ym := t.TempDir()
+	write(t, filepath.Join(ym, "2024", "2024-07", "2024-07-13 Japan", "A.RAF"), t0)
+	write(t, filepath.Join(ym, "2024", "Fujifilm X-T2", "2024-07-13 Japan", "B.RAF"), t0)
+	write(t, filepath.Join(ym, "2024", "2023-07", "2023-07-01", "C.RAF"), t0)
+	write(t, filepath.Join(ym, "2024", "2024-13", "2024-13-01", "D.RAF"), t0)
+	write(t, filepath.Join(ym, "2024", "2024-07-13 Japan", "E.RAF"), t0) // Jahr\Ordner-Struktur
+	if tr, err := ReadTree(context.Background(), ym, cfg, nil, nil); err != nil || len(tr.Files) != 1 || tr.Files[0].Folder != filepath.Join("2024", "2024-07", "2024-07-13 Japan") {
+		t.Errorf("Jahr\\Monat-Layout: %+v, %v", tr.Files, err)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := ReadTree(ctx, root, cfg, nil, nil); !errors.Is(err, context.Canceled) {

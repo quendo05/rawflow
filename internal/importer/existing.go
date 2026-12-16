@@ -185,6 +185,12 @@ func allParents(cfg config.Config, years, parents []string) []string {
 	switch cfg.Layout {
 	case config.LayoutYear:
 		// keine Kameraebene – parents enthält schon alle Jahre
+	case config.LayoutYearMonth:
+		for _, y := range years {
+			for _, m := range dirs(filepath.Join(cfg.WorkDir, y)) {
+				add(filepath.Join(y, m))
+			}
+		}
 	case config.LayoutYearCamera:
 		for _, y := range years {
 			for _, cam := range dirs(filepath.Join(cfg.WorkDir, y)) {
@@ -207,7 +213,7 @@ func allParents(cfg config.Config, years, parents []string) []string {
 func cameraFolderOf(folder string, cfg config.Config) string {
 	parts := strings.Split(folder, string(filepath.Separator))
 	switch {
-	case cfg.Layout == config.LayoutYear:
+	case cfg.Layout == config.LayoutYear, cfg.Layout == config.LayoutYearMonth:
 		return ""
 	case cfg.Layout == config.LayoutYearCamera:
 		if len(parts) > 1 {

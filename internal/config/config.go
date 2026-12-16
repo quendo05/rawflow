@@ -36,7 +36,8 @@ type Config struct {
 	// ExportFolder wird leer im Event-Ordner angelegt (Ziel für Lightroom-Exporte).
 	// Leer = keinen Ordner anlegen.
 	ExportFolder string `json:"exportFolder"`
-	// NoEventGrouping: Tage ohne Event landen pro Monat ("month", Standard) oder pro Tag ("day").
+	// NoEventGrouping: Tage ohne Event landen pro Monat ("month", Standard) oder
+	// pro Tag ("day"). Beim Layout Jahr\Monat immer pro Tag (siehe DayFolders).
 	NoEventGrouping string `json:"noEventGrouping"`
 	// Cameras sind die Kameras des Nutzers: EXIF-Modell → Ordnername ("X-T2" →
 	// "Fujifilm X-T2"). Nur Fotos dieser Modelle werden importiert.
@@ -67,7 +68,15 @@ const (
 	LayoutCameraYear = "camera-year" // Fujifilm X-T2\2024\…
 	LayoutYearCamera = "year-camera" // 2024\Fujifilm X-T2\…
 	LayoutYear       = "year"        // 2024\…
+	LayoutYearMonth  = "year-month"  // 2024\2024-07\…
 )
+
+// DayFolders: Tage ohne Event bekommen je einen eigenen Ordner ("2024-07-13")
+// statt eines Monatsordners. Bei Jahr\Monat immer – ein Monatsordner im
+// Monatsordner wäre doppelt.
+func (c Config) DayFolders() bool {
+	return c.NoEventGrouping == GroupByDay || c.Layout == LayoutYearMonth
+}
 
 // Default liefert sinnvolle Startwerte.
 func Default() Config {
