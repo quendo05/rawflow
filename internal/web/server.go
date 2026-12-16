@@ -32,8 +32,20 @@ import (
 //go:embed static
 var staticFS embed.FS
 
+// Options: was die Desktop-App zusätzlich mitbringt. Im Browser bleibt alles leer.
+type Options struct {
+	// PickFolder öffnet den Ordner-Dialog des Systems; nil = gibt es nicht (Browser).
+	// Rückgabe "" ohne Fehler: abgebrochen.
+	PickFolder func(title, start string) (string, error)
+	// AllowHost: ein Host, den guard außer localhost zulässt (Desktop: "wails.localhost").
+	AllowHost string
+}
+
 // Server hält den Zustand zwischen den Requests: letzter Scan und laufender Job.
 type Server struct {
+	opts    Options
+	handler http.Handler // alle Routen hinter guard
+
 	cfg   *config.Store
 	hist  *importer.History  // was schon einmal importiert wurde (nil = keine Historie)
 	proto *archive.Protocol  // was der Sync aufs NAS gebracht hat (nil = keins)
@@ -47,6 +59,9 @@ type Server struct {
 	job    *importer.Job
 	sync   *archive.SyncJob // Sync oder Löschen; läuft nie gleichzeitig mit job
 	view   previewView      // Dateilisten der letzten Vorschau (für die Vorschaubilder)
+	prev   *previewJob      // laufende oder letzte Sync-Vorschau
+
+	pickMu sync.Mutex // ein Ordner-Dialog zur Zeit (Doppelklick öffnete sonst zwei)
 
 	nasMu sync.Mutex // eigenes Schloss: Das NAS zu lesen kann dauern, s.mu soll frei bleiben
 	nas   nasEvents
@@ -111,19 +126,21 @@ func (s *Server) planWithNAS(ctx context.Context, items []importer.Item, cfg con
 	return plan
 }
 
-// New baut den HTTP-Handler mit allen Routen. hist und proto dürfen nil sein.
-func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol) http.Handler {
+// New baut den Server mit allen Routen. hist und proto dürfen nil sein.
+func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol, opts Options) *Server {
 	// Scan- und Vorschau-Nummern starten bei der aktuellen Zeit, nicht bei 0:
 	// Sonst hätten nach einem Neustart andere Fotos dieselbe Vorschaubild-Adresse
 	// wie vorher, und der Browser würde alte Bilder aus seinem Cache zeigen.
 	now := int(time.Now().UnixMilli()) // Millisekunden: auch viele Vorschauen holen die Zeit nicht ein
-	s := &Server{cfg: cfg, hist: hist, proto: proto, scanID: now, view: previewView{id: now}}
+	s := &Server{opts: opts, cfg: cfg, hist: hist, proto: proto, scanID: now, view: previewView{id: now}}
 	mux := http.NewServeMux()
 	// Seit Go 1.22 kann der ServeMux Methoden + Pfade matchen ("GET /api/...").
 	mux.HandleFunc("GET /api/config", s.getConfig)
+	mux.HandleFunc("POST /api/pick-folder", s.postPickFolder)
 	mux.HandleFunc("POST /api/config", s.postConfig)
 	mux.HandleFunc("POST /api/archive/check", s.postArchiveCheck)
 	mux.HandleFunc("POST /api/archive/preview", s.postSyncPreview)
+	mux.HandleFunc("GET /api/archive/preview/status", s.getPreviewStatus)
 	mux.HandleFunc("POST /api/archive/sync", s.postSync)
 	mux.HandleFunc("GET /api/archive/sync/status", s.getSyncStatus)
 	mux.HandleFunc("POST /api/archive/sync/cancel", s.postSyncCancel)
@@ -141,7 +158,33 @@ func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol) htt
 
 	sub, _ := fs.Sub(staticFS, "static")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
-	return guard(mux)
+	s.handler = guard(mux, opts.AllowHost)
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// Busy sagt, was gerade läuft ("" = nichts), z. B. für die Nachfrage beim Schließen.
+func (s *Server) Busy() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.busy()
+}
+
+// CancelAll bricht alle laufenden Vorgänge ab. Sie enden kurz danach, nicht sofort.
+func (s *Server) CancelAll() {
+	s.mu.Lock()
+	job, sync, prev := s.job, s.sync, s.prev
+	s.mu.Unlock()
+	if prev != nil {
+		prev.cancel()
+	}
+	if job != nil {
+		job.Cancel()
+	}
+	if sync != nil {
+		sync.Cancel()
+	}
 }
 
 // guard schützt den lokalen Server vor fremden Webseiten, die im selben Browser offen sind.
@@ -153,15 +196,21 @@ func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol) htt
 //  2. Kommt die Anfrage von einer Webseite (Origin-Header), muss die auch lokal sein.
 //  3. POST nur mit Content-Type application/json. Fremde Seiten dürfen so etwas nicht
 //     einfach schicken – der Browser fragt erst nach (CORS), und darauf antworten wir nie.
-func guard(next http.Handler) http.Handler {
+//
+// allowHost ist ein weiterer erlaubter Host (Desktop-App: "wails.localhost"; die
+// Seite läuft dort nicht über das Netz, sondern direkt im Fenster).
+func guard(next http.Handler, allowHost string) http.Handler {
+	ok := func(hostport string) bool {
+		return isLocalHost(hostport) || (allowHost != "" && strings.EqualFold(hostOnly(hostport), allowHost))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isLocalHost(r.Host) {
+		if !ok(r.Host) {
 			writeErr(w, http.StatusForbidden, "rawflow ist nur über localhost erreichbar")
 			return
 		}
 		if o := r.Header.Get("Origin"); o != "" {
 			u, err := url.Parse(o)
-			if err != nil || !isLocalHost(u.Host) {
+			if err != nil || !ok(u.Host) {
 				writeErr(w, http.StatusForbidden, "Anfrage von fremder Seite abgelehnt")
 				return
 			}
@@ -178,15 +227,21 @@ func guard(next http.Handler) http.Handler {
 
 // isLocalHost: "127.0.0.1:8080", "localhost:8080", "[::1]:8080" (Port optional).
 func isLocalHost(hostport string) bool {
-	host, _, err := net.SplitHostPort(hostport)
-	if err != nil {
-		host = strings.Trim(hostport, "[]") // ohne Port
-	}
+	host := hostOnly(hostport)
 	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// hostOnly: "wails.localhost:80" → "wails.localhost", "[::1]" → "::1".
+func hostOnly(hostport string) string {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = strings.Trim(hostport, "[]") // ohne Port
+	}
+	return host
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -210,8 +265,14 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// configResponse: die Einstellungen plus, ob die Oberfläche in der Desktop-App läuft.
+type configResponse struct {
+	config.Config
+	Desktop bool `json:"desktop"`
+}
+
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.cfg.Get())
+	writeJSON(w, configResponse{s.cfg.Get(), s.opts.PickFolder != nil})
 }
 
 func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +297,77 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, c)
+	writeJSON(w, configResponse{c, s.opts.PickFolder != nil})
+}
+
+// pickTitles: die Felder, für die es einen Ordner-Dialog gibt, mit seinem Titel.
+var pickTitles = map[string]string{
+	"workDir":    "Arbeitsordner wählen",
+	"source":     "Standard-Quelle (SD-Karte) wählen",
+	"archiveDir": "NAS-Ordner wählen",
+}
+
+// postPickFolder öffnet in der Desktop-App den Ordner-Dialog für ein Feld der
+// Einstellungen und liefert den gewählten Pfad ({"path": ""} = abgebrochen).
+// Gespeichert wird hier nichts: Die Oberfläche trägt den Pfad ins Feld ein, und
+// Speichern prüft ihn wie getippten Text. Der Dialog beginnt bei start (was
+// gerade im Feld steht), sonst beim gespeicherten Wert – start dient nur als
+// Startordner des Dialogs.
+func (s *Server) postPickFolder(w http.ResponseWriter, r *http.Request) {
+	if s.opts.PickFolder == nil {
+		writeErr(w, http.StatusBadRequest, "Ordner wählen gibt es nur in der Desktop-App")
+		return
+	}
+	var req struct {
+		Field string `json:"field"`
+		Start string `json:"start"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	title, ok := pickTitles[req.Field]
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "Unbekanntes Feld: "+req.Field)
+		return
+	}
+	if !s.pickMu.TryLock() {
+		writeErr(w, http.StatusConflict, "Es ist schon ein Ordner-Dialog offen")
+		return
+	}
+	defer s.pickMu.Unlock()
+	start := req.Start
+	if start == "" {
+		cfg := s.cfg.Get()
+		start = map[string]string{"workDir": cfg.WorkDir, "source": cfg.Source, "archiveDir": cfg.ArchiveDir}[req.Field]
+	}
+	path, err := s.opts.PickFolder(title, existingDir(start))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Ordner-Dialog: "+err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"path": path})
+}
+
+// existingDir gibt dir zurück, wenn es ihn gibt, sonst "" – höchstens nach
+// archive.CheckTimeout: Ein ausgeschaltetes NAS soll den Dialog nicht minutenlang
+// aufhalten. (Mit einem fehlenden Startordner öffnet der Dialog gar nicht.)
+func existingDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	found := make(chan bool, 1) // gepuffert: die Goroutine endet auch nach dem Timeout
+	go func() {
+		st, err := os.Stat(dir)
+		found <- err == nil && st.IsDir()
+	}()
+	select {
+	case ok := <-found:
+		if ok {
+			return dir
+		}
+	case <-time.After(archive.CheckTimeout):
+	}
+	return ""
 }
 
 // archiveCheck ist das Ergebnis von postArchiveCheck. Ein nicht erreichbares NAS
@@ -269,7 +400,7 @@ func (s *Server) postArchiveCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, archiveCheck{OK: true, Foreign: foreign, Lookalike: archive.Lookalikes(cfg, foreign)})
 }
 
-// syncPreview ist die letzte Zeile von postSyncPreview: das Ergebnis. Wie bei
+// syncPreview ist das Ergebnis einer Vorschau (siehe postSyncPreview). Wie bei
 // archiveCheck ist ein nicht erreichbares NAS ein Zustand, kein Fehler der
 // Anfrage – darum immer 200.
 type syncPreview struct {
@@ -291,80 +422,121 @@ type previewView struct {
 	local []string
 }
 
-// syncProgress sind die Zeilen davor: wie viele Fotoordner schon gelesen sind.
-type syncProgress struct {
-	Progress struct {
-		Local int64 `json:"local"`
-		NAS   int64 `json:"nas"`
-	} `json:"progress"`
+// previewJob ist eine laufende oder fertige Sync-Vorschau.
+type previewJob struct {
+	id     int
+	cancel context.CancelFunc
+	prog   archive.Progress
+
+	mu  sync.Mutex
+	res *syncPreview // nil = läuft noch
 }
 
-// progressEvery: so oft schickt postSyncPreview einen Zwischenstand (Variable,
-// damit der Test nicht 250 ms warten muss).
-var progressEvery = 250 * time.Millisecond
+// previewStatus: Antwort von Start und Status. Solange der Vergleich läuft, steht
+// darin nur der Zwischenstand, danach das Ergebnis (mit done).
+type previewStatus struct {
+	Job int `json:"job"`
+	*syncPreview
+	Progress *previewProgress `json:"progress,omitempty"`
+}
 
-// postSyncPreview vergleicht Arbeitsordner und NAS-Ordner aus den gespeicherten
-// Einstellungen und sagt, was ein Sync täte. Gelesen werden nur Namen, Größen und
-// Zeiten; auf dem NAS wird nichts geschrieben.
+type previewProgress struct {
+	Local int64 `json:"local"`
+	NAS   int64 `json:"nas"`
+}
+
+func (j *previewJob) status() previewStatus {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	st := previewStatus{Job: j.id, syncPreview: j.res}
+	if j.res == nil {
+		st.Progress = &previewProgress{j.prog.LocalFolders.Load(), j.prog.NASFolders.Load()}
+	}
+	return st
+}
+
+func (j *previewJob) finish(res syncPreview) {
+	j.mu.Lock()
+	j.res = &res
+	j.mu.Unlock()
+}
+
+// postSyncPreview startet den Vergleich von Arbeitsordner und NAS-Ordner aus den
+// gespeicherten Einstellungen: was ein Sync täte. Gelesen werden nur Namen, Größen
+// und Zeiten; auf dem NAS wird nichts geschrieben.
 //
-// Die Antwort ist NDJSON – eine JSON-Zeile nach der anderen: alle progressEvery
-// ein Zwischenstand (syncProgress), am Ende das Ergebnis (syncPreview, done).
-// So sieht man bei einem großen Archiv, dass es vorangeht. Eine Gesamtgrenze gibt
-// es nicht, nur archive.StallTimeout; schließt die Seite, bricht der Vergleich ab.
+// Er läuft als Job wie der Sync: Die Oberfläche fragt per GET
+// /api/archive/preview/status nach, bis done kommt, und zeigt so bei einem großen
+// Archiv, dass es vorangeht. (Eine stückweise Antwort ginge in der Desktop-App
+// nicht – Wails schickt jede Antwort erst ganz am Ende.) Ein neuer Start bricht
+// den alten ab. Eine Gesamtgrenze gibt es nicht, nur archive.StallTimeout.
 func (s *Server) postSyncPreview(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg.Get()
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-store")
-	rc := http.NewResponseController(w) // Flush durch etwaige Wrapper hindurch
-	enc := json.NewEncoder(w)           // Encode schreibt je Wert eine Zeile
-	send := func(v any) bool {
-		if err := enc.Encode(v); err != nil {
-			return false // Seite weg
-		}
-		return rc.Flush() == nil
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	if s.prev != nil {
+		s.prev.cancel()
 	}
-	if !cfg.NASSync {
-		send(syncPreview{Error: "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.", Done: true})
+	j := &previewJob{cancel: cancel}
+	if s.prev != nil {
+		j.id = s.prev.id + 1
+	} else {
+		j.id = s.view.id // Startwert aus der Uhrzeit (siehe New): eindeutig auch über Neustarts
+	}
+	s.prev = j
+	s.mu.Unlock()
+
+	if cfg.NASSync {
+		go s.runPreview(ctx, cfg, j)
+	} else {
+		cancel()
+		j.finish(syncPreview{Error: "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.", Done: true})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, j.status())
+}
+
+// syncPreview: der eigentliche Vergleich (Variable, damit Tests ihn anhalten können).
+var syncPreviewFunc = archive.SyncPreview
+
+func (s *Server) runPreview(ctx context.Context, cfg config.Config, j *previewJob) {
+	defer j.cancel()
+	p, err := syncPreviewFunc(ctx, cfg, s.proto, &j.prog)
+	if errors.Is(err, context.Canceled) {
+		j.finish(syncPreview{Error: "Abgebrochen.", Done: true})
 		return
 	}
-
-	var prog archive.Progress
-	ctx := r.Context()                  // endet, wenn die Seite die Anfrage schließt
-	result := make(chan syncPreview, 1) // gepuffert: die Goroutine endet auch, wenn keiner mehr liest
-	go func() {
-		p, err := archive.SyncPreview(ctx, cfg, s.proto, &prog)
-		res := syncPreview{Preview: p, Done: true}
-		if err != nil {
-			res = syncPreview{Error: err.Error(), Done: true}
-		} else {
-			s.mu.Lock()
-			var local []string
-			for _, f := range p.Folders {
-				for _, c := range f.Changes {
-					local = append(local, c.Path)
-				}
-			}
-			s.view = previewView{id: s.view.id + 1, dir: filepath.Clean(cfg.ArchiveDir), work: filepath.Clean(cfg.WorkDir), del: p.Delete, local: local}
-			res.PreviewID = s.view.id
-			s.mu.Unlock()
-		}
-		result <- res
-	}()
-	tick := time.NewTicker(progressEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case res := <-result:
-			send(res)
-			return
-		case <-tick.C:
-			var msg syncProgress
-			msg.Progress.Local, msg.Progress.NAS = prog.LocalFolders.Load(), prog.NASFolders.Load()
-			if !send(msg) {
-				return // r.Context() ist dann abgebrochen, SyncPreview hört auf
-			}
-		}
+	if err != nil {
+		j.finish(syncPreview{Error: err.Error(), Done: true})
+		return
 	}
+	res := syncPreview{Preview: p, Done: true}
+	s.mu.Lock()
+	if s.prev == j { // eine neuere Vorschau gewinnt – ihre Dateilisten gelten
+		var local []string
+		for _, f := range p.Folders {
+			for _, c := range f.Changes {
+				local = append(local, c.Path)
+			}
+		}
+		s.view = previewView{id: s.view.id + 1, dir: filepath.Clean(cfg.ArchiveDir), work: filepath.Clean(cfg.WorkDir), del: p.Delete, local: local}
+		res.PreviewID = s.view.id
+	}
+	s.mu.Unlock()
+	j.finish(res)
+}
+
+// getPreviewStatus liefert Zwischenstand oder Ergebnis der letzten Vorschau.
+func (s *Server) getPreviewStatus(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	j := s.prev
+	s.mu.Unlock()
+	w.Header().Set("Cache-Control", "no-store")
+	if j == nil {
+		writeJSON(w, previewStatus{})
+		return
+	}
+	writeJSON(w, j.status())
 }
 
 // getCameras liefert die eingebaute Kameraliste für die Suche in den Einstellungen.

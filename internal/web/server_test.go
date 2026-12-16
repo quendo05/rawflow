@@ -25,7 +25,7 @@ func newTestServer(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(store, nil, nil)
+	return New(store, nil, nil, Options{})
 }
 
 // httptest.NewRecorder spielt den Browser: kein echter Port, kein Netzwerk.
@@ -196,31 +196,39 @@ func TestSaveKeepsNASSync(t *testing.T) {
 	}
 }
 
+// previewJSON startet eine Vorschau und fragt nach wie die Oberfläche, bis sie
+// fertig ist. Zurück kommt die letzte Antwort (das Ergebnis).
+func previewJSON(t *testing.T, h http.Handler) []byte {
+	t.Helper()
+	var st struct {
+		Job  int  `json:"job"`
+		Done bool `json:"done"`
+	}
+	rec := call(h, "POST", "/api/archive/preview", struct{}{})
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || rec.Code != 200 || st.Job == 0 {
+		t.Fatalf("Vorschau starten: %d %s", rec.Code, rec.Body)
+	}
+	job := st.Job
+	for deadline := time.Now().Add(10 * time.Second); !st.Done; {
+		if time.Now().After(deadline) {
+			t.Fatal("Vorschau wird nicht fertig")
+		}
+		time.Sleep(5 * time.Millisecond)
+		rec = call(h, "GET", "/api/archive/preview/status", nil)
+		if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || st.Job != job {
+			t.Fatalf("Status: %s (Job %d erwartet)", rec.Body, job)
+		}
+	}
+	return rec.Body.Bytes()
+}
+
 func TestSyncPreviewEndpoint(t *testing.T) {
 	h := newTestServer(t)
-	post := func(path string, body any) map[string]any {
+	preview := func() map[string]any {
 		t.Helper()
-		b, _ := json.Marshal(body)
-		req := httptest.NewRequest("POST", path, bytes.NewReader(b))
-		req.Host = "127.0.0.1:8080"
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
-		}
-		// Die Vorschau antwortet zeilenweise (NDJSON): Zwischenstände, zuletzt das
-		// Ergebnis mit done. Jede Zeile muss für sich gültiges JSON sein.
 		var m map[string]any
-		lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
-		for _, line := range lines {
-			m = nil
-			if err := json.Unmarshal([]byte(line), &m); err != nil {
-				t.Fatalf("%s: Zeile %q: %v", path, line, err)
-			}
-		}
-		if path == "/api/archive/preview" && m["done"] != true {
-			t.Fatalf("letzte Zeile ohne done: %v", m)
+		if err := json.Unmarshal(previewJSON(t, h), &m); err != nil {
+			t.Fatal(err)
 		}
 		return m
 	}
@@ -232,31 +240,35 @@ func TestSyncPreviewEndpoint(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(japan, "A.RAF"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	post("/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": true})
-	if m := post("/api/archive/preview", struct{}{}); m["copy"] != 1.0 || m["error"] != nil {
+	call(h, "POST", "/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": true})
+	if m := preview(); m["copy"] != 1.0 || m["error"] != nil || m["previewId"] == nil || m["progress"] != nil {
 		t.Errorf("Vorschau: %v", m)
 	}
-	// Zwischenstände kommen als eigene Zeilen und werden sofort geschickt (Flush).
-	old := progressEvery
-	progressEvery = time.Millisecond
-	defer func() { progressEvery = old }()
+
+	// Solange sie läuft, gibt es einen Zwischenstand. Ein neuer Start bricht die
+	// alte ab; der Status gehört dann zur neuen.
 	for i := range 300 {
 		dir := filepath.Join(work, "Unbekannt", "2024", fmt.Sprintf("2024-01-%03d", i), "RAW")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	req := httptest.NewRequest("POST", "/api/archive/preview", strings.NewReader("{}"))
-	req.Host = "127.0.0.1:8080"
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if !strings.Contains(rec.Body.String(), `{"progress":`) || !rec.Flushed {
-		t.Errorf("keine Zwischenstände (geflusht %v): %.200s", rec.Flushed, rec.Body)
+	var first struct {
+		Job      int            `json:"job"`
+		Done     bool           `json:"done"`
+		Progress map[string]int `json:"progress"`
+	}
+	rec := call(h, "POST", "/api/archive/preview", struct{}{})
+	if err := json.Unmarshal(rec.Body.Bytes(), &first); err != nil || (first.Progress == nil && !first.Done) {
+		t.Errorf("gerade gestartet, kein Zwischenstand: %s", rec.Body)
+	}
+	var second map[string]any
+	if err := json.Unmarshal(previewJSON(t, h), &second); err != nil || second["job"].(float64) <= float64(first.Job) || second["copy"] != 1.0 {
+		t.Errorf("zweite Vorschau: %v (erste %d)", second, first.Job)
 	}
 
-	post("/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": false})
-	if m := post("/api/archive/preview", struct{}{}); m["error"] == nil {
+	call(h, "POST", "/api/config", map[string]any{"workDir": work, "archiveDir": nas, "nasSync": false})
+	if m := preview(); m["error"] == nil {
 		t.Errorf("NAS-Abgleich aus, trotzdem Vorschau: %v", m)
 	}
 }
@@ -352,7 +364,7 @@ func TestDeleteEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	proto, _ := archive.LoadProtocol(filepath.Join(t.TempDir(), archive.ProtocolFile))
-	h := New(store, nil, proto)
+	h := New(store, nil, proto, Options{})
 	call := func(method, path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -407,14 +419,13 @@ func TestDeleteEndpoint(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, folder, "RAW", "C.JPG"), jpegWithThumb(thumb), 0o644); err != nil { // neu: der Sync würde sie kopieren
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimSpace(call("POST", "/api/archive/preview", struct{}{}).Body.String()), "\n")
 	var p struct {
 		PreviewID int `json:"previewId"`
 		Delete    []struct {
 			Path string `json:"path"`
 		} `json:"delete"`
 	}
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &p); err != nil || p.PreviewID == 0 || len(p.Delete) != 1 || p.Delete[0].Path != b {
+	if err := json.Unmarshal(previewJSON(t, h), &p); err != nil || p.PreviewID == 0 || len(p.Delete) != 1 || p.Delete[0].Path != b {
 		t.Fatalf("Vorschau: %+v %v", p, err)
 	}
 	for _, q := range []string{"p=999&i=0", fmt.Sprintf("p=%d&i=1", p.PreviewID), fmt.Sprintf("p=%d&i=-1", p.PreviewID), "path=C:/Windows/win.ini"} {
