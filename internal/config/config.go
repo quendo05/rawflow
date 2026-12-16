@@ -52,6 +52,8 @@ type Config struct {
 	// UIScale: Größe der Oberfläche, "small" oder "large" ("" = normal). Nur die
 	// Oberfläche liest den Wert; Unbekanntes gilt dort als normal.
 	UIScale string `json:"uiScale,omitempty"`
+	// Theme: Farben "light" oder "dark" ("" = wie das Betriebssystem).
+	Theme string `json:"theme,omitempty"`
 }
 
 // Werte für NoEventGrouping.

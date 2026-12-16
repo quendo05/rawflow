@@ -98,7 +98,8 @@ type desktop struct {
 
 func run(a app) {
 	d := &desktop{}
-	d.srv = web.New(a.store, a.hist, a.proto, web.Options{PickFolder: d.pickFolder, AllowHost: "wails.localhost"})
+	d.srv = web.New(a.store, a.hist, a.proto, web.Options{PickFolder: d.pickFolder, AllowHost: "wails.localhost", SetTheme: d.setTheme})
+	theme := a.store.Get().Theme
 	err := wails.Run(&options.App{
 		Title:            "rawflow",
 		Width:            1200,
@@ -107,7 +108,7 @@ func run(a app) {
 		MinHeight:        560,
 		AssetServer:      &assetserver.Options{Handler: recovering(d.srv)},
 		Logger:           wailsLog{},
-		BackgroundColour: background(),
+		BackgroundColour: background(theme),
 		OnStartup:        func(ctx context.Context) { d.ctx.Store(&ctx) },
 		OnBeforeClose:    d.beforeClose,
 		SingleInstanceLock: &options.SingleInstanceLock{
@@ -116,7 +117,10 @@ func run(a app) {
 		},
 		DragAndDrop: &options.DragAndDrop{DisableWebViewDrop: true}, // reingezogene Datei ≠ Seite verlassen
 		// Sonst legt WebView2 %APPDATA%\<Name der Exe> an – je Dateiname ein neuer Ordner.
-		Windows: &winopts.Options{WebviewUserDataPath: filepath.Join(config.CacheDir(a.cfgPath), "WebView2")},
+		Windows: &winopts.Options{
+			WebviewUserDataPath: filepath.Join(config.CacheDir(a.cfgPath), "WebView2"),
+			Theme:               winTheme(theme), // Titelleiste wie die Seite
+		},
 	})
 	if err != nil {
 		fatal("Fenster: " + err.Error())
@@ -179,9 +183,44 @@ func (d *desktop) beforeClose(ctx context.Context) (prevent bool) {
 
 const closeWait = 10 * time.Second
 
-// background: Fensterfarbe vor dem ersten Bild, passend zum hellen oder dunklen
-// Windows-Design (wie die Oberfläche, prefers-color-scheme) – kein weißes Aufblitzen.
-func background() *options.RGBA {
+// winTheme übersetzt die Einstellung (config.Theme) für die Titelleiste.
+func winTheme(theme string) winopts.Theme {
+	switch theme {
+	case "dark":
+		return winopts.Dark
+	case "light":
+		return winopts.Light
+	}
+	return winopts.SystemDefault
+}
+
+// setTheme stellt Titelleiste und Fensterfarbe auf die gespeicherten Farben um.
+func (d *desktop) setTheme(theme string) {
+	ctx := d.ctx.Load()
+	if ctx == nil {
+		return
+	}
+	switch winTheme(theme) {
+	case winopts.Dark:
+		runtime.WindowSetDarkTheme(*ctx)
+	case winopts.Light:
+		runtime.WindowSetLightTheme(*ctx)
+	default:
+		runtime.WindowSetSystemDefaultTheme(*ctx)
+	}
+	bg := background(theme) // sonst blitzt beim Vergrößern bis zum Neustart die alte Farbe auf
+	runtime.WindowSetBackgroundColour(*ctx, bg.R, bg.G, bg.B, bg.A)
+}
+
+// background: Fensterfarbe vor dem ersten Bild, passend zur Einstellung oder
+// zum hellen/dunklen Windows-Design (wie --bg) – kein weißes Aufblitzen.
+func background(theme string) *options.RGBA {
+	switch theme {
+	case "dark":
+		return options.NewRGB(0x18, 0x18, 0x1a)
+	case "light":
+		return options.NewRGB(0xf5, 0xf5, 0xf3)
+	}
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
 	if err == nil {
 		defer k.Close()

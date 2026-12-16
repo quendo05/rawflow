@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -274,4 +275,23 @@ func TestPreviewLateResultIgnored(t *testing.T) {
 	b := s.prev
 	s.mu.Unlock()
 	waitDone(t, b) // erst dann den echten Vergleich zurücksetzen (Cleanup)
+}
+
+// Die Titelleiste der Desktop-App folgt den gespeicherten Farben – nach jedem
+// Speichern, aber nicht, wenn das Speichern scheitert.
+func TestSetThemeOnSave(t *testing.T) {
+	var got []string
+	s := newServer(t, Options{SetTheme: func(theme string) { got = append(got, theme) }})
+	for _, theme := range []string{"dark", "", "light"} {
+		if rec := call(s, "POST", "/api/config", map[string]any{"workDir": t.TempDir(), "theme": theme}); rec.Code != 200 {
+			t.Fatalf("Speichern mit %q: %d %s", theme, rec.Code, rec.Body)
+		}
+	}
+	work := t.TempDir() // NAS-Ordner im Arbeitsordner: abgelehnt
+	if rec := call(s, "POST", "/api/config", map[string]any{"workDir": work, "archiveDir": filepath.Join(work, "NAS"), "theme": "dark"}); rec.Code != 400 {
+		t.Fatalf("ungültige Einstellungen: %d", rec.Code)
+	}
+	if want := []string{"dark", "", "light"}; !slices.Equal(got, want) {
+		t.Errorf("SetTheme: %q, erwartet %q", got, want)
+	}
 }
