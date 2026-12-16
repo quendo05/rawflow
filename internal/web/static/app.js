@@ -1007,9 +1007,12 @@ async function loadDrives() {
 }
 
 // Kurzinfo zur Karte, die gerade im Quellfeld steht. Bei einem eigenen Pfad: nichts.
-function renderCardInfo() {
+const sameDrive = (a, b) => {
   const norm = (p) => p.trim().toLowerCase().replace(/[\\/]+$/, '');
-  const d = drives.find((x) => norm(x.path) === norm($('#source').value));
+  return norm(a) === norm(b);
+};
+function renderCardInfo() {
+  const d = drives.find((x) => sameDrive(x.path, $('#source').value));
   const box = $('#card-info');
   box.hidden = !d;
   if (!d) return;
@@ -1090,7 +1093,24 @@ $('#source').addEventListener('keydown', (e) => {
     closeSourceList();
   }
 });
-$('#refresh-drives').onclick = loadDrives;
+// ↻: Karten neu suchen und eine schon eingelesene Karte gleich neu einlesen –
+// mit NAS-Abgleich, wenn der an ist. Eingetragene Events bleiben.
+// Nicht, solange ein Import von der Karte kopiert, und nicht, wenn die Karte
+// inzwischen gezogen ist (dann bleibt der Hinweis von loadDrives stehen).
+$('#refresh-drives').onclick = async () => {
+  const src = $('#source').value.trim();
+  const wasCard = drives.some((d) => sameDrive(d.path, src));
+  try {
+    await loadDrives();
+  } catch (err) {
+    $('#scan-info').textContent = err.message;
+    $('#scan-info').classList.add('error');
+    return;
+  }
+  const importing = !$('#progress').hidden && !$('#cancel').hidden;
+  const gone = wasCard && !drives.some((d) => sameDrive(d.path, src));
+  if (lastPlan && src && src === $('#source').value.trim() && !importing && !gone) scanCard(true, true);
+};
 
 // --- Vorschau als Explorer-Baum ---
 // Der Baum zeigt genau die Ordner, die beim Import entstehen. Die Einheit, die man
@@ -1865,7 +1885,8 @@ function renderPlan(plan) {
 }
 
 // scanCard liest die Karte ein; immediate siehe showLoading.
-async function scanCard(immediate = false) {
+// keepChoices: übersprungene und wiederhergestellte Tage behalten (↻ – dieselbe Karte).
+async function scanCard(immediate = false, keepChoices = false) {
   const btn = $('#scan');
   if (isBusy(btn)) return;
   setBusy(btn, true);
@@ -1878,9 +1899,11 @@ async function scanCard(immediate = false) {
   }, immediate);
   $('#progress').hidden = true;
   showError('#sum-error', '');
-  skipped.clear();
-  restored.clear();
-  restoredFiles.clear();
+  if (!keepChoices) {
+    skipped.clear();
+    restored.clear();
+    restoredFiles.clear();
+  }
   try {
     const t0 = performance.now();
     const plan = await api('/api/scan', planBody({ source: $('#source').value.trim() }));
