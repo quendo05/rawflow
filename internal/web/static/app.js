@@ -80,6 +80,9 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // --- Tabs ---
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
+  // Wer die Einstellungen verlässt, verwirft Ungespeichertes – wie „Abbrechen“.
+  // Läuft gerade ein Speichern, entscheidet dessen Ende (siehe onsubmit).
+  if (b.dataset.tab !== 'settings' && !$('#tab-settings').hidden && !saving && !$('#discard').disabled) fillSettings();
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
   $('#tab-import').hidden = b.dataset.tab !== 'import';
   $('#tab-nas').hidden = b.dataset.tab !== 'nas';
@@ -980,7 +983,9 @@ $('#settings').onsubmit = async (e) => {
     saving = false;
     f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
     updateNASTab();
-    setSaveState(dirtyWhileSaving ? 'dirty' : 'clean');
+    // Während des Speicherns weitergetippt und dann den Tab gewechselt: verwerfen.
+    if (dirtyWhileSaving && $('#tab-settings').hidden) fillSettings();
+    else setSaveState(dirtyWhileSaving ? 'dirty' : 'clean');
     // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
     if (lastPlan) applyEvents(() => {});
   } catch (err) {
