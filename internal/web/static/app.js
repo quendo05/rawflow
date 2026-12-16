@@ -102,14 +102,17 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
 // ohne Event kommen (config.noEventGrouping). Bei Jahr › Monat immer pro Tag –
 // so hält es auch der Server (Config.DayFolders).
 const LEVELS = { 'camera-year': 'Fujifilm X-T2\\2024', 'year-camera': '2024\\Fujifilm X-T2', year: '2024', 'year-month': '2024\\2024-07' };
+// Jeder Eintrag ist der Pfad selbst, wie bei Lightroom oder Immich. "(Event)":
+// Tagesordner, der Eventname ist optional; "2024-07 bzw. …": Tage ohne Event
+// landen im Monatsordner, Events bekommen ihren eigenen.
 const TEMPLATES = [
-  ['camera-year', 'month', 'Kamera › Jahr › Event'],
-  ['camera-year', 'day', 'Kamera › Jahr › Event'],
-  ['year-camera', 'month', 'Jahr › Kamera › Event'],
-  ['year-camera', 'day', 'Jahr › Kamera › Event'],
-  ['year', 'month', 'Jahr › Event'],
-  ['year', 'day', 'Jahr › Event'],
-  ['year-month', 'day', 'Jahr › Monat › Event'],
+  ['camera-year', 'month', 'Kamera \\ 2024'],
+  ['camera-year', 'day', 'Kamera \\ 2024'],
+  ['year-camera', 'month', '2024 \\ Kamera'],
+  ['year-camera', 'day', '2024 \\ Kamera'],
+  ['year', 'month', '2024'],
+  ['year', 'day', '2024'],
+  ['year-month', 'day', '2024 \\ 2024-07'],
 ];
 // tplKey: "layout|grouping" einer Vorlage; Unbekanntes gilt wie beim Server als Standard.
 const tplKey = (layout, grouping) => {
@@ -120,9 +123,8 @@ const pickedTemplate = () => {
   const [layout, grouping] = tplKey(...($('#settings').template.value || '|').split('|')).split('|');
   return { layout, grouping };
 };
-// Wie bei Lightroom: Jeder Eintrag zeigt die Struktur, die Vorschau darunter die Details.
-$('#templates').innerHTML = TEMPLATES.map(([layout, grouping, name], i) => `<option value="${layout}|${grouping}">`
-  + `${name} · ohne Event ${grouping === 'day' ? 'pro Tag (2024-07-02)' : 'pro Monat (2024-07)'}${i ? '' : ' – Standard'}</option>`).join('');
+$('#templates').innerHTML = TEMPLATES.map(([layout, grouping, levels], i) => `<option value="${layout}|${grouping}">`
+  + `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : '2024-07 bzw. 2024-07-13 Event'}${i ? '' : '  (Standard)'}</option>`).join('');
 
 // --- Ordnerstruktur-Beispiel ---
 // Zeigt live, welche Ordner mit den aktuellen Einstellungen entstehen.
