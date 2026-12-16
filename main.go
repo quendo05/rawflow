@@ -1,32 +1,38 @@
 // rawflow importiert Fotos von der SD-Karte in eine saubere Ordnerstruktur.
-// Start: Webserver auf localhost, Browser öffnet sich automatisch.
+// Start: unter Windows (Release-Build mit -tags production) als eigenes Fenster,
+// sonst als Webserver auf localhost, und der Browser öffnet sich (run_browser.go).
 package main
 
 import (
 	"flag"
 	"fmt"
 	"log"
-	"net"
-	"net/http"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 
 	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/importer"
-	"github.com/quendo05/rawflow/internal/web"
 )
+
+// app ist, was beide Startarten brauchen: geladene Daten und Startoptionen.
+type app struct {
+	store     *config.Store
+	hist      *importer.History
+	proto     *archive.Protocol
+	addr      string // nur Browser-Modus
+	noBrowser bool   // nur Browser-Modus
+}
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "Adresse (Port 0 = freien Port wählen)")
 	cfgPath := flag.String("config", config.DefaultPath(), "Pfad zur Konfigurationsdatei")
 	noBrowser := flag.Bool("no-browser", false, "Browser nicht automatisch öffnen")
 	flag.Parse()
+	setupLog(*cfgPath) // als Erstes: Die Warnungen beim Laden sollen im Log landen
 
 	store, err := config.Load(*cfgPath)
 	if err != nil {
-		log.Fatalf("Konfiguration %s: %v", *cfgPath, err)
+		fatal(fmt.Sprintf("Konfiguration %s: %v", *cfgPath, err))
 	}
 
 	// Die Import-Historie liegt immer neben der Config – zieht die Config um
@@ -46,29 +52,5 @@ func main() {
 		log.Printf("Import-Historie: %d ältere Einträge dem Arbeitsordner zugeordnet", n)
 	}
 
-	// Nur an 127.0.0.1 binden: die App ist so von außen (Netzwerk) nicht erreichbar.
-	ln, err := net.Listen("tcp", *addr)
-	if err != nil {
-		log.Fatal(err)
-	}
-	url := fmt.Sprintf("http://%s/", ln.Addr())
-	fmt.Println("rawflow läuft auf", url, "– Fenster schließen zum Beenden")
-
-	if !*noBrowser {
-		openBrowser(url)
-	}
-	log.Fatal(http.Serve(ln, web.New(store, hist, proto)))
-}
-
-func openBrowser(url string) {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	case "darwin":
-		cmd = exec.Command("open", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
-	}
-	_ = cmd.Start()
+	run(app{store: store, hist: hist, proto: proto, addr: *addr, noBrowser: *noBrowser})
 }
