@@ -39,6 +39,10 @@ type Options struct {
 	PickFolder func(title, start string) (string, error)
 	// AllowHost: ein Host, den guard außer localhost zulässt (Desktop: "wails.localhost").
 	AllowHost string
+	// SetTheme stellt Titelleiste und Fensterfarbe um ("light", "dark", "" =
+	// wie das System) – nach jedem Speichern, das ist billig und vermeidet
+	// Wettläufe zwischen zwei Speichervorgängen. nil = Browser.
+	SetTheme func(theme string)
 }
 
 // Server hält den Zustand zwischen den Requests: letzter Scan und laufender Job.
@@ -296,6 +300,9 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	if err := s.cfg.Save(c); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if s.opts.SetTheme != nil {
+		s.opts.SetTheme(c.Theme)
 	}
 	writeJSON(w, configResponse{c, s.opts.PickFolder != nil})
 }
