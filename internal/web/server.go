@@ -2,6 +2,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -160,10 +161,38 @@ func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol, opt
 	mux.HandleFunc("POST /api/import/cancel", s.postCancel)
 	mux.HandleFunc("GET /api/thumb", s.getThumb)
 
+	mux.HandleFunc("GET /{$}", s.getIndex)
 	sub, _ := fs.Sub(staticFS, "static")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 	s.handler = guard(mux, opts.AllowHost)
 	return s
+}
+
+// uiZoom: Zoomfaktoren der Größen-Einstellung – dieselben wie UI_SCALE in app.js.
+var uiZoom = map[string]string{"small": "0.9", "large": "1.15"}
+
+// getIndex liefert die Seite mit Größe und Farben schon im <html>-Tag. Sonst
+// stünde sie beim Start kurz in den Standardwerten da, bis app.js die
+// Einstellungen geladen hat – sichtbar als Aufblitzen. Nur bekannte Werte
+// landen im HTML.
+func (s *Server) getIndex(w http.ResponseWriter, r *http.Request) {
+	page, err := staticFS.ReadFile("static/index.html")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	c := s.cfg.Get()
+	attrs := ""
+	if c.Theme == "light" || c.Theme == "dark" {
+		attrs += ` data-theme="` + c.Theme + `"`
+	}
+	if z := uiZoom[c.UIScale]; z != "" {
+		attrs += ` style="zoom: ` + z + `"`
+	}
+	page = bytes.Replace(page, []byte(`<html lang="de">`), []byte(`<html lang="de"`+attrs+`>`), 1)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache") // Einstellungen können sich geändert haben
+	w.Write(page)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
