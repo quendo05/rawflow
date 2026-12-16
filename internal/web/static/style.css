@@ -274,6 +274,11 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .seg-l { font-size: 16px; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; }
+/* Felder nebeneinander: Beschriftung, Eingabe und Hinweis teilen sich je eine Zeile
+   (Subgrid). Bricht eine Beschriftung um – schmales Fenster, große Schrift –, bleiben
+   die Eingaben trotzdem auf einer Linie. */
+:is(.grid-2, .grid-3) > :is(label:not(.check), .seg-field) { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; }
+:is(.grid-2, .grid-3) .segmented { justify-self: start; }
 /* Textfelder füllen die Spalte – Häkchen nicht (sonst würden sie gestreckt). */
 .grid-2 input:not([type="checkbox"]), .grid-2 select, .grid-3 input:not([type="checkbox"]) { min-width: 0; width: 100%; }
 #tab-settings label > input:not(.grid-2 input, [type="checkbox"]) { width: 100%; }
