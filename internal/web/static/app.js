@@ -1,5 +1,9 @@
 // rawflow – Oberfläche. Bewusst ohne Framework: ein paar fetch-Aufrufe und DOM-Updates.
 const $ = (sel) => document.querySelector(sel);
+
+// Kopfleiste wie bei macOS: oben eins mit der Seite, sobald Inhalt darunter
+// durchscrollt, mit Milchglas und Trennlinie.
+addEventListener('scroll', () => $('header').classList.toggle('scrolled', scrollY > 0), { passive: true });
 const events = {}; // Datum → Eventname
 // Tage, die diesmal nicht importiert werden. Wird bei jedem Einlesen geleert:
 // Übersprungenes taucht beim nächsten Mal einfach wieder als „neu“ auf.
