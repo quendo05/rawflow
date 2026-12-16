@@ -50,7 +50,10 @@ nav button { border: none; border-radius: 0; background: none; color: var(--mute
 nav button:hover { color: var(--fg); background: none; }
 nav button.active { color: var(--fg); border-bottom-color: var(--accent); }
 
-main { max-width: 1040px; margin: 0 auto; padding: 24px; }
+/* Import und NAS nutzen die ganze Fensterbreite (Desktop-App); nur die
+   Einstellungen bleiben schmal, sonst würden die Eingabefelder endlos lang. */
+main { padding: 24px; }
+#settings { max-width: 1040px; margin: 0 auto; }
 h2 { font-size: 16px; margin: 24px 0 8px; }
 h3 { font-size: 14px; margin: 24px 0 8px; }
 
