@@ -24,3 +24,4 @@ rawflow.log
 # Sync-Protokoll (enthält Pfade und Dateinamen)
 rawflow.sync.json
 rawflow.sync.json.*
+/dev/

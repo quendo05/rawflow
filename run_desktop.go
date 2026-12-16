@@ -17,10 +17,12 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/logger"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	winopts "github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/quendo05/rawflow/internal/config"
 	"github.com/quendo05/rawflow/internal/web"
 )
 
@@ -28,11 +30,13 @@ import (
 // läuft in einem eigenen Fenster (WebView2); Wails reicht ihre Anfragen direkt
 // an den Server weiter – ohne Port und ohne Browser.
 
-// logFile liegt neben der Config. Ohne Konsole landen dort die Warnungen.
+// logFile liegt im Cache-Ordner (config.CacheDir). Ohne Konsole landen dort die Warnungen.
 const logFile = "rawflow.log"
 
 func setupLog(cfgPath string) {
-	path := filepath.Join(filepath.Dir(cfgPath), logFile)
+	dir := config.CacheDir(cfgPath)
+	_ = os.MkdirAll(dir, 0o755) // klappt es nicht, scheitert gleich OpenFile – dann ohne Log
+	path := filepath.Join(dir, logFile)
 	if st, err := os.Stat(path); err == nil && st.Size() > 1<<20 {
 		_ = os.Truncate(path, 0) // nicht endlos wachsen lassen
 	}
@@ -111,6 +115,8 @@ func run(a app) {
 			OnSecondInstanceLaunch: d.secondInstance,
 		},
 		DragAndDrop: &options.DragAndDrop{DisableWebViewDrop: true}, // reingezogene Datei ≠ Seite verlassen
+		// Sonst legt WebView2 %APPDATA%\<Name der Exe> an – je Dateiname ein neuer Ordner.
+		Windows: &winopts.Options{WebviewUserDataPath: filepath.Join(config.CacheDir(a.cfgPath), "WebView2")},
 	})
 	if err != nil {
 		fatal("Fenster: " + err.Error())
