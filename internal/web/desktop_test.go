@@ -15,6 +15,7 @@ import (
 
 	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/importer"
 )
 
 // call schickt eine Anfrage wie die Oberfläche (lokaler Host, JSON).
@@ -320,5 +321,32 @@ func TestIndexCarriesLook(t *testing.T) {
 	}
 	if p := page(); !strings.Contains(p, `<html lang="de">`) {
 		t.Errorf("unbekannte Werte landen im HTML: %q", p[:min(len(p), 80)])
+	}
+}
+
+// "imported" sagt der Oberfläche, ob sie vor einer neuen Ordnerstruktur warnen soll.
+func TestConfigImported(t *testing.T) {
+	store, err := config.Load(filepath.Join(t.TempDir(), config.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hist, err := importer.LoadHistory(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(store, hist, nil, Options{})
+	imported := func() bool {
+		var c struct{ Imported bool }
+		if err := json.Unmarshal(call(s, "GET", "/api/config", nil).Body.Bytes(), &c); err != nil {
+			t.Fatal(err)
+		}
+		return c.Imported
+	}
+	if imported() {
+		t.Error("leere Historie: imported, erwartet nicht")
+	}
+	hist.Add(t.TempDir(), "", time.Now(), importer.Item{Name: "A.RAF", Size: 1, ModTime: time.Now()})
+	if !imported() {
+		t.Error("nach einem Import: nicht imported")
 	}
 }

@@ -97,16 +97,44 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   $('#tab-settings').hidden = b.dataset.tab !== 'settings';
 }));
 
+// --- Ordner-Vorlagen ---
+// Eine Vorlage = die Ebenen über dem Fotoordner (config.layout) + wohin Tage
+// ohne Event kommen (config.noEventGrouping). Bei Jahr › Monat immer pro Tag –
+// so hält es auch der Server (Config.DayFolders).
+const LEVELS = { 'camera-year': 'Fujifilm X-T2\\2024', 'year-camera': '2024\\Fujifilm X-T2', year: '2024', 'year-month': '2024\\2024-07' };
+const TEMPLATES = [
+  ['camera-year', 'month', 'Kamera › Jahr › Event'],
+  ['camera-year', 'day', 'Kamera › Jahr › Event'],
+  ['year-camera', 'month', 'Jahr › Kamera › Event'],
+  ['year-camera', 'day', 'Jahr › Kamera › Event'],
+  ['year', 'month', 'Jahr › Event'],
+  ['year', 'day', 'Jahr › Event'],
+  ['year-month', 'day', 'Jahr › Monat › Event'],
+];
+// tplKey: "layout|grouping" einer Vorlage; Unbekanntes gilt wie beim Server als Standard.
+const tplKey = (layout, grouping) => {
+  const l = Object.hasOwn(LEVELS, layout) ? layout : 'camera-year';
+  return `${l}|${l === 'year-month' || grouping === 'day' ? 'day' : 'month'}`;
+};
+const pickedTemplate = () => {
+  const [layout, grouping] = tplKey(...($('#settings').template.value || '|').split('|')).split('|');
+  return { layout, grouping };
+};
+// Wie bei Lightroom: Jeder Eintrag zeigt die Struktur, die Vorschau darunter die Details.
+$('#templates').innerHTML = TEMPLATES.map(([layout, grouping, name], i) => `<option value="${layout}|${grouping}">`
+  + `${name} · ohne Event ${grouping === 'day' ? 'pro Tag (2024-07-02)' : 'pro Monat (2024-07)'}${i ? '' : ' – Standard'}</option>`).join('');
+
 // --- Ordnerstruktur-Beispiel ---
 // Zeigt live, welche Ordner mit den aktuellen Einstellungen entstehen.
 function renderStructureExample() {
   const f = $('#settings');
   const root = f.workDir.value.trim() || 'Arbeitsordner';
-  const levels = { 'camera-year': 'Fujifilm X-T2\\2024', 'year-camera': '2024\\Fujifilm X-T2', year: '2024' }[f.layout.value];
+  const tpl = pickedTemplate();
+  const levels = LEVELS[tpl.layout];
   const photo = f.photoFolder.value.trim();
   const video = f.videoFolder.value.trim();
   const exp = f.exportFolder.value.trim();
-  const monthly = f.noEventGrouping.value !== 'day';
+  const monthly = tpl.grouping !== 'day';
 
   // Inhalt eines Event-/Monatsordners als eingerückte Zeilen.
   const content = (files, videos) => {
@@ -216,8 +244,7 @@ function fillSettings() {
   for (const b of document.querySelectorAll('.pick')) b.hidden = !config.desktop; // Ordner-Dialog nur in der Desktop-App
   updatePickButtons();
   updateNASTab();
-  f.layout.value = config.layout || 'camera-year';
-  f.noEventGrouping.value = config.noEventGrouping || 'month';
+  f.template.value = tplKey(config.layout, config.noEventGrouping);
   renderStructureExample();
   $('#cam-rows').innerHTML = '';
   Object.entries(config.cameras || {}).sort().forEach(([m, n]) => cameraRow(m, n));
@@ -968,6 +995,14 @@ $('#settings').onsubmit = async (e) => {
   e.preventDefault();
   if (saving) return;
   const f = e.target;
+  // Neue Struktur, obwohl schon importiert wurde: Bestehendes zieht nicht mit um.
+  const tpl = pickedTemplate();
+  if (config.imported && tplKey(config.layout, config.noEventGrouping) !== `${tpl.layout}|${tpl.grouping}`
+    && !(await confirmDialog({
+      text: 'Schon importierte Ordner bleiben, wo sie sind – rawflow verschiebt nichts. Neue Importe landen in der neuen Struktur. Der NAS-Abgleich sieht danach nur noch Ordner, die zur neuen Struktur passen; die alten bleiben auf dem NAS unberührt liegen.',
+      ok: 'Struktur ändern',
+    }))) return;
+  if (saving) return; // während der Nachfrage doch schon gespeichert (Strg+S)
   const cameras = {};
   document.querySelectorAll('#cam-rows .cam-row').forEach((row) => {
     const m = row.querySelector('.cam-model').value.trim();
@@ -980,9 +1015,9 @@ $('#settings').onsubmit = async (e) => {
   try {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
-      layout: f.layout.value, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
+      layout: tpl.layout, photoFolder: f.photoFolder.value.trim(), archiveDir: f.archiveDir.value.trim(), cameras,
       videoFolder: f.videoFolder.value.trim(), exportFolder: f.exportFolder.value.trim(),
-      noEventGrouping: f.noEventGrouping.value, nasSync: f.nasSync.checked,
+      noEventGrouping: tpl.grouping, nasSync: f.nasSync.checked,
       deletePreselect: f.deletePreselect.checked, uiScale: knownScale(f.uiScale.value) === 'normal' ? '' : f.uiScale.value,
       theme: knownTheme(f.theme.value) === 'system' ? '' : f.theme.value,
     });
@@ -1003,7 +1038,7 @@ $('#settings').onsubmit = async (e) => {
 };
 // Strg+S speichert, wie in Desktop-Programmen gewohnt.
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 's' && !$('#tab-settings').hidden) {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && !$('#tab-settings').hidden && !$('#confirm').open) {
     e.preventDefault();
     if (!$('#save').disabled) $('#settings').requestSubmit();
   }
@@ -2049,6 +2084,7 @@ async function poll() {
     $('#cancel').textContent = 'Abbrechen';
     if (!p.cancelled) $('#bar').value = 1;
     const ok = p.copied;
+    if (ok) config.imported = true; // ab jetzt warnt die Oberfläche, bevor sich die Ordnerstruktur ändert
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
     $('#progress').className = `panel job ${state}`;
     $('#progress-title').textContent = {
