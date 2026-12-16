@@ -231,6 +231,8 @@ func TestExpectedTop(t *testing.T) {
 		{config.LayoutYear, "2024", true},
 		{config.LayoutYear, "20245", false},
 		{config.LayoutYear, "Kamera von früher", true},
+		{config.LayoutYearMonth, "2024", true},
+		{config.LayoutYearMonth, "Fujifilm X-T2", false},
 	}
 	for _, c := range cases {
 		known := ExpectedTop(config.Config{WorkDir: work, Layout: c.layout, Cameras: cams})
@@ -314,7 +316,7 @@ func TestLookalikes(t *testing.T) {
 	if got := Lookalikes(two, []string{"Fujifilm XT-2"}); got != nil {
 		t.Errorf("mehrdeutig: %v, erwartet nichts", got)
 	}
-	for _, l := range []string{config.LayoutYearCamera, config.LayoutYear} {
+	for _, l := range []string{config.LayoutYearCamera, config.LayoutYear, config.LayoutYearMonth} {
 		cfg.Layout = l
 		if got := Lookalikes(cfg, []string{"Fujifilm XT-2"}); got != nil {
 			t.Errorf("Layout %s: %v, erwartet nichts (Kameras liegen unter den Jahren)", l, got)
@@ -361,4 +363,16 @@ func TestCheckRecognizesCameraFolders(t *testing.T) {
 	// Bei Jahr oben gehört ein Kameraordner nicht nach oben – weiter melden.
 	cfg.Layout = config.LayoutYearCamera
 	check(nil, "Fujifilm X-T2", "Fujifilm XT-2", "Leer", "Meine Kamera", "Papa")
+}
+
+func TestIsMonthOf(t *testing.T) {
+	for name, want := range map[string]bool{
+		"2024-07": true, "2024-01": true, "2024-12": true,
+		"2024-00": false, "2024-13": false, "2024-7": false, "2024-0x": false,
+		"2023-07": false, "2024_07": false, "2024-07-13": false, "Fujifilm": false,
+	} {
+		if got := isMonthOf("2024", name); got != want {
+			t.Errorf("isMonthOf(2024, %q) = %v, erwartet %v", name, got, want)
+		}
+	}
 }
