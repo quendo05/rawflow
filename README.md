@@ -40,30 +40,38 @@ E:\Fotos\
 
 ## Benutzung
 
-`rawflow.exe` starten – der Browser öffnet sich. Unter *Einstellungen* Arbeitsordner
+`rawflow.exe` starten – unter Windows öffnet sich ein eigenes Fenster, unter macOS
+der Browser. Unter *Einstellungen* Arbeitsordner (in der Windows-App per *Wählen…*)
 und Ordnerstruktur festlegen, dann unter *Import* die Karte einlesen, Tage zu Events
 zusammenfassen, importieren.
 
 Die Einstellungen landen in `rawflow.config.json` neben der Programmdatei.
 
-Optionen: `-addr 127.0.0.1:8080` (fester Port), `-no-browser`, `-config <pfad>`.
+Optionen: `-config <pfad>`; nur Browser-Version: `-addr 127.0.0.1:8080` (fester Port), `-no-browser`.
+Die Windows-App schreibt Warnungen nach `rawflow.log` neben der Config und lässt sich
+nur einmal starten – ein zweiter Start holt das offene Fenster nach vorn.
 
 ## Bauen
 
-Voraussetzung: [Go](https://go.dev/dl/) ≥ 1.24.
+Voraussetzung: [Go](https://go.dev/dl/) ≥ 1.26. Die Windows-App nutzt
+[Wails v2](https://wails.io) mit WebView2 (in Windows 11 eingebaut) – ohne cgo, ohne npm.
 
 ```powershell
 go test ./...
-go run .
+go run .                    # Browser-Version (zum Entwickeln)
+go run -tags production .   # Windows-Fenster
 ```
 
-Releases für Windows und macOS (Cross-Compile von Windows aus):
+Releases für Windows (Fenster) und macOS (Browser-Version, Cross-Compile von Windows aus):
 
 ```powershell
 ./build.ps1
 ```
 
-Die Dateien landen in `dist/`. Hinweis macOS: Die Binärdatei ist nicht signiert –
+Die Dateien landen in `dist/`. Icon, Manifest und Versionsinfo der Windows-App
+stecken in `rsrc_windows_amd64.syso`, erzeugt aus `winres/` mit
+`go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --in winres/winres.json`
+(nur nötig, wenn sich dort etwas ändert). Hinweis macOS: Die Binärdatei ist nicht signiert –
 beim ersten Start per Rechtsklick → *Öffnen* bestätigen.
 
 ## Aufbau
@@ -74,6 +82,8 @@ beim ersten Start per Rechtsklick → *Öffnen* bestätigen.
 | `internal/importer` | Scannen, Zielpfade planen, verifiziert kopieren |
 | `internal/config` | Einstellungen laden/speichern |
 | `internal/web` | HTTP-API + eingebettete Oberfläche (`go:embed`) |
+| `run_desktop.go` | Windows-Fenster (Wails), nur mit `-tags production` |
+| `run_browser.go` | Browser-Version: Server auf localhost, Browser öffnen |
 
 ## Roadmap
 
