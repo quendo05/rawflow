@@ -18,9 +18,9 @@ const plural = (n, one, many) => {
   return `${fmtNum(n)} ${n === 1 ? o : m}`;
 };
 
-// In der Desktop-App (Wails lädt die Seite von wails.localhost) stehen Icon und
+// In der Desktop-App (Wails lädt die Seite von wails.localhost, auf dem Mac von wails://wails) stehen Icon und
 // Name schon in der Titelleiste – der Kopf zeigt dann nur die Tabs.
-if (location.hostname === 'wails.localhost') document.documentElement.classList.add('desktop');
+if (location.hostname === 'wails.localhost' || location.protocol === 'wails:') document.documentElement.classList.add('desktop');
 // Kopfleiste wie bei macOS: oben eins mit der Seite, sobald Inhalt darunter
 // durchscrollt, mit Milchglas und Trennlinie.
 addEventListener('scroll', () => $('header').classList.toggle('scrolled', scrollY > 0), { passive: true });

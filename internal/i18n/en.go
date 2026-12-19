@@ -29,6 +29,9 @@ var en = map[string]string{
 	"Arbeitsordner wählen":                                   "Choose work folder",
 	"Standard-Quelle (SD-Karte) wählen":                      "Choose default source (SD card)",
 	"NAS-Ordner wählen":                                      "Choose NAS folder",
+	"Ja":                                                     "Yes",
+	"Nein":                                                   "No",
+	"Fotos von der Karte importieren, aufs NAS sichern, lokal Platz schaffen.": "Import photos from the card, back them up to the NAS, free up local space.",
 
 	// Was gerade läuft
 	"Es läuft bereits ein Import":           "An import is already running",

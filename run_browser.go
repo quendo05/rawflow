@@ -1,4 +1,4 @@
-//go:build !(windows && production)
+//go:build !((windows || darwin) && production)
 
 package main
 
@@ -13,7 +13,7 @@ import (
 	"github.com/quendo05/rawflow/internal/web"
 )
 
-// Browser-Modus: alles außer dem Windows-Release-Build (also auch `go run .`).
+// Browser-Modus: alles außer den Release-Builds für Windows und macOS (also auch `go run .`).
 
 func setupLog(string) {} // Ausgaben gehen ins Konsolenfenster
 
