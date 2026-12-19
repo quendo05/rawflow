@@ -67,14 +67,23 @@ Name: "{autodesktop}\rawflow"; Filename: "{app}\rawflow.exe"; Tasks: desktopicon
 Filename: "{app}\rawflow.exe"; Description: "{cm:LaunchProgram,rawflow}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// Ordner im Benutzerprofil löschen – nie, wenn der Basisordner leer wäre (dann hieße der
+// Pfad "\rawflow" auf dem aktuellen Laufwerk).
+procedure DeleteDataDir(Base: String);
+begin
+  if Base <> '' then
+    DelTree(AddBackslash(Base) + 'rawflow', True, True, True);
+end;
+
 // Nach dem Deinstallieren: Auf Wunsch auch die Daten von rawflow löschen. Ein Update
-// deinstalliert nicht, fragt also nie. Still (/SILENT) gilt der Standard: Nein.
+// deinstalliert nicht, fragt also nie. Still (/SILENT, /VERYSILENT) wird nicht gefragt,
+// die Daten bleiben.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep <> usPostUninstall then
+  if (CurUninstallStep <> usPostUninstall) or UninstallSilent then
     exit;
   if SuppressibleMsgBox(CustomMessage('DeleteUserData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then
     exit;
-  DelTree(ExpandConstant('{userappdata}\rawflow'), True, True, True);
-  DelTree(ExpandConstant('{localappdata}\rawflow'), True, True, True);
+  DeleteDataDir(ExpandConstant('{userappdata}'));
+  DeleteDataDir(ExpandConstant('{localappdata}'));
 end;
