@@ -55,6 +55,9 @@ type Config struct {
 	UIScale string `json:"uiScale,omitempty"`
 	// Theme: Farben "light" oder "dark" ("" = wie das Betriebssystem).
 	Theme string `json:"theme,omitempty"`
+	// Language: Sprache der Oberfläche, "de" oder "en" ("" = wie das System).
+	// Ordnernamen hängen nicht davon ab.
+	Language string `json:"language,omitempty"`
 }
 
 // Werte für NoEventGrouping.

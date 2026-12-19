@@ -5,11 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/quendo05/rawflow/internal/i18n"
 )
 
 // FolderIDFile ist die Kennungsdatei oben im Arbeitsordner. Sie macht den Ordner
@@ -64,27 +65,27 @@ func EnsureFolderID(workDir string) (string, error) {
 		return id, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errBadFolderID) {
-		return "", fmt.Errorf("Kennung des Arbeitsordners lesen: %w", err) // z. B. kein Zugriff: nicht überschreiben
+		return "", i18n.Errorf("Kennung des Arbeitsordners lesen: %w", err) // z. B. kein Zugriff: nicht überschreiben
 	}
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		return "", fmt.Errorf("Arbeitsordner anlegen: %w", err)
+		return "", i18n.Errorf("Arbeitsordner anlegen: %w", err)
 	}
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // crypto/rand.Read liefert laut Doku nie einen Fehler
 	d := folderIDData{
 		App: "rawflow", Version: 1, ID: hex.EncodeToString(b),
-		Note: "Erkennt diesen Arbeitsordner wieder, auch nach dem Verschieben. Bitte nicht löschen.",
+		Note: i18n.T("Erkennt diesen Arbeitsordner wieder, auch nach dem Verschieben. Bitte nicht löschen."),
 	}
 	data, _ := json.MarshalIndent(d, "", "  ")
 	path := filepath.Join(workDir, FolderIDFile)
 	if err := WriteFileAtomic(path, data); err != nil {
-		return "", fmt.Errorf("Kennung des Arbeitsordners anlegen: %w", err)
+		return "", i18n.Errorf("Kennung des Arbeitsordners anlegen: %w", err)
 	}
 	hide(path)
 	return d.ID, nil
 }
 
 // errBadFolderID: Die Kennungsdatei ist da, aber kaputt – EnsureFolderID ersetzt sie.
-var errBadFolderID = errors.New("Kennungsdatei unbrauchbar")
+var errBadFolderID = i18n.Error("Kennungsdatei unbrauchbar")
 
 var folderIDMu sync.Mutex

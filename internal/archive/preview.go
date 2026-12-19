@@ -3,7 +3,6 @@ package archive
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
@@ -23,10 +23,10 @@ const StallTimeout = 30 * time.Second
 // ErrNoPhotos: Im Arbeitsordner gibt es keinen einzigen Fotoordner. Dann ist
 // eher der Arbeitsordner falsch (oder die Platte nicht da) als alles gelöscht –
 // der Abgleich bricht ab, statt so zu tun, als läge alles nur noch auf dem NAS.
-var ErrNoPhotos = errors.New("im Arbeitsordner gibt es keine Fotoordner – stimmt der Arbeitsordner in den Einstellungen?")
+var ErrNoPhotos = i18n.Error("im Arbeitsordner gibt es keine Fotoordner – stimmt der Arbeitsordner in den Einstellungen?")
 
 // errStalled: untilStalled hat abgebrochen, weil sich nichts mehr bewegt hat.
-var errStalled = errors.New("keine Antwort mehr")
+var errStalled = i18n.Error("keine Antwort mehr")
 
 // Progress zählt mit, wie weit SyncPreview ist. Die lesende Goroutine zählt
 // hoch, der Server liest zwischendurch für die Anzeige – darum atomar.
@@ -85,11 +85,11 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 	})
 	switch {
 	case errors.Is(err, errStalled):
-		return comparison{}, fmt.Errorf("Arbeitsordner: seit %s keine Antwort mehr – ist die Platte noch angeschlossen?", dauer(StallTimeout))
+		return comparison{}, i18n.Errorf("Arbeitsordner: seit %s keine Antwort mehr – ist die Platte noch angeschlossen?", dauer(StallTimeout))
 	case errors.Is(err, fs.ErrNotExist):
-		return comparison{}, fmt.Errorf("Arbeitsordner %s nicht gefunden – ist die Platte angeschlossen?", cfg.WorkDir)
+		return comparison{}, i18n.Errorf("Arbeitsordner %s nicht gefunden – ist die Platte angeschlossen?", cfg.WorkDir)
 	case err != nil:
-		return comparison{}, fmt.Errorf("Arbeitsordner lesen: %w", err)
+		return comparison{}, i18n.Errorf("Arbeitsordner lesen: %w", err)
 	}
 	workID := importer.ReadFolderID(cfg.WorkDir)
 	// Alles lokal freigegeben: Dann ist ein leerer Arbeitsordner kein Irrtum –
@@ -107,11 +107,11 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 	})
 	switch {
 	case errors.Is(err, errStalled):
-		return comparison{}, fmt.Errorf("%w: seit %s keine Antwort mehr vom NAS – ist es eingeschlafen oder die Verbindung weg?", ErrUnreachable, dauer(StallTimeout))
+		return comparison{}, i18n.Errorf("%w: seit %s keine Antwort mehr vom NAS – ist es eingeschlafen oder die Verbindung weg?", ErrUnreachable, dauer(StallTimeout))
 	case err != nil:
 		// Erreichbar war es eben noch (reachable) – also ein Lesefehler, etwa ein
 		// Unterordner ohne Zugriffsrecht. Das sagen wir so, statt "nicht erreichbar".
-		return comparison{}, fmt.Errorf("NAS-Ordner lesen: %w", err)
+		return comparison{}, i18n.Errorf("NAS-Ordner lesen: %w", err)
 	}
 	// Verschieben darf der Sync nur, was er selbst gebracht hat und was seitdem
 	// unverändert auf dem NAS liegt – das sagt das Protokoll.
@@ -141,7 +141,7 @@ func compare(ctx context.Context, cfg config.Config, proto *Protocol, p *Progres
 	// gelöscht" – und lokal freigeben sollte nur der Ordner, mit dem gesynct wurde.
 	if wp := proto.WorkPath(workID, dir); wp != "" && !strings.EqualFold(wp, filepath.Clean(cfg.WorkDir)) && len(c.preview.Delete)+len(c.preview.Free) > 0 {
 		c.preview.Delete, c.preview.Free = nil, nil
-		c.preview.DeleteBlocked = fmt.Sprintf("Der letzte Sync lief mit dem Arbeitsordner %s. Löschen schlägt rawflow erst nach einem Sync mit dem jetzigen Arbeitsordner vor.", wp)
+		c.preview.DeleteBlocked = i18n.Sprintf("Der letzte Sync lief mit dem Arbeitsordner %s. Löschen schlägt rawflow erst nach einem Sync mit dem jetzigen Arbeitsordner vor.", wp)
 	}
 	return c, nil
 }
@@ -189,12 +189,12 @@ func untilStalled[T any](ctx context.Context, seen *atomic.Int64, stall time.Dur
 func dauer(d time.Duration) string {
 	if d >= time.Minute && d%time.Minute == 0 {
 		if n := int(d / time.Minute); n != 1 {
-			return fmt.Sprintf("%d Minuten", n)
+			return i18n.Sprintf("%d Minuten", n)
 		}
-		return "1 Minute"
+		return i18n.T("1 Minute")
 	}
 	if n := int(d.Round(time.Second) / time.Second); n != 1 {
-		return fmt.Sprintf("%d Sekunden", n)
+		return i18n.Sprintf("%d Sekunden", n)
 	}
-	return "1 Sekunde"
+	return i18n.T("1 Sekunde")
 }

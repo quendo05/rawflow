@@ -23,6 +23,7 @@ import (
 
 	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 	"github.com/quendo05/rawflow/internal/meta"
 )
@@ -164,12 +165,22 @@ func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol, opt
 	mux.HandleFunc("GET /{$}", s.getIndex)
 	sub, _ := fs.Sub(staticFS, "static")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
-	s.handler = guard(mux, opts.AllowHost)
+	s.handler = guard(s.withLang(mux), opts.AllowHost) // Sprache erst nach der Prüfung: fremde Anfragen stellen nichts um
 	return s
 }
 
 // uiZoom: Zoomfaktoren der Größen-Einstellung – dieselben wie UI_SCALE in app.js.
 var uiZoom = map[string]string{"small": "0.9", "large": "1.15"}
+
+// withLang stellt vor jeder Anfrage die Sprache ein: die Einstellung, bei
+// "wie das System" die des Browsers. Sie gilt auch für Meldungen der Jobs, die
+// eine Anfrage startet – rawflow hat ja nur einen Nutzer.
+func (s *Server) withLang(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		i18n.Set(i18n.Resolve(s.cfg.Get().Language, r.Header.Get("Accept-Language")))
+		next.ServeHTTP(w, r)
+	})
+}
 
 // getIndex liefert die Seite mit Größe und Farben schon im <html>-Tag. Sonst
 // stünde sie beim Start kurz in den Standardwerten da, bis app.js die
@@ -238,19 +249,19 @@ func guard(next http.Handler, allowHost string) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !ok(r.Host) {
-			writeErr(w, http.StatusForbidden, "rawflow ist nur über localhost erreichbar")
+			writeErr(w, http.StatusForbidden, i18n.T("rawflow ist nur über localhost erreichbar"))
 			return
 		}
 		if o := r.Header.Get("Origin"); o != "" {
 			u, err := url.Parse(o)
 			if err != nil || !ok(u.Host) {
-				writeErr(w, http.StatusForbidden, "Anfrage von fremder Seite abgelehnt")
+				writeErr(w, http.StatusForbidden, i18n.T("Anfrage von fremder Seite abgelehnt"))
 				return
 			}
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
-				writeErr(w, http.StatusUnsupportedMediaType, "Anfrage muss JSON sein")
+				writeErr(w, http.StatusUnsupportedMediaType, i18n.T("Anfrage muss JSON sein"))
 				return
 			}
 		}
@@ -292,7 +303,7 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 // leer), kaputtes JSON nicht: Das ist die Grenze, an der fremde Daten hereinkommen.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, "Ungültige Anfrage: "+err.Error())
+		writeErr(w, http.StatusBadRequest, i18n.T("Ungültige Anfrage: ")+err.Error())
 		return false
 	}
 	return true
@@ -320,11 +331,14 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	// von einer älteren Oberfläche), gilt sein Standard statt des Nullwerts.
 	c := config.Default()
 	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-		writeErr(w, http.StatusBadRequest, "Ungültige Einstellungen: "+err.Error())
+		writeErr(w, http.StatusBadRequest, i18n.T("Ungültige Einstellungen: ")+err.Error())
 		return
 	}
 	if c.Cameras == nil {
 		c.Cameras = map[string]string{}
+	}
+	if c.Language != i18n.German && c.Language != i18n.English {
+		c.Language = "" // wie das System
 	}
 	if c.ArchiveDir != "" {
 		c.ArchiveDir = filepath.Clean(c.ArchiveDir) // gespeichert wird genau der Ordner, den rawflow später öffnet
@@ -358,7 +372,7 @@ var pickTitles = map[string]string{
 // Startordner des Dialogs.
 func (s *Server) postPickFolder(w http.ResponseWriter, r *http.Request) {
 	if s.opts.PickFolder == nil {
-		writeErr(w, http.StatusBadRequest, "Ordner wählen gibt es nur in der Desktop-App")
+		writeErr(w, http.StatusBadRequest, i18n.T("Ordner wählen gibt es nur in der Desktop-App"))
 		return
 	}
 	var req struct {
@@ -370,11 +384,11 @@ func (s *Server) postPickFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	title, ok := pickTitles[req.Field]
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "Unbekanntes Feld: "+req.Field)
+		writeErr(w, http.StatusBadRequest, i18n.T("Unbekanntes Feld: ")+req.Field)
 		return
 	}
 	if !s.pickMu.TryLock() {
-		writeErr(w, http.StatusConflict, "Es ist schon ein Ordner-Dialog offen")
+		writeErr(w, http.StatusConflict, i18n.T("Es ist schon ein Ordner-Dialog offen"))
 		return
 	}
 	defer s.pickMu.Unlock()
@@ -383,9 +397,9 @@ func (s *Server) postPickFolder(w http.ResponseWriter, r *http.Request) {
 		cfg := s.cfg.Get()
 		start = map[string]string{"workDir": cfg.WorkDir, "source": cfg.Source, "archiveDir": cfg.ArchiveDir}[req.Field]
 	}
-	path, err := s.opts.PickFolder(title, existingDir(start))
+	path, err := s.opts.PickFolder(i18n.T(title), existingDir(start))
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Ordner-Dialog: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, i18n.T("Ordner-Dialog: ")+err.Error())
 		return
 	}
 	writeJSON(w, map[string]string{"path": path})
@@ -533,7 +547,7 @@ func (s *Server) postSyncPreview(w http.ResponseWriter, r *http.Request) {
 		go s.runPreview(ctx, cfg, j)
 	} else {
 		cancel()
-		j.finish(syncPreview{Error: "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.", Done: true})
+		j.finish(syncPreview{Error: i18n.T("Der NAS-Abgleich ist in den Einstellungen ausgeschaltet."), Done: true})
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, j.status())
@@ -546,7 +560,7 @@ func (s *Server) runPreview(ctx context.Context, cfg config.Config, j *previewJo
 	defer j.cancel()
 	p, err := syncPreviewFunc(ctx, cfg, s.proto, &j.prog)
 	if errors.Is(err, context.Canceled) {
-		j.finish(syncPreview{Error: "Abgebrochen.", Done: true})
+		j.finish(syncPreview{Error: i18n.T("Abgebrochen."), Done: true})
 		return
 	}
 	if err != nil {
@@ -626,7 +640,7 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 		src = cfg.Source
 	}
 	if st, err := os.Stat(src); err != nil || !st.IsDir() {
-		writeErr(w, http.StatusBadRequest, "Quelle nicht gefunden: "+src)
+		writeErr(w, http.StatusBadRequest, i18n.T("Quelle nicht gefunden: ")+src)
 		return
 	}
 	items, unreadable, err := importer.Scan(src, cfg)
@@ -762,7 +776,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(s.items) == 0 {
-		writeErr(w, http.StatusBadRequest, "Erst scannen")
+		writeErr(w, http.StatusBadRequest, i18n.T("Erst scannen"))
 		return
 	}
 	if err := importer.ValidateEvents(s.items, req.Events); err != nil {
@@ -772,7 +786,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	// Plan frisch berechnen – zwischen Vorschau und Start kann sich am Ziel etwas geändert haben.
 	plan := importer.BuildPlan(s.items, cfg, opt)
 	if u := plan.UnknownCameras; len(u) > 0 {
-		writeErr(w, http.StatusBadRequest, "Erst die Kamera hinzufügen: "+u[0].Name)
+		writeErr(w, http.StatusBadRequest, i18n.T("Erst die Kamera hinzufügen: ")+u[0].Name)
 		return
 	}
 	s.job = importer.Start(plan, s.hist, s.card)
@@ -784,13 +798,13 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) busy() string {
 	switch {
 	case s.job != nil && s.job.Snapshot().Running:
-		return "Es läuft bereits ein Import"
+		return i18n.T("Es läuft bereits ein Import")
 	case s.sync != nil && s.sync.Status().Running && s.sync.Status().Deleting:
-		return "Auf dem NAS wird gerade gelöscht"
+		return i18n.T("Auf dem NAS wird gerade gelöscht")
 	case s.sync != nil && s.sync.Status().Running && s.sync.Status().Freeing:
-		return "Es wird gerade lokal Platz geschaffen"
+		return i18n.T("Es wird gerade lokal Platz geschaffen")
 	case s.sync != nil && s.sync.Status().Running:
-		return "Es läuft bereits ein Sync"
+		return i18n.T("Es läuft bereits ein Sync")
 	}
 	return ""
 }
@@ -808,11 +822,11 @@ func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.cfg.Get()
 	if !cfg.NASSync {
-		writeErr(w, http.StatusBadRequest, "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.")
+		writeErr(w, http.StatusBadRequest, i18n.T("Der NAS-Abgleich ist in den Einstellungen ausgeschaltet."))
 		return
 	}
 	if len(req.Folders) == 0 {
-		writeErr(w, http.StatusBadRequest, "Kein Ordner ausgewählt")
+		writeErr(w, http.StatusBadRequest, i18n.T("Kein Ordner ausgewählt"))
 		return
 	}
 	folders := map[string]bool{}
@@ -845,11 +859,11 @@ func (s *Server) postDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.cfg.Get()
 	if !cfg.NASSync {
-		writeErr(w, http.StatusBadRequest, "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.")
+		writeErr(w, http.StatusBadRequest, i18n.T("Der NAS-Abgleich ist in den Einstellungen ausgeschaltet."))
 		return
 	}
 	if len(req.Files) == 0 && len(req.Folders) == 0 {
-		writeErr(w, http.StatusBadRequest, "Nichts ausgewählt")
+		writeErr(w, http.StatusBadRequest, i18n.T("Nichts ausgewählt"))
 		return
 	}
 	s.mu.Lock()
@@ -872,11 +886,11 @@ func (s *Server) postFree(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.cfg.Get()
 	if !cfg.NASSync {
-		writeErr(w, http.StatusBadRequest, "Der NAS-Abgleich ist in den Einstellungen ausgeschaltet.")
+		writeErr(w, http.StatusBadRequest, i18n.T("Der NAS-Abgleich ist in den Einstellungen ausgeschaltet."))
 		return
 	}
 	if len(req.Folders) == 0 {
-		writeErr(w, http.StatusBadRequest, "Nichts ausgewählt")
+		writeErr(w, http.StatusBadRequest, i18n.T("Nichts ausgewählt"))
 		return
 	}
 	s.mu.Lock()

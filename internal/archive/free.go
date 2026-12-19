@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
@@ -29,7 +30,7 @@ import (
 func (c *comparison) checkFree(workDir string, proto *Protocol) {
 	if len(c.preview.Free) > 0 && !proto.Persistent() {
 		c.preview.Free = nil
-		c.preview.FreeBlocked = "Das Sync-Protokoll ließ sich beim Start nicht lesen – lokal löscht rawflow erst nach einem Neustart wieder etwas."
+		c.preview.FreeBlocked = i18n.T("Das Sync-Protokoll ließ sich beim Start nicht lesen – lokal löscht rawflow erst nach einem Neustart wieder etwas.")
 		return
 	}
 	for i, ff := range c.preview.Free {
@@ -63,20 +64,20 @@ func extraContent(workDir, folder string, known map[string]FileInfo) string {
 		_, isKnown := known[strings.ToLower(filepath.Join(folder, rel))]
 		switch {
 		case d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0:
-			found = rel + " ist eine Verknüpfung"
+			found = i18n.Sprintf("%s ist eine Verknüpfung", rel)
 		case d.IsDir():
 			return nil
 		case !d.Type().IsRegular():
-			found = rel + " ist keine normale Datei"
+			found = i18n.Sprintf("%s ist keine normale Datei", rel)
 		case isKnown || isJunk(d.Name()):
 			return nil
 		default:
-			found = rel + " liegt nicht auf dem NAS"
+			found = i18n.Sprintf("%s liegt nicht auf dem NAS", rel)
 		}
 		return fs.SkipAll
 	})
 	if err != nil && found == "" {
-		return fmt.Sprintf("lässt sich nicht ganz lesen: %v", err)
+		return i18n.Sprintf("lässt sich nicht ganz lesen: %v", err)
 	}
 	return found
 }
@@ -218,7 +219,7 @@ func (j *SyncJob) verifyFree(ctx context.Context, nas, local *os.Root, c compari
 		j.update(func(s *SyncStatus) { s.Current = f.Path })
 		s, ok := c.synced[k]
 		if !ok {
-			return fmt.Errorf("%s steht nicht im Sync-Protokoll", f.Path)
+			return i18n.Errorf("%s steht nicht im Sync-Protokoll", f.Path)
 		}
 		li, err := local.Lstat(f.Path)
 		if err != nil {
@@ -229,10 +230,10 @@ func (j *SyncJob) verifyFree(ctx context.Context, nas, local *os.Root, c compari
 		}
 		ni, err := nas.Lstat(f.Path)
 		if err != nil {
-			return fmt.Errorf("%s auf dem NAS: %w", f.Path, err)
+			return i18n.Errorf("%s auf dem NAS: %w", f.Path, err)
 		}
 		if err := sameAs(ni, s); err != nil {
-			return fmt.Errorf("%s auf dem NAS: %w", f.Path, err)
+			return i18n.Errorf("%s auf dem NAS: %w", f.Path, err)
 		}
 		// Zeigt der NAS-Pfad in Wahrheit auf den Arbeitsordner (Freigabe auf diesem
 		// PC), wäre die "Kopie" dieselbe Datei – und nach dem Löschen alles weg.
@@ -240,18 +241,18 @@ func (j *SyncJob) verifyFree(ctx context.Context, nas, local *os.Root, c compari
 		lp, _ := os.Stat(filepath.Join(work, f.Path))
 		np, _ := os.Stat(filepath.Join(c.dir, f.Path))
 		if lp == nil || np == nil || os.SameFile(lp, np) {
-			return fmt.Errorf("%s: NAS-Ordner und Arbeitsordner sind dieselbe Platte – gelöscht wird nichts", f.Path)
+			return i18n.Errorf("%s: NAS-Ordner und Arbeitsordner sind dieselbe Platte – gelöscht wird nichts", f.Path)
 		}
 		for _, side := range []struct {
 			name string
 			d    *os.Root
-		}{{"auf dem NAS", nas}, {"lokal", local}} {
+		}{{i18n.T("auf dem NAS"), nas}, {i18n.T("lokal"), local}} {
 			sum, err := importer.HashFile(side.d, f.Path, onBytes)
 			if err != nil {
-				return fmt.Errorf("%s %s lesen: %w", f.Path, side.name, err)
+				return i18n.Errorf("%s %s lesen: %w", f.Path, side.name, err)
 			}
 			if hex.EncodeToString(sum) != s.Hash {
-				return fmt.Errorf("%s %s: Inhalt anders als beim Sync", f.Path, side.name)
+				return i18n.Errorf("%s %s: Inhalt anders als beim Sync", f.Path, side.name)
 			}
 		}
 	}
@@ -269,7 +270,7 @@ func recheck(local *os.Root, work, folder string, files map[string]FileInfo, syn
 			return err
 		}
 		if err := sameAs(li, synced[k]); err != nil {
-			return fmt.Errorf("%s hat sich gerade geändert", f.Path)
+			return i18n.Errorf("%s hat sich gerade geändert", f.Path)
 		}
 	}
 	return nil
@@ -279,9 +280,9 @@ func recheck(local *os.Root, work, folder string, files map[string]FileInfo, syn
 func sameAs(fi os.FileInfo, s Synced) error {
 	switch {
 	case !fi.Mode().IsRegular():
-		return fmt.Errorf("keine normale Datei")
+		return i18n.Errorf("keine normale Datei")
 	case fi.Size() != s.Size || !sameTime(fi.ModTime(), s.Time):
-		return fmt.Errorf("seit dem Sync verändert")
+		return i18n.Errorf("seit dem Sync verändert")
 	}
 	return nil
 }

@@ -7,7 +7,6 @@
 package importer
 
 import (
-	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
@@ -89,10 +89,10 @@ func ValidateEvents(items []Item, events map[string]string) error {
 		y := it.Date[:4]
 		// Ein bestehender Event-Ordner gehört fest in sein Jahr.
 		if isEventFolderName(name) && name[:4] != y {
-			return fmt.Errorf("Der %s passt nicht in %q – das Event liegt in %s", fmtDate(it.Date), name, name[:4])
+			return i18n.Errorf("Der %s passt nicht in %q – das Event liegt in %s", fmtDate(it.Date), name, name[:4])
 		}
 		if prev, ok := years[name]; ok && prev != y {
-			return fmt.Errorf("Event %q geht über den Jahreswechsel (%s/%s) – bitte pro Jahr ein eigenes Event", name, prev, y)
+			return i18n.Errorf("Event %q geht über den Jahreswechsel (%s/%s) – bitte pro Jahr ein eigenes Event", name, prev, y)
 		}
 		years[name] = y
 	}
@@ -101,7 +101,7 @@ func ValidateEvents(items []Item, events map[string]string) error {
 
 // fmtDate: "2024-07-13" → "13.07.2024" für Fehlermeldungen.
 func fmtDate(d string) string {
-	if len(d) != 10 {
+	if len(d) != 10 || i18n.Current() == i18n.English {
 		return d
 	}
 	return d[8:10] + "." + d[5:7] + "." + d[:4]

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +11,7 @@ import (
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
@@ -74,7 +73,7 @@ func (j *SyncJob) update(f func(*SyncStatus)) {
 }
 
 func (j *SyncJob) fail(format string, args ...any) {
-	j.update(func(s *SyncStatus) { s.Errors = append(s.Errors, fmt.Sprintf(format, args...)) })
+	j.update(func(s *SyncStatus) { s.Errors = append(s.Errors, i18n.Sprintf(format, args...)) })
 }
 
 // StartSync startet den Sync in einer eigenen Goroutine. folders sind die
@@ -246,7 +245,7 @@ func plan(c comparison, folders map[string]bool) []syncTask {
 }
 
 // errMoveTarget: Am Ziel einer Verschiebung liegt schon etwas – nichts angefasst.
-var errMoveTarget = errors.New("am Ziel liegt schon eine Datei – nicht verschoben")
+var errMoveTarget = i18n.Error("am Ziel liegt schon eine Datei – nicht verschoben")
 
 // do führt eine Aufgabe aus und liefert den Protokolleintrag (nil = keiner) und
 // den NAS-Pfad, der nicht mehr existiert (nur nach einer Verschiebung).

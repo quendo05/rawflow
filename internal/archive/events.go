@@ -2,12 +2,12 @@ package archive
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
@@ -23,7 +23,7 @@ func reachable(ctx context.Context, dir string) error {
 			return struct{}{}, explainStatErr(dir, err, func(p string) error { _, err := os.Stat(p); return err })
 		}
 		if !st.IsDir() {
-			return struct{}{}, fmt.Errorf("%w: %s ist kein Ordner", ErrUnreachable, dir)
+			return struct{}{}, i18n.Errorf("%w: %s ist kein Ordner", ErrUnreachable, dir)
 		}
 		return struct{}{}, nil
 	})

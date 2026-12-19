@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/quendo05/rawflow/internal/i18n"
 )
 
 // Progress ist der Zustand eines laufenden Imports, den die UI abfragt.
@@ -106,7 +107,7 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 	// Reihenfolge, also vor dem "Finished" oben: Die UI sieht erst danach "fertig".
 	defer func() {
 		if err := h.Save(); err != nil {
-			j.update(func(p *Progress) { p.Errors = append(p.Errors, "Import-Historie: "+err.Error()) })
+			j.update(func(p *Progress) { p.Errors = append(p.Errors, i18n.Sprintf("Import-Historie: %v", err)) })
 		}
 	}()
 	// Kennung des Arbeitsordners: Die Historie merkt sich, wohin importiert wurde.
@@ -171,10 +172,10 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 
 // errChecksum: Die Kopie auf der Platte weicht vom Original ab. Der Text steht so
 // in der Oberfläche, deshalb (gegen die Go-Konvention) deutsch und großgeschrieben.
-var errChecksum = errors.New("Prüfsumme stimmt nicht – Kopie verworfen")
+var errChecksum = i18n.Error("Prüfsumme stimmt nicht – Kopie verworfen")
 
 // errExists: Am Ziel liegt schon eine Datei. Sie wird nie überschrieben.
-var errExists = errors.New("Ziel existiert schon – nichts überschrieben")
+var errExists = i18n.Error("Ziel existiert schon – nichts überschrieben")
 
 // Dest ist, wohin CopyVerified schreibt. Ein *os.Root erfüllt es (die Methoden
 // MkdirAll, Rename und Chtimes hat es ab Go 1.25): Dann sind alle Pfade relativ

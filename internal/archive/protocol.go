@@ -3,7 +3,6 @@ package archive
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
@@ -82,13 +82,13 @@ func LoadProtocol(path string) (*Protocol, error) {
 		// Nicht lesbar (z. B. gesperrt): nicht speichern, sonst überschriebe das
 		// leere Protokoll das echte. Bis zum Neustart wird nichts eingetragen.
 		p.path = ""
-		return p, fmt.Errorf("Sync-Protokoll lesen: %w", err)
+		return p, i18n.Errorf("Sync-Protokoll lesen: %w", err)
 	}
 	var d protocolData
 	if err := json.Unmarshal(data, &d); err != nil {
 		bad := path + ".kaputt"
 		_ = os.Rename(path, bad)
-		return p, fmt.Errorf("Sync-Protokoll war beschädigt, beiseitegelegt als %s: %w", bad, err)
+		return p, i18n.Errorf("Sync-Protokoll war beschädigt, beiseitegelegt als %s: %w", bad, err)
 	}
 	for _, pr := range d.Pairs {
 		pr.byPath = make(map[string]Synced, len(pr.Files))

@@ -4,7 +4,7 @@ package main
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os"
@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/web"
 )
 
@@ -73,7 +74,8 @@ func recovering(next http.Handler) http.Handler {
 		defer func() {
 			if v := recover(); v != nil {
 				log.Printf("panic bei %s: %v\n%s", r.URL.Path, v, debug.Stack())
-				http.Error(w, `{"error":"interner Fehler – Details in rawflow.log"}`, http.StatusInternalServerError)
+				msg, _ := json.Marshal(map[string]string{"error": i18n.T("interner Fehler – Details in rawflow.log")})
+				http.Error(w, string(msg), http.StatusInternalServerError)
 			}
 		}()
 		next.ServeHTTP(w, r)
@@ -132,7 +134,7 @@ func run(a app) {
 func (d *desktop) pickFolder(title, start string) (string, error) {
 	ctx := d.ctx.Load()
 	if ctx == nil {
-		return "", errors.New("das Fenster ist noch nicht bereit")
+		return "", i18n.Error("das Fenster ist noch nicht bereit")
 	}
 	return runtime.OpenDirectoryDialog(*ctx, runtime.OpenDialogOptions{Title: title, DefaultDirectory: start})
 }
@@ -162,8 +164,8 @@ func (d *desktop) beforeClose(ctx context.Context) (prevent bool) {
 	}
 	answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 		Type:          runtime.QuestionDialog,
-		Title:         "rawflow beenden?",
-		Message:       busy + ".\n\nTrotzdem schließen? Der Vorgang wird abgebrochen.",
+		Title:         i18n.T("rawflow beenden?"),
+		Message:       busy + i18n.T(".\n\nTrotzdem schließen? Der Vorgang wird abgebrochen."),
 		DefaultButton: "No", // Enter bricht nichts ab
 	})
 	if err != nil || answer != "Yes" {

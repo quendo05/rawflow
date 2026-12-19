@@ -3,13 +3,14 @@ package importer
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/quendo05/rawflow/internal/i18n"
 )
 
 // HistoryFile ist der Dateiname der Import-Historie. Sie liegt immer neben der
@@ -61,13 +62,13 @@ func LoadHistory(path string) (*History, error) {
 		// Nicht lesbar (z. B. gesperrt): nicht speichern, sonst überschriebe die
 		// leere Historie die echte.
 		h.path = ""
-		return h, fmt.Errorf("Import-Historie lesen: %w", err)
+		return h, i18n.Errorf("Import-Historie lesen: %w", err)
 	}
 	var list []HistoryEntry
 	if err := json.Unmarshal(data, &list); err != nil {
 		bad := path + ".kaputt"
 		_ = os.Rename(path, bad)
-		return h, fmt.Errorf("Import-Historie war beschädigt, beiseitegelegt als %s: %w", bad, err)
+		return h, i18n.Errorf("Import-Historie war beschädigt, beiseitegelegt als %s: %w", bad, err)
 	}
 	for _, e := range list {
 		k := fileKey(e.Name, e.Size)

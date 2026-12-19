@@ -3,7 +3,6 @@ package archive
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
@@ -47,7 +47,7 @@ func emptyish(fsys fs.FS, dir string) (bool, error) {
 }
 
 // errNotEmpty: Beim Aufräumen lag doch etwas im Ordner.
-var errNotEmpty = errors.New("nicht leer")
+var errNotEmpty = i18n.Error("nicht leer")
 
 // pruneDir entfernt dir samt leeren Unterordnern und Krümeln – aber nur, wenn
 // darin sonst nichts liegt (emptyish). Liefert true, wenn dir danach weg ist.
@@ -96,7 +96,7 @@ func removeEmpty(root *os.Root, dir string) error {
 func pruneUp(root *os.Root, dir, stop string) (int, error) {
 	rel, err := filepath.Rel(stop, dir)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return 0, fmt.Errorf("%s liegt nicht in %s", dir, stop)
+		return 0, i18n.Errorf("%s liegt nicht in %s", dir, stop)
 	}
 	n := 0
 	for dir != "." && dir != "" {
@@ -291,7 +291,7 @@ func nasGone(root *os.Root, dir string) bool {
 }
 
 // errChanged: Seit dem Abgleich hat sich etwas geändert – nicht gelöscht.
-var errChanged = errors.New("hat sich geändert")
+var errChanged = i18n.Error("hat sich geändert")
 
 // deleteOne löscht eine NAS-Datei – nach zwei letzten Prüfungen direkt davor:
 // Lokal darf es sie an ihrer Stelle (und im umbenannten Ordner) nicht geben,

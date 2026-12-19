@@ -12,6 +12,7 @@ import (
 
 	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
@@ -43,6 +44,7 @@ func main() {
 	if err != nil {
 		fatal(fmt.Sprintf("Konfiguration %s: %v", *cfgPath, err))
 	}
+	i18n.Set(i18n.Resolve(store.Get().Language, "")) // bis die erste Anfrage sie genauer kennt
 
 	// Historie und Sync-Protokoll liegen immer neben der Config (siehe config.DefaultPath).
 	hist, err := importer.LoadHistory(filepath.Join(filepath.Dir(*cfgPath), importer.HistoryFile))

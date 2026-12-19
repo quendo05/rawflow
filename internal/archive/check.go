@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 )
 
 // CheckTimeout begrenzt, wie lange Check auf das NAS wartet. Ein ausgeschaltetes
@@ -27,10 +28,10 @@ const CheckTimeout = 3 * time.Second
 
 // Fehler, nach denen die Oberfläche unterscheidet.
 var (
-	ErrNotSet      = errors.New("kein NAS-Ordner eingestellt")
-	ErrUnreachable = errors.New("NAS-Ordner nicht erreichbar")
-	ErrNotWritable = errors.New("im NAS-Ordner darf rawflow nicht schreiben")
-	ErrOverlap     = errors.New("NAS-Ordner und Arbeitsordner dürfen nicht ineinander liegen")
+	ErrNotSet      = i18n.Error("kein NAS-Ordner eingestellt")
+	ErrUnreachable = i18n.Error("NAS-Ordner nicht erreichbar")
+	ErrNotWritable = i18n.Error("im NAS-Ordner darf rawflow nicht schreiben")
+	ErrOverlap     = i18n.Error("NAS-Ordner und Arbeitsordner dürfen nicht ineinander liegen")
 )
 
 // ValidatePaths prüft ohne Zugriff aufs Laufwerk, ob der NAS-Ordner als
@@ -42,11 +43,11 @@ func ValidatePaths(archiveDir, workDir string) error {
 		return nil
 	}
 	if !filepath.IsAbs(archiveDir) {
-		return fmt.Errorf("NAS-Ordner muss ein vollständiger Pfad sein, z. B. Z:\\Fotos oder \\\\nas\\fotos: %q", archiveDir)
+		return i18n.Errorf("NAS-Ordner muss ein vollständiger Pfad sein, z. B. Z:\\Fotos oder \\\\nas\\fotos: %q", archiveDir)
 	}
 	if workDir != "" && !filepath.IsAbs(workDir) {
 		// Mit relativem Arbeitsordner ließe sich keine Überlappung erkennen.
-		return fmt.Errorf("Arbeitsordner muss ein vollständiger Pfad sein: %q", workDir)
+		return i18n.Errorf("Arbeitsordner muss ein vollständiger Pfad sein: %q", workDir)
 	}
 	if workDir != "" && (within(archiveDir, workDir) || within(workDir, archiveDir)) {
 		return ErrOverlap
@@ -121,9 +122,9 @@ func withTimeout[T any](ctx context.Context, d time.Duration, onTimeout string, 
 		return r.v, r.err
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return zero, fmt.Errorf("%w: "+onTimeout, ErrUnreachable, dauer(d))
+			return zero, fmt.Errorf("%w: %s", ErrUnreachable, i18n.Sprintf(onTimeout, dauer(d)))
 		}
-		return zero, fmt.Errorf("%w: abgebrochen", ErrUnreachable)
+		return zero, i18n.Errorf("%w: abgebrochen", ErrUnreachable)
 	}
 }
 
@@ -136,7 +137,7 @@ func probe(dir string, known func(string) bool, drop func(root *os.Root, foreign
 		return nil, explainStatErr(dir, err, func(p string) error { _, err := os.Stat(p); return err })
 	}
 	if !st.IsDir() {
-		return nil, fmt.Errorf("%w: %s ist kein Ordner", ErrUnreachable, dir)
+		return nil, i18n.Errorf("%w: %s ist kein Ordner", ErrUnreachable, dir)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -146,14 +147,14 @@ func probe(dir string, known func(string) bool, drop func(root *os.Root, foreign
 	name := ".rawflow-check-" + randomHex()
 	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if errors.Is(err, fs.ErrPermission) {
-		return nil, fmt.Errorf("%w (%s) – bist du am NAS mit dem richtigen Benutzer angemeldet?", ErrNotWritable, dir)
+		return nil, i18n.Errorf("%w (%s) – bist du am NAS mit dem richtigen Benutzer angemeldet?", ErrNotWritable, dir)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNotWritable, err) // z. B. Datenträger voll – die Ursache zählt
 	}
 	f.Close()
 	if err := root.Remove(name); err != nil {
-		return nil, fmt.Errorf("Testdatei %s im NAS-Ordner nicht löschbar: %w", name, err)
+		return nil, i18n.Errorf("Testdatei %s im NAS-Ordner nicht löschbar: %w", name, err)
 	}
 	foreign, err := foreignEntries(root, known)
 	if err != nil {
@@ -169,12 +170,12 @@ func probe(dir string, known func(string) bool, drop func(root *os.Root, foreign
 func explainStatErr(dir string, err error, stat func(string) error) error {
 	if vol := filepath.VolumeName(dir); vol != "" {
 		if stat(vol+string(filepath.Separator)) != nil {
-			return fmt.Errorf("%w: %s ist nicht verbunden – Netzlaufwerk im Explorer verbinden und prüfen, ob das NAS läuft", ErrUnreachable, vol)
+			return i18n.Errorf("%w: %s ist nicht verbunden – Netzlaufwerk im Explorer verbinden und prüfen, ob das NAS läuft", ErrUnreachable, vol)
 		}
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		// Die rohe Windows-Meldung ("GetFileAttributesEx …") hilft hier niemandem.
-		return fmt.Errorf("%w: den Ordner %s gibt es nicht – stimmt der Pfad in den Einstellungen?", ErrUnreachable, dir)
+		return i18n.Errorf("%w: den Ordner %s gibt es nicht – stimmt der Pfad in den Einstellungen?", ErrUnreachable, dir)
 	}
 	return fmt.Errorf("%w: %w", ErrUnreachable, err)
 }
@@ -184,12 +185,12 @@ func explainStatErr(dir string, err error, stat func(string) error) error {
 func foreignEntries(root *os.Root, known func(string) bool) ([]string, error) {
 	d, err := root.Open(".")
 	if err != nil {
-		return nil, fmt.Errorf("NAS-Ordner nicht lesbar: %w", err)
+		return nil, i18n.Errorf("NAS-Ordner nicht lesbar: %w", err)
 	}
 	defer d.Close()
 	entries, err := d.ReadDir(-1)
 	if err != nil {
-		return nil, fmt.Errorf("NAS-Ordner nicht lesbar: %w", err)
+		return nil, i18n.Errorf("NAS-Ordner nicht lesbar: %w", err)
 	}
 	var foreign []string
 	for _, e := range entries {
