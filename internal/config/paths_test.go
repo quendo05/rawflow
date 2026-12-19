@@ -50,3 +50,23 @@ func TestCacheDir(t *testing.T) {
 		t.Errorf("ohne Cache-Ordner: %s", got)
 	}
 }
+
+func TestExpandHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("kein Benutzerordner:", err)
+	}
+	for _, tc := range []struct{ in, want string }{
+		{"~", home},
+		{"~/Desktop/DCIM", filepath.Join(home, "Desktop", "DCIM")},
+		{"~" + string(filepath.Separator) + "Fotos", filepath.Join(home, "Fotos")},
+		{"~other/Fotos", "~other/Fotos"},
+		{"Fotos/~", "Fotos/~"},
+		{"", ""},
+		{filepath.Join("X:", "Fotos"), filepath.Join("X:", "Fotos")},
+	} {
+		if got := ExpandHome(tc.in); got != tc.want {
+			t.Errorf("ExpandHome(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

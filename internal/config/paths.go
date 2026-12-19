@@ -59,3 +59,17 @@ func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+// ExpandHome ersetzt ein führendes ~ durch den Benutzerordner, wie es das
+// Terminal tut: "~/Desktop/DCIM" → "/Users/name/Desktop/DCIM". Unter Windows
+// geht auch ~\. Andere Pfade, auch "~name/…", bleiben, wie sie sind.
+func ExpandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, "~"+string(filepath.Separator)) {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p // dann meldet die Prüfung danach den Pfad, wie er dasteht
+	}
+	return filepath.Join(home, p[1:])
+}
