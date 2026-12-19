@@ -1,0 +1,51 @@
+# Baut rawflow.app auf einem Mac von GitHub (build-mac.sh) – von Windows aus geht das nicht.
+# - Von Hand (Actions → macOS app → Run workflow): Die ZIP liegt danach als Artefakt am Lauf.
+# - Bei einem veröffentlichten Release (auch Vorab-Release): Die ZIP kommt mit ans Release.
+name: macOS app
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: macos-latest
+    permissions:
+      contents: write # für das Hochladen ans Release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build rawflow.app
+        run: sh build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rawflow-macos
+          path: dist/rawflow-*-macos.zip
+          if-no-files-found: error
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # Das Tag muss zur Version in winres/winres.json passen, sonst hinge eine falsch benannte ZIP am Release.
+          zip=$(ls dist/rawflow-*-macos.zip)
+          [ "$zip" = "dist/rawflow-${TAG#v}-macos.zip" ] || { echo "Tag $TAG passt nicht zu $zip" >&2; exit 1; }
+          gh release upload "$TAG" "$zip" --clobber
+
+  # Die Tests einmal auf macOS – eigener Job, damit ein Mac-Fehler den App-Bau nicht aufhält.
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
