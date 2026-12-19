@@ -1,11 +1,12 @@
-; Installer für rawflow (Inno Setup 6) – baut build.ps1 nach dist\rawflow-<Version>-setup.exe.
+﻿; Installer für rawflow (Inno Setup 6) – baut build.ps1 nach dist\rawflow-<Version>-setup.exe.
 ; Version und Icon kommen von build.ps1 (/DAppVersion, /DIconFile): Die Version steht nur in
 ; winres\winres.json, das Icon nur in winres\icon.png.
 ;
 ; Installiert pro Benutzer ohne Admin-Rechte nach %LOCALAPPDATA%\Programs\rawflow, mit
-; Startmenü-Eintrag „rawflow“ und Eintrag unter „Apps“ zum Deinstallieren. Einstellungen,
-; Historie und Sync-Protokoll (%APPDATA%\rawflow) bleiben beim Deinstallieren – wer neu
-; installiert, findet alles wieder.
+; Startmenü-Eintrag „rawflow“ und Eintrag unter „Apps“ zum Deinstallieren. Die Sprache folgt
+; Windows (Deutsch, sonst Englisch). Beim Deinstallieren fragt rawflow, ob auch Einstellungen,
+; Historie und Sync-Protokoll (%APPDATA%\rawflow) und der Cache (%LOCALAPPDATA%\rawflow) weg
+; sollen – Standard ist Nein, dann findet eine neue Installation alles wieder.
 
 #ifndef AppVersion
   #error AppVersion fehlt – den Installer über build.ps1 bauen
@@ -40,9 +41,16 @@ RestartApplications=yes
 ; noch, sagen Setup und Deinstallation sicher Bescheid.
 AppMutex=wails-app-rawflow-6f0c1d2e-desktop
 
+; Kein Auswahl-Dialog: Setup nimmt die Sprache von Windows. Passt keine, gilt die erste – Englisch.
+ShowLanguageDialog=no
+
 [Languages]
-Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+
+[CustomMessages]
+english.DeleteUserData=Also delete settings and import history?%n%nThis removes your settings, the import history and the sync log. Your photos are not affected.%n%nChoose No if you want to install rawflow again later.
+german.DeleteUserData=Auch Einstellungen und Historie löschen?%n%nDas entfernt deine Einstellungen, die Import-Historie und das Sync-Protokoll. Deine Fotos bleiben unberührt.%n%nWähle Nein, wenn du rawflow später wieder installieren willst.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -56,3 +64,16 @@ Name: "{autodesktop}\rawflow"; Filename: "{app}\rawflow.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\rawflow.exe"; Description: "{cm:LaunchProgram,rawflow}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Nach dem Deinstallieren: Auf Wunsch auch die Daten von rawflow löschen. Ein Update
+// deinstalliert nicht, fragt also nie. Still (/SILENT) gilt der Standard: Nein.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep <> usPostUninstall then
+    exit;
+  if SuppressibleMsgBox(CustomMessage('DeleteUserData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then
+    exit;
+  DelTree(ExpandConstant('{userappdata}\rawflow'), True, True, True);
+  DelTree(ExpandConstant('{localappdata}\rawflow'), True, True, True);
+end;
