@@ -16,7 +16,7 @@
 <p align="center">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-supported-0078D4?style=flat-square&logo=windows&logoColor=white">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-untested-8E8E93?style=flat-square&logo=apple&logoColor=white">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-166%20passing-brightgreen?style=flat-square">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-172%20passing-brightgreen?style=flat-square">
   <a href="https://github.com/quendo05/rawflow/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/quendo05/rawflow?style=flat-square&labelColor=343b41"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
   <a href="https://github.com/quendo05/rawflow/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/quendo05/rawflow?style=flat-square&labelColor=343b41"></a>
