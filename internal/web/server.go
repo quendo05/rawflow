@@ -182,10 +182,11 @@ func (s *Server) withLang(next http.Handler) http.Handler {
 	})
 }
 
-// getIndex liefert die Seite mit Größe und Farben schon im <html>-Tag. Sonst
+// getIndex liefert die Seite mit Größe, Farben und Sprache schon im <html>-Tag. Sonst
 // stünde sie beim Start kurz in den Standardwerten da, bis app.js die
 // Einstellungen geladen hat – sichtbar als Aufblitzen. Nur bekannte Werte
-// landen im HTML.
+// landen im HTML. Auf Englisch ist auch der Text der Seite schon übersetzt, und
+// app.js bekommt die Übersetzungen für alles, was es selbst schreibt.
 func (s *Server) getIndex(w http.ResponseWriter, r *http.Request) {
 	page, err := staticFS.ReadFile("static/index.html")
 	if err != nil {
@@ -200,7 +201,15 @@ func (s *Server) getIndex(w http.ResponseWriter, r *http.Request) {
 	if z := uiZoom[c.UIScale]; z != "" {
 		attrs += ` style="zoom: ` + z + `"`
 	}
-	page = bytes.Replace(page, []byte(`<html lang="de">`), []byte(`<html lang="de"`+attrs+`>`), 1)
+	// Wie withLang, aber nur für diese Anfrage: Lädt gleichzeitig ein Fenster mit
+	// anderer Sprache, bekommt trotzdem jedes seine eigene Seite.
+	lang := i18n.Resolve(c.Language, r.Header.Get("Accept-Language"))
+	page = bytes.Replace(page, []byte(`<html lang="de">`), []byte(`<html lang="`+lang+`"`+attrs+`>`), 1)
+	if lang == i18n.English {
+		page = translatePage(page)
+		catalog, _ := json.Marshal(i18n.Catalog()) // escapt < und >: kein </script> im Text
+		page = bytes.Replace(page, []byte(`<script src="app.js">`), []byte(`<script>window.EN = `+string(catalog)+`;</script><script src="app.js">`), 1)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache") // Einstellungen können sich geändert haben
 	w.Write(page)

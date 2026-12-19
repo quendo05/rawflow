@@ -43,7 +43,10 @@ func Resolve(setting, acceptLanguage string) string {
 	}
 	first, _, _ := strings.Cut(acceptLanguage, ",")
 	if first = strings.TrimSpace(first); first == "" || first == "*" {
-		first = systemLanguage()
+		// RAWFLOW_LANG legt die Systemsprache fest, z. B. für Tests, die deutsche Meldungen prüfen.
+		if first = os.Getenv("RAWFLOW_LANG"); first == "" {
+			first = systemLanguage()
+		}
 	}
 	return of(first)
 }

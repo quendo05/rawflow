@@ -77,7 +77,7 @@ func TestCatalogComplete(t *testing.T) {
 }
 
 var (
-	goVerb = regexp.MustCompile(`%[-+# 0-9.]*[a-zA-Z%]`)
+	goVerb = regexp.MustCompile(`%[-+#0-9.]*[a-zA-Z%]`) // ohne Leerzeichen-Flag: "{0} % belegt"
 	jsArg  = regexp.MustCompile(`\{\d\}`)
 )
 
@@ -125,6 +125,18 @@ func TestResolve(t *testing.T) {
 	} {
 		if got := Resolve(c.setting, c.accept); got != c.want {
 			t.Errorf("Resolve(%q, %q) = %q, erwartet %q", c.setting, c.accept, got, c.want)
+		}
+	}
+	// RAWFLOW_LANG ersetzt nur die Systemsprache: Einstellung und Browser gehen vor.
+	for _, c := range []struct{ env, setting, accept, want string }{
+		{"en", "", "", English},
+		{"de", "", "", German},
+		{"en", "de", "", German},
+		{"en", "", "de-DE", German},
+	} {
+		t.Setenv("RAWFLOW_LANG", c.env)
+		if got := Resolve(c.setting, c.accept); got != c.want {
+			t.Errorf("RAWFLOW_LANG=%s: Resolve(%q, %q) = %q, erwartet %q", c.env, c.setting, c.accept, got, c.want)
 		}
 	}
 }

@@ -1,6 +1,23 @@
 // rawflow – Oberfläche. Bewusst ohne Framework: ein paar fetch-Aufrufe und DOM-Updates.
 const $ = (sel) => document.querySelector(sel);
 
+// --- Sprache ---
+// Auf Englisch liefert der Server die Seite schon übersetzt und dazu window.EN:
+// deutscher Text → englischer Text (internal/i18n/en.go). Geschrieben wird hier
+// weiter auf Deutsch, t() übersetzt; {0}, {1} … sind Platzhalter.
+const EN = window.EN || {};
+const LANG = document.documentElement.lang === 'en' ? 'en' : 'de';
+const LOCALE = LANG === 'en' ? 'en-US' : 'de-DE';
+const t = (de, ...a) => (EN[de] ?? de).replace(/\{(\d)\}/g, (m, i) => (i < a.length ? a[i] : m));
+const fmtNum = (n) => Number(n || 0).toLocaleString(LOCALE); // 1.834 bzw. 1,834
+// tn: ein Satz zu einer Anzahl, in Einzahl oder Mehrzahl; {0} ist die Zahl.
+const tn = (n, one, many, ...a) => t(n === 1 ? one : many, fmtNum(n), ...a);
+// plural: "3 Dateien". Auf Englisch steht das Paar als "Datei|Dateien" in der Tabelle.
+const plural = (n, one, many) => {
+  const [o, m] = (EN[`${one}|${many}`] ?? `${one}|${many}`).split('|');
+  return `${fmtNum(n)} ${n === 1 ? o : m}`;
+};
+
 // In der Desktop-App (Wails lädt die Seite von wails.localhost) stehen Icon und
 // Name schon in der Titelleiste – der Kopf zeigt dann nur die Tabs.
 if (location.hostname === 'wails.localhost') document.documentElement.classList.add('desktop');
@@ -32,7 +49,7 @@ async function api(path, body) {
 const fmtBytes = (n) => {
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n.toLocaleString('de-DE', { maximumFractionDigits: i ? 1 : 0, minimumFractionDigits: i ? 1 : 0 })} ${u[i]}`; // 15,7 GB
+  return `${n.toLocaleString(LOCALE, { maximumFractionDigits: i ? 1 : 0, minimumFractionDigits: i ? 1 : 0 })} ${u[i]}`; // 15,7 GB
 };
 // Ladezustände ohne Zucken: Die Anzeige ("Lese Karte …") kommt erst nach
 // LOADING_DELAY – was schneller fertig ist, wechselt direkt zum Ergebnis. Einmal
@@ -106,10 +123,10 @@ const LEVELS = { 'camera-year': 'Fujifilm X-T2\\2024', 'year-camera': '2024\\Fuj
 // Tagesordner, der Eventname ist optional; "2024-07 bzw. …": Tage ohne Event
 // landen im Monatsordner, Events bekommen ihren eigenen.
 const TEMPLATES = [
-  ['camera-year', 'month', 'Kamera \\ 2024'],
-  ['camera-year', 'day', 'Kamera \\ 2024'],
-  ['year-camera', 'month', '2024 \\ Kamera'],
-  ['year-camera', 'day', '2024 \\ Kamera'],
+  ['camera-year', 'month', t('Kamera \\ 2024')],
+  ['camera-year', 'day', t('Kamera \\ 2024')],
+  ['year-camera', 'month', t('2024 \\ Kamera')],
+  ['year-camera', 'day', t('2024 \\ Kamera')],
   ['year', 'month', '2024'],
   ['year', 'day', '2024'],
   ['year-month', 'day', '2024 \\ 2024-07'],
@@ -123,21 +140,21 @@ const pickedTemplate = () => {
   const [layout, grouping] = tplKey(...($('#settings').template.value || '|').split('|')).split('|');
   return { layout, grouping };
 };
-const tplPath = ([, grouping, levels]) => `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : '2024-07 bzw. 2024-07-13 Event'}`;
+const tplPath = ([, grouping, levels]) => `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : t('2024-07 bzw. 2024-07-13 Event')}`;
 
 // Vorlagen-Auswahl: eigene Liste statt <select>, wie bei Kamera und Karte – mit
 // Gruppen „Monatlich“/„Täglich“, Markierung unter der Maus und Pfeiltasten.
 // Der Wert steckt im versteckten Feld „template“ (zählt fürs Speichern/Verwerfen).
-const tplOrder = [...TEMPLATES.filter((t) => t[1] === 'month'), ...TEMPLATES.filter((t) => t[1] === 'day')];
-const tplValue = (t) => `${t[0]}|${t[1]}`;
+const tplOrder = [...TEMPLATES.filter((tp) => tp[1] === 'month'), ...TEMPLATES.filter((tp) => tp[1] === 'day')];
+const tplValue = (tp) => `${tp[0]}|${tp[1]}`;
 let tplActive = -1;
-$('#tpl-list').innerHTML = [['month', 'Monatlich'], ['day', 'Täglich']].map(([g, title]) =>
-  `<li class="group" role="presentation">${title}</li>` + tplOrder.map((t, i) => (t[1] !== g ? ''
-    : `<li role="option" id="tpl-${i}" data-i="${i}" aria-selected="false"><span class="ci-text">${esc(tplPath(t))}`
-    + `${i ? '' : '<span class="ci-sub">Standard</span>'}</span></li>`)).join('')).join('');
+$('#tpl-list').innerHTML = [['month', t('Monatlich')], ['day', t('Täglich')]].map(([g, title]) =>
+  `<li class="group" role="presentation">${title}</li>` + tplOrder.map((tp, i) => (tp[1] !== g ? ''
+    : `<li role="option" id="tpl-${i}" data-i="${i}" aria-selected="false"><span class="ci-text">${esc(tplPath(tp))}`
+    + `${i ? '' : `<span class="ci-sub">${t('Standard')}</span>`}</span></li>`)).join('')).join('');
 // setTemplate: zeigt die Vorlage an; mit notify zählt es als Änderung (wie ein <select>).
 function setTemplate(value, notify) {
-  const f = $('#settings'), i = Math.max(0, tplOrder.findIndex((t) => tplValue(t) === value));
+  const f = $('#settings'), i = Math.max(0, tplOrder.findIndex((tp) => tplValue(tp) === value));
   const changed = f.template.value !== tplValue(tplOrder[i]);
   f.template.value = tplValue(tplOrder[i]);
   $('#tpl-value').textContent = tplPath(tplOrder[i]);
@@ -154,7 +171,7 @@ function markTemplate() {
   $('#tpl-button').setAttribute('aria-activedescendant', tplActive >= 0 ? `tpl-${tplActive}` : '');
 }
 function openTemplates() {
-  tplActive = tplOrder.findIndex((t) => tplValue(t) === $('#settings').template.value);
+  tplActive = tplOrder.findIndex((tp) => tplValue(tp) === $('#settings').template.value);
   $('#tpl-list').hidden = false;
   $('#tpl-button').setAttribute('aria-expanded', 'true');
   markTemplate();
@@ -201,7 +218,7 @@ $('#tpl-button').addEventListener('keydown', (e) => {
 // Zeigt live, welche Ordner mit den aktuellen Einstellungen entstehen.
 function renderStructureExample() {
   const f = $('#settings');
-  const root = f.workDir.value.trim() || 'Arbeitsordner';
+  const root = f.workDir.value.trim() || t('Arbeitsordner');
   const tpl = pickedTemplate();
   const levels = LEVELS[tpl.layout];
   const photo = f.photoFolder.value.trim();
@@ -215,7 +232,7 @@ function renderStructureExample() {
     const photoFiles = videos && !video ? `${files}, ${videos}` : files;
     lines.push(photo ? `${photo}\\  ${photoFiles}` : photoFiles);
     if (videos && video) lines.push(`${video}\\  ${videos}`);
-    if (exp) lines.push(`${exp}\\  (leer, für Lightroom-Exporte)`);
+    if (exp) lines.push(`${exp}\\  ${t('(leer, für Lightroom-Exporte)')}`);
     return lines.map((l) => `    ${l}`);
   };
   const pad = (s, n) => s + ' '.repeat(Math.max(2, n - s.length));
@@ -223,9 +240,9 @@ function renderStructureExample() {
   const other = monthly ? '2024-07\\' : '2024-07-02\\';
   $('#structure-example').textContent = [
     `${root}\\${levels}\\`,
-    `  ${pad(event, 32)}← Event, benannt nach dem Starttag`,
+    `  ${pad(event, 32)}← ${t('Event, benannt nach dem Starttag')}`,
     ...content('DSCF1234.RAF, DSCF1234.JPG', 'DSCF1240.MOV'),
-    `  ${pad(other, 32)}← ${monthly ? 'alle Tage ohne Event im Juli' : 'ein Tag ohne Event'}`,
+    `  ${pad(other, 32)}← ${monthly ? t('alle Tage ohne Event im Juli') : t('ein Tag ohne Event')}`,
     ...content('DSCF1301.RAF, DSCF1301.JPG', ''),
   ].join('\n');
 }
@@ -240,9 +257,9 @@ function setSaveState(state, msg) {
   label.classList.toggle('error', state === 'error');
   label.classList.toggle('dirty', state === 'dirty');
   label.textContent = msg || {
-    clean: 'Alle Änderungen gespeichert.',
-    dirty: 'Ungespeicherte Änderungen',
-    saving: 'Speichere …',
+    clean: t('Alle Änderungen gespeichert.'),
+    dirty: t('Ungespeicherte Änderungen'),
+    saving: t('Speichere …'),
   }[state];
   $('#save').disabled = state !== 'dirty' && state !== 'error';
   $('#discard').disabled = $('#save').disabled;
@@ -265,10 +282,10 @@ function cameraRow(model, name) {
   row.className = 'cam-row';
   // Das Modell kommt aus der Liste oder von der Karte und muss exakt stimmen – nur der Ordnername ist frei.
   row.innerHTML = `<div class="cam-pair">
-      <input class="cam-model" value="${esc(model)}" readonly tabindex="-1" aria-label="EXIF-Modell" title="EXIF-Modell, wie es in den Fotos steht">
-      <input class="cam-name" value="${esc(name)}" placeholder="z. B. Fujifilm X-T2" aria-label="Ordnername für ${esc(model)}">
+      <input class="cam-model" value="${esc(model)}" readonly tabindex="-1" aria-label="${t('EXIF-Modell')}" title="${t('EXIF-Modell, wie es in den Fotos steht')}">
+      <input class="cam-name" value="${esc(name)}" placeholder="${t('z. B. Fujifilm X-T2')}" aria-label="${t('Ordnername für {0}', esc(model))}">
     </div>
-    <button type="button" class="icon-btn danger" data-tip="Entfernen" aria-label="${esc(model)} entfernen">${ICON_TRASH}</button>`;
+    <button type="button" class="icon-btn danger" data-tip="${t('Entfernen')}" aria-label="${t('{0} entfernen', esc(model))}">${ICON_TRASH}</button>`;
   row.querySelector('button').onclick = () => { row.remove(); updateCamerasEmpty(); markDirty(); };
   $('#cam-rows').append(row);
   updateCamerasEmpty();
@@ -294,9 +311,12 @@ const applyScale = (v) => { document.documentElement.style.zoom = UI_SCALE[known
 // Farben: "system" (gespeichert als "") folgt dem Betriebssystem, sonst fest hell oder dunkel.
 const knownTheme = (v) => (v === 'light' || v === 'dark' ? v : 'system');
 const applyTheme = (v) => {
-  const t = knownTheme(v);
-  if (t === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  const theme = knownTheme(v);
+  if (theme === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
 };
+// Sprache: "system" (gespeichert als "") wie das Betriebssystem bzw. der Browser.
+// Umgestellt wird erst nach dem Speichern – die Seite lädt dann neu.
+const knownLang = (v) => (v === 'de' || v === 'en' ? v : 'system');
 $('#settings').addEventListener('change', (e) => {
   if (e.target.name === 'uiScale') applyScale(e.target.value);
   if (e.target.name === 'theme') applyTheme(e.target.value);
@@ -310,6 +330,7 @@ function fillSettings() {
   applyScale(f.uiScale.value);
   f.theme.value = knownTheme(config.theme);
   applyTheme(f.theme.value);
+  f.language.value = knownLang(config.language);
   for (const k of ['source', 'workDir', 'archiveDir', 'photoFolder', 'videoFolder', 'exportFolder']) f[k].value = config[k] ?? '';
   f.nasSync.checked = config.nasSync !== false;
   f.archiveDir.disabled = f.deletePreselect.disabled = !f.nasSync.checked;
@@ -353,16 +374,16 @@ async function checkNAS(immediate = false) {
   $('#nas-check').hidden = !dir;
   if (!dir) {
     $('#nas-when').textContent = '';
-    status.textContent = 'Noch kein NAS-Ordner eingestellt.';
+    status.textContent = t('Noch kein NAS-Ordner eingestellt.');
     $('#nas-settings').hidden = false;
-    $('#nas-settings').textContent = 'NAS-Ordner in den Einstellungen festlegen';
+    $('#nas-settings').textContent = t('NAS-Ordner in den Einstellungen festlegen');
     return;
   }
   setBusy($('#nas-check'), true);
   const done = showLoading(() => {
     if (seq !== nasCheckSeq) return; // eine neuere Prüfung hat schon übernommen
     status.className = 'nas-status loading';
-    status.textContent = 'Prüfe NAS …';
+    status.textContent = t('Prüfe NAS …');
     $('#nas-when').textContent = '';
     $('#nas-settings').hidden = true;
     $('#nas-check').disabled = true;
@@ -376,7 +397,7 @@ async function checkNAS(immediate = false) {
   setBusy($('#nas-check'), false);
   $('#nas-check').disabled = false;
   status.className = 'nas-status';
-  $('#nas-when').textContent = `geprüft um ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
+  $('#nas-when').textContent = t('geprüft um {0}', new Date().toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }));
   status.classList.add(res.ok ? (res.foreign?.length ? 'warn' : 'ok') : 'error');
   // Fast gleich heißende Kameraordner zuerst: Das ist kein fremder Ordner, nur
   // eine andere Schreibweise. Lösen lässt es sich nur auf dem NAS – den Namen der
@@ -385,15 +406,15 @@ async function checkNAS(immediate = false) {
   const others = (res.foreign || []).filter((n) => !res.lookalike?.[n]);
   if (!res.ok) status.textContent = res.error;
   else if (alike.length) {
-    status.textContent = alike.map(([found, want]) => `Auf dem NAS heißt der Kameraordner „${found}“, bei dir „${want}“.`).join(' ')
-      + ` Der Sync würde daneben einen zweiten Ordner anlegen. Benenne den Ordner auf dem NAS im Explorer um, damit beide gleich heißen, und prüf dann erneut.`
-      + (others.length ? ` Außerdem liegt hier: ${shortList(others)}.` : '');
+    status.textContent = alike.map(([found, want]) => t('Auf dem NAS heißt der Kameraordner „{0}“, bei dir „{1}“.', found, want)).join(' ')
+      + ' ' + t('Der Sync würde daneben einen zweiten Ordner anlegen. Benenne den Ordner auf dem NAS im Explorer um, damit beide gleich heißen, und prüf dann erneut.')
+      + (others.length ? ' ' + t('Außerdem liegt hier: {0}.', shortList(others)) : '');
   } else if (others.length) {
-    status.textContent = `NAS erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: ${shortList(others)}. Ist das wirklich dein eigener Ordner?`;
-  } else status.textContent = 'NAS erreichbar – rawflow darf dort schreiben.';
+    status.textContent = t('NAS erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: {0}. Ist das wirklich dein eigener Ordner?', shortList(others));
+  } else status.textContent = t('NAS erreichbar – rawflow darf dort schreiben.');
   // Bei falschem Pfad oder fremden Ordnern direkt zur Einstellung – nicht bei
   // bloß anders geschriebenen Kameraordnern, die löst die Einstellung nicht.
-  $('#nas-settings').textContent = 'NAS-Ordner in den Einstellungen ändern';
+  $('#nas-settings').textContent = t('NAS-Ordner in den Einstellungen ändern');
   $('#nas-settings').hidden = res.ok && !others.length;
 }
 $('#nas-settings').onclick = () => {
@@ -403,13 +424,13 @@ $('#nas-settings').onclick = () => {
 // "Papa, Backup, Musik, Filme, Scans und 12 weitere"
 function shortList(names, max = 5) {
   const head = names.slice(0, max).join(', ');
-  return names.length > max ? `${head} und ${names.length - max} weitere` : head;
+  return names.length > max ? t('{0} und {1} weitere', head, fmtNum(names.length - max)) : head;
 }
 $('#nas-check').onclick = () => { if (!isBusy($('#nas-check'))) checkNAS(true); };
 
 // --- Sync-Vorschau ---
 // Läuft nur auf Knopfdruck: Bei vielen Ordnern übers Netz dauert das Durchlaufen.
-const ACTION_LABEL = { kopieren: 'kopieren', ersetzen: 'ersetzen', verschieben: 'verschieben', doppelt: 'schon da' };
+const ACTION_LABEL = { kopieren: t('kopieren'), ersetzen: t('ersetzen'), verschieben: t('verschieben'), doppelt: t('schon da') };
 let syncSeq = 0;
 let syncView = 0; // Nummer der Vorschau – die Vorschaubilder gehen nur per Nummer
 let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste erst beim Aufklappen
@@ -434,7 +455,7 @@ async function previewSync(keep = null) {
     shown = true;
     btn.disabled = true;
     status.className = 'sync-status loading';
-    status.textContent = 'Vergleiche Arbeitsordner und NAS …';
+    status.textContent = t('Vergleiche Arbeitsordner und NAS …');
     list.hidden = true;
     $('#sync-actions').hidden = true;
     $('#delete-panel').hidden = true;
@@ -449,20 +470,21 @@ async function previewSync(keep = null) {
     while (!res.done) {
       if (res.progress && shown && seq === syncSeq) {
         const { local, nas } = res.progress;
-        status.textContent = `Vergleiche Arbeitsordner und NAS … ${plural(local, 'Ordner', 'Ordner')} lokal`
-          + (nas ? `, ${nas.toLocaleString('de-DE')} auf dem NAS gelesen` : ' gelesen');
+        status.textContent = nas
+          ? t('Vergleiche Arbeitsordner und NAS … {0} lokal, {1} auf dem NAS gelesen', plural(local, 'Ordner', 'Ordner'), fmtNum(nas))
+          : t('Vergleiche Arbeitsordner und NAS … {0} lokal gelesen', plural(local, 'Ordner', 'Ordner'));
       }
       await new Promise((r) => setTimeout(r, 250));
       res = await api('/api/archive/preview/status');
-      if (!res.job) throw new Error('rawflow wurde neu gestartet – nochmal berechnen.');
-      if (res.job !== job) throw new Error('Inzwischen wurde neu berechnet (anderes Fenster?) – nochmal versuchen.');
+      if (!res.job) throw new Error(t('rawflow wurde neu gestartet – nochmal berechnen.'));
+      if (res.job !== job) throw new Error(t('Inzwischen wurde neu berechnet (anderes Fenster?) – nochmal versuchen.'));
     }
   } catch (err) { res = { error: err.message }; }
   await done();
   if (seq !== syncSeq) return;
   setBusy(btn, false);
   btn.disabled = !!syncTimer; // während eines Syncs bleibt er gesperrt
-  btn.textContent = 'Neu berechnen';
+  btn.textContent = t('Neu berechnen');
   status.className = 'sync-status';
   list.hidden = true;
   $('#sync-actions').hidden = true;
@@ -474,25 +496,28 @@ async function previewSync(keep = null) {
     return;
   }
   // "3 Dateien kopieren, 1 ersetzen" – das Substantiv nur beim ersten Teil.
-  const parts = [[res.copy, 'kopieren'], [res.replace, 'ersetzen'], [res.move, 'verschieben']]
-    .filter(([n]) => n)
-    .map(([n, verb], i) => `${i ? n.toLocaleString('de-DE') : plural(n, 'Datei', 'Dateien')} ${verb}`);
-  const time = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const files = (n) => (parts.length ? fmtNum(n) : plural(n, 'Datei', 'Dateien'));
+  const parts = [];
+  if (res.copy) parts.push(t('{0} kopieren', files(res.copy)));
+  if (res.replace) parts.push(t('{0} ersetzen', files(res.replace)));
+  if (res.move) parts.push(t('{0} verschieben', files(res.move)));
+  const time = t('(Stand {0})', new Date().toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }));
   const dupes = res.duplicate
-    ? `${plural(res.duplicate, 'Datei liegt', 'Dateien liegen')} schon an anderer Stelle auf dem NAS und ${res.duplicate === 1 ? 'wird' : 'werden'} nicht nochmal kopiert`
+    ? tn(res.duplicate, '{0} Datei liegt schon an anderer Stelle auf dem NAS und wird nicht nochmal kopiert',
+      '{0} Dateien liegen schon an anderer Stelle auf dem NAS und werden nicht nochmal kopiert')
     : '';
   if (!parts.length && !dupes) {
     status.classList.add('ok');
-    status.textContent = `Alles schon auf dem NAS – ${plural(res.localFolders || 0, 'Ordner', 'Ordner')}, `
-      + `${plural(res.localFiles || 0, 'Datei', 'Dateien')}, ${fmtBytes(res.localBytes || 0)}. (Stand ${time})`;
+    status.textContent = `${t('Alles schon auf dem NAS – {0}, {1}, {2}.', plural(res.localFolders || 0, 'Ordner', 'Ordner'),
+      plural(res.localFiles || 0, 'Datei', 'Dateien'), fmtBytes(res.localBytes || 0))} ${time}`;
   } else if (!parts.length) {
-    status.innerHTML = `<strong>Nichts zu kopieren.</strong> ${esc(dupes)}. <span class="muted">(Stand ${time})</span>`;
+    status.innerHTML = `<strong>${t('Nichts zu kopieren.')}</strong> ${esc(dupes)}. <span class="muted">${time}</span>`;
   } else {
     // "würde": Es ist eine Vorschau, übertragen ist noch nichts.
-    status.innerHTML = `Der Sync würde <strong>${esc(parts.join(', '))}</strong>`
+    status.innerHTML = t('Der Sync würde {0}', `<strong>${esc(parts.join(', '))}</strong>`)
       + (res.bytes ? ` (${fmtBytes(res.bytes)})` : '') + '.'
       + (dupes ? ` ${esc(dupes)}.` : '')
-      + ` <span class="muted">(Stand ${time})</span>`;
+      + ` <span class="muted">${time}</span>`;
   }
   // Nummern für die Vorschaubilder: der Reihe nach über alle Änderungen, wie der Server sie zählt.
   let ti = 0;
@@ -513,12 +538,12 @@ function renderSyncFolders(folders, keep = null) {
   syncTodo = todo;
   syncSame = same.map((f) => f.folder);
   const picked = (f) => !keep || keep.has(f.folder.toLowerCase());
-  let html = todo.length > 1 ? '<label class="check sync-all"><input type="checkbox" id="sync-all" class="sync-pick"> Alle Ordner</label>' : '';
+  let html = todo.length > 1 ? `<label class="check sync-all"><input type="checkbox" id="sync-all" class="sync-pick"> ${t('Alle Ordner')}</label>` : '';
   html += todo.map((f, i) => syncFolderRow(f, i, picked(f))).join('');
   const rest = [];
-  if (same.length) rest.push(`${plural(same.length, 'Ordner ist', 'Ordner sind')} schon gleich`);
-  if (onlyNAS.length) rest.push(`${plural(onlyNAS.length, 'Ordner liegt', 'Ordner liegen')} nur auf dem NAS`);
-  if (keptFiles) rest.push(`${plural(keptFiles, 'Datei', 'Dateien')} nur auf dem NAS – ${keptFiles === 1 ? 'bleibt' : 'bleiben'}, gelöscht wird nichts`);
+  if (same.length) rest.push(tn(same.length, '{0} Ordner ist schon gleich', '{0} Ordner sind schon gleich'));
+  if (onlyNAS.length) rest.push(tn(onlyNAS.length, '{0} Ordner liegt nur auf dem NAS', '{0} Ordner liegen nur auf dem NAS'));
+  if (keptFiles) rest.push(tn(keptFiles, '{0} Datei nur auf dem NAS – bleibt, gelöscht wird nichts', '{0} Dateien nur auf dem NAS – bleiben, gelöscht wird nichts'));
   if (rest.length) html += `<p class="sync-rest muted">${esc(rest.join(' · '))}</p>`;
   list.innerHTML = html;
   list.hidden = !html;
@@ -541,7 +566,7 @@ function updateSyncSelection() {
   // Dateien, die der Sync anfasst – ohne die, die schon woanders auf dem NAS liegen.
   const files = picked.reduce((n, f) => n + f.changes.filter((c) => c.action !== 'doppelt').length, 0);
   const parts = [];
-  if (picked.length < syncTodo.length) parts.push(`${picked.length.toLocaleString('de-DE')} von ${plural(syncTodo.length, 'Ordner', 'Ordnern')} ausgewählt`);
+  if (picked.length < syncTodo.length) parts.push(t('{0} von {1} ausgewählt', fmtNum(picked.length), plural(syncTodo.length, 'Ordner', 'Ordnern')));
   if (files) parts.push(plural(files, 'Datei', 'Dateien'));
   if (bytes) parts.push(fmtBytes(bytes));
   $('#sync-selection').textContent = parts.join(' · ');
@@ -571,9 +596,9 @@ $('#sync-start').onclick = async () => {
     .filter((g) => g.files.length);
   const replace = groups.flatMap((g) => g.files);
   if (replace.length && !(await confirmDialog({
-    text: `Bist du sicher, dass du ${plural(replace.length, 'Datei', 'Dateien')} auf dem NAS ersetzen willst? Die Version auf dem NAS wird durch deine lokale überschrieben.`,
+    text: t('Bist du sicher, dass du {0} auf dem NAS ersetzen willst? Die Version auf dem NAS wird durch deine lokale überschrieben.', plural(replace.length, 'Datei', 'Dateien')),
     groups,
-    ok: replace.length === 1 ? 'Datei ersetzen' : `${replace.length.toLocaleString('de-DE')} Dateien ersetzen`,
+    ok: tn(replace.length, 'Datei ersetzen', '{0} Dateien ersetzen'),
   }))) return;
   if (syncTimer) return; // inzwischen anderswo gestartet
   syncPicked = new Set(picked.map((f) => f.folder.toLowerCase()));
@@ -613,32 +638,32 @@ function renderDelete(res) {
   delFiles.forEach((d, i) => {
     const gk = [d.folder, d.nasFolder, !!d.emptied].join('|').toLowerCase();
     if (!groups.has(gk)) groups.set(gk, { folder: d.folder, was: renamedFrom(d), emptied: !!d.emptied, whole: !!d.folderEmpty, subs: new Set(), files: [] });
-    if (d.emptied) groups.get(gk).subs.add(emptiedSub(d) || 'Ordner');
+    if (d.emptied) groups.get(gk).subs.add(emptiedSub(d) || t('Ordner'));
     groups.get(gk).files.push({ ...d, i });
   });
   for (const g of groups.values()) g.shots = groupShots(g.files, (d) => d.path.slice(d.nasFolder.length + 1));
   delTotal = [...groups.values()].reduce((n, g) => n + g.shots.length, 0);
   const pre = !!config?.deletePreselect;
-  let html = groups.size + (empty.length ? 1 : 0) > 1 ? '<label class="check sync-all"><input type="checkbox" id="delete-all"> Alle</label>' : '';
+  let html = groups.size + (empty.length ? 1 : 0) > 1 ? `<label class="check sync-all"><input type="checkbox" id="delete-all"> ${t('Alle')}</label>` : '';
   for (const g of [...groups.values()].sort((a, b) => a.emptied - b.emptied)) {
     const parts = g.folder.split(/[\\/]/);
     const bytes = g.files.reduce((n, f) => n + f.size, 0);
     html += `<div class="delete-group"><label class="check delete-head"><input type="checkbox" class="del-pick-folder">
       <span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong>
-      ${g.was ? `<span class="muted">liegt auf dem NAS noch in ${esc(g.was)}</span>` : ''}
+      ${g.was ? `<span class="muted">${t('liegt auf dem NAS noch in {0}', esc(g.was))}</span>` : ''}
       ${g.emptied ? `<span class="badge warn" title="${g.whole
-        ? 'Lokal liegt in diesem Ordner nichts mehr. Ist er nach dem Löschen auch auf dem NAS leer, entfernt rawflow ihn auf beiden Seiten.'
-        : `Lokal liegt in ${esc([...g.subs].join(', '))} nichts mehr.`} Hast du die Fotos nur woandershin verschoben, lass sie stehen.">${g.whole ? 'lokal alles gelöscht' : `lokal alles aus ${esc([...g.subs].join(', '))} gelöscht`}</span>` : ''}
+        ? t('Lokal liegt in diesem Ordner nichts mehr. Ist er nach dem Löschen auch auf dem NAS leer, entfernt rawflow ihn auf beiden Seiten.')
+        : t('Lokal liegt in {0} nichts mehr.', esc([...g.subs].join(', ')))} ${t('Hast du die Fotos nur woandershin verschoben, lass sie stehen.')}">${g.whole ? t('lokal alles gelöscht') : t('lokal alles aus {0} gelöscht', esc([...g.subs].join(', ')))}</span>` : ''}
       <span class="meta">${plural(g.shots.length, 'Foto', 'Fotos')} · ${fmtBytes(bytes)}</span></label><div class="thumbs">`;
     for (const s of g.shots) {
       // Liegt im selben Ordner noch eine Datei mit dem Namen (verschoben + bearbeitet?): nie vorab anhaken.
       const elsewhere = s.files.find((f) => f.elsewhere)?.elsewhere;
       const title = s.files.map((f) => `${f.path} · ${fmtBytes(f.size)}`).join('\n')
-        + (elsewhere ? `\nIm selben Ordner liegt lokal noch ${elsewhere}` : '');
+        + (elsewhere ? '\n' + t('Im selben Ordner liegt lokal noch {0}', elsewhere) : '');
       html += tileHTML(s, s.img && `/api/archive/thumb?p=${delPreview}&i=${s.img.i}`, {
         tag: 'label', cls: ' del-tile', title,
-        before: `<input type="checkbox" class="del-pick" data-i="${s.files.map((f) => f.i).join(',')}"${pre && !elsewhere && !g.emptied ? ' checked' : ''} aria-label="${esc(s.base)} löschen">`,
-        after: elsewhere ? '<span class="tile-badge warn">noch lokal?</span>' : '',
+        before: `<input type="checkbox" class="del-pick" data-i="${s.files.map((f) => f.i).join(',')}"${pre && !elsewhere && !g.emptied ? ' checked' : ''} aria-label="${t('{0} löschen', esc(s.base))}">`,
+        after: elsewhere ? `<span class="tile-badge warn">${t('noch lokal?')}</span>` : '',
       });
     }
     html += '</div></div>';
@@ -649,7 +674,7 @@ function renderDelete(res) {
       return `<li><label class="check"><input type="checkbox" class="del-pick-empty" data-folder="${esc(f)}"${pre ? ' checked' : ''}>
         <span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong></label></li>`;
     };
-    html += `<div class="delete-group"><div class="delete-head"><strong>Leere Ordner auf dem NAS</strong><span class="meta">lokal nicht mehr da</span></div>
+    html += `<div class="delete-group"><div class="delete-head"><strong>${t('Leere Ordner auf dem NAS')}</strong><span class="meta">${t('lokal nicht mehr da')}</span></div>
       <ul class="delete-empty">${empty.map(row).join('')}</ul></div>`;
   }
   const list = $('#delete-list');
@@ -659,9 +684,9 @@ function renderDelete(res) {
   $('#delete-actions').hidden = !html;
   const intro = $('#delete-intro');
   intro.className = 'sync-status'; // auch "Nichts zu löschen" neutral – das ist eine Auskunft, kein Erfolg
-  intro.textContent = delTotal ? 'Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.'
-    : html ? 'Diese Ordner sind auf dem NAS leer und lokal nicht mehr da.'
-    : 'Nichts zu löschen – alles, was der Sync aufs NAS gebracht hat, liegt lokal noch.';
+  intro.textContent = delTotal ? t('Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.')
+    : html ? t('Diese Ordner sind auf dem NAS leer und lokal nicht mehr da.')
+    : t('Nichts zu löschen – alles, was der Sync aufs NAS gebracht hat, liegt lokal noch.');
   intro.hidden = !html && !!res.deleteBlocked; // gesperrt: Das sagt die Box darunter
   updateDeleteSelection();
 }
@@ -675,13 +700,13 @@ function renderFree(res) {
   freeFolders = res.free || [];
   const open = freeFolders.filter((f) => !f.blocked);
   $('#free-panel').hidden = false;
-  let html = open.length > 1 ? '<label class="check sync-all"><input type="checkbox" id="free-all"> Alle</label>' : '';
+  let html = open.length > 1 ? `<label class="check sync-all"><input type="checkbox" id="free-all"> ${t('Alle')}</label>` : '';
   for (const [i, f] of freeFolders.entries()) {
     const parts = f.folder.split(/[\\/]/);
     const meta = `<span class="meta">${plural(f.files, 'Datei', 'Dateien')} · ${fmtBytes(f.bytes)}</span>`;
     const name = `<span class="crumb muted">${esc(parts.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(parts.at(-1))}</strong>`;
     html += f.blocked
-      ? `<div class="delete-head free-row blocked" title="Bleibt: ${esc(f.blocked)}"><input type="checkbox" disabled aria-label="gesperrt"> ${name}
+      ? `<div class="delete-head free-row blocked" title="${t('Bleibt: {0}', esc(f.blocked))}"><input type="checkbox" disabled aria-label="${t('gesperrt')}"> ${name}
           <span class="reason">${esc(f.blocked)}</span>${meta}</div>`
       : `<label class="check delete-head free-row"><input type="checkbox" class="free-pick" data-i="${i}"> ${name}${meta}</label>`;
   }
@@ -692,8 +717,8 @@ function renderFree(res) {
   const intro = $('#free-intro');
   intro.className = 'sync-status';
   intro.textContent = freeFolders.length
-    ? 'Diese Ordner liegen komplett auf dem NAS. Lokal löschen schafft Platz – auf dem NAS bleiben sie.'
-    : res.freeBlocked || res.deleteBlocked || 'Noch nichts – sobald ein Ordner komplett auf dem NAS liegt, kannst du ihn hier lokal löschen.';
+    ? t('Diese Ordner liegen komplett auf dem NAS. Lokal löschen schafft Platz – auf dem NAS bleiben sie.')
+    : res.freeBlocked || res.deleteBlocked || t('Noch nichts – sobald ein Ordner komplett auf dem NAS liegt, kannst du ihn hier lokal löschen.');
   updateFreeSelection();
 }
 
@@ -708,9 +733,9 @@ function updateFreeSelection() {
     all.indeterminate = picked.length > 0 && picked.length < boxes.length;
   }
   const bytes = picked.reduce((n, f) => n + f.bytes, 0);
-  $('#free-selection').textContent = picked.length ? `${plural(picked.length, 'Ordner', 'Ordner')} · ${fmtBytes(bytes)} frei` : '';
+  $('#free-selection').textContent = picked.length ? t('{0} · {1} frei', plural(picked.length, 'Ordner', 'Ordner'), fmtBytes(bytes)) : '';
   const btn = $('#free-start');
-  btn.textContent = picked.length ? `${plural(picked.length, 'Ordner', 'Ordner')} lokal löschen` : 'Lokal löschen';
+  btn.textContent = picked.length ? t('{0} lokal löschen', plural(picked.length, 'Ordner', 'Ordner')) : t('Lokal löschen');
   btn.disabled = !picked.length || !!syncTimer;
 }
 
@@ -723,11 +748,13 @@ $('#free-start').onclick = async () => {
   const picked = pickedFree();
   if (!picked.length || syncTimer || isBusy($('#sync-preview'))) return;
   const bytes = picked.reduce((n, f) => n + f.bytes, 0);
-  const text = `${plural(picked.length, 'Ordner', 'Ordner')} (${fmtBytes(bytes)}) lokal endgültig löschen? `
-    + 'Vorher liest rawflow jede Datei lokal und auf dem NAS und prüft sie per SHA-256 – passt etwas nicht, bleibt der Ordner. '
-    + 'Danach liegen die Fotos nur noch auf dem NAS; ohne Snapshot dort gibt es keine zweite Kopie. '
-    + (picked.length === 1 ? 'Lightroom zeigt ihn danach als fehlend, bis du ihn dort entfernst.' : 'Lightroom zeigt sie danach als fehlend, bis du sie dort entfernst.');
-  const groups = [{ folder: 'Lokal löschen', files: picked.map((f) => f.folder) }];
+  const text = [
+    t('{0} ({1}) lokal endgültig löschen?', plural(picked.length, 'Ordner', 'Ordner'), fmtBytes(bytes)),
+    t('Vorher liest rawflow jede Datei lokal und auf dem NAS und prüft sie per SHA-256 – passt etwas nicht, bleibt der Ordner.'),
+    t('Danach liegen die Fotos nur noch auf dem NAS; ohne Snapshot dort gibt es keine zweite Kopie.'),
+    picked.length === 1 ? t('Lightroom zeigt ihn danach als fehlend, bis du ihn dort entfernst.') : t('Lightroom zeigt sie danach als fehlend, bis du sie dort entfernst.'),
+  ].join(' ');
+  const groups = [{ folder: t('Lokal löschen'), files: picked.map((f) => f.folder) }];
   if (!(await confirmDialog({ text, groups, ok: $('#free-start').textContent }))) return;
   if (syncTimer) return;
   syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // Sync-Auswahl bleibt danach stehen
@@ -777,12 +804,12 @@ function updateDeleteSelection() {
   const { files, folders } = pickedDelete();
   const shots = list.querySelectorAll('.del-pick:checked').length;
   const parts = [];
-  if (delTotal) parts.push(`${shots.toLocaleString('de-DE')} von ${plural(delTotal, 'Foto', 'Fotos')} ausgewählt`);
+  if (delTotal) parts.push(t('{0} von {1} ausgewählt', fmtNum(shots), plural(delTotal, 'Foto', 'Fotos')));
   if (files.length) parts.push(`${plural(files.length, 'Datei', 'Dateien')} · ${fmtBytes(files.reduce((n, f) => n + f.size, 0))}`);
   if (folders.length) parts.push(plural(folders.length, 'leerer Ordner', 'leere Ordner'));
   $('#delete-selection').textContent = parts.join(' · ');
   const btn = $('#delete-start');
-  btn.textContent = files.length ? `${plural(files.length, 'Datei', 'Dateien')} löschen` : folders.length ? 'Ordner entfernen' : 'Löschen';
+  btn.textContent = files.length ? t('{0} löschen', plural(files.length, 'Datei', 'Dateien')) : folders.length ? t('Ordner entfernen') : t('Löschen');
   btn.disabled = (!files.length && !folders.length) || !!syncTimer;
 }
 
@@ -798,18 +825,18 @@ $('#delete-start').onclick = async () => {
   if ((!files.length && !folders.length) || syncTimer || isBusy($('#sync-preview'))) return;
   const byFolder = new Map();
   for (const d of files) {
-    const name = d.nasFolder.split(/[\\/]/).at(-1) + (renamedFrom(d) ? ` (lokal jetzt ${d.folder.split(/[\\/]/).at(-1)})` : '')
-      + (d.folderEmpty ? ' – lokal alles gelöscht' : d.emptied ? ` – lokal alles aus ${emptiedSub(d)} gelöscht` : '');
+    const name = d.nasFolder.split(/[\\/]/).at(-1) + (renamedFrom(d) ? ' ' + t('(lokal jetzt {0})', d.folder.split(/[\\/]/).at(-1)) : '')
+      + (d.folderEmpty ? ' – ' + t('lokal alles gelöscht') : d.emptied ? ' – ' + t('lokal alles aus {0} gelöscht', emptiedSub(d)) : '');
     if (!byFolder.has(name)) byFolder.set(name, []);
     byFolder.get(name).push(d.path.split(/[\\/]/).slice(-2).join('\\')); // RAW\DSCF0001.RAF
   }
   const groups = [...byFolder].map(([folder, list]) => ({ folder, files: list }));
-  if (folders.length) groups.push({ folder: 'Leere Ordner', files: folders });
+  if (folders.length) groups.push({ folder: t('Leere Ordner'), files: folders });
   let text = files.length
-    ? `Bist du sicher, dass du ${plural(files.length, 'Datei', 'Dateien')} auf dem NAS löschen willst?`
-    : `${plural(folders.length, 'Leeren Ordner', 'Leere Ordner')} auf dem NAS entfernen?`;
-  if (files.length && folders.length) text += ` Dazu ${plural(folders.length, 'leerer Ordner', 'leere Ordner')}.`;
-  if (files.length) text += ' Ohne Snapshot auf dem NAS ist das endgültig – rawflow hat keinen Papierkorb.';
+    ? t('Bist du sicher, dass du {0} auf dem NAS löschen willst?', plural(files.length, 'Datei', 'Dateien'))
+    : t('{0} auf dem NAS entfernen?', plural(folders.length, 'Leeren Ordner', 'Leere Ordner'));
+  if (files.length && folders.length) text += ' ' + t('Dazu {0}.', plural(folders.length, 'leerer Ordner', 'leere Ordner'));
+  if (files.length) text += ' ' + t('Ohne Snapshot auf dem NAS ist das endgültig – rawflow hat keinen Papierkorb.');
   // Lokal ausgeräumt: ganze Ordner (verschwinden danach auf beiden Seiten) und einzelne Unterordner.
   const names = (list) => [...new Map(list.map((n) => [n.toLowerCase(), n])).values()];
   // Ganz weg nur, wenn alle Vorschläge des Ordners angehakt sind – sonst bleibt er.
@@ -819,13 +846,13 @@ $('#delete-start').onclick = async () => {
   const whole = names(files.filter((d) => d.folderEmpty && all(d)).map(base));
   const part = names(files.filter((d) => d.emptied && !(d.folderEmpty && all(d))).map((d) => [base(d), emptiedSub(d)].filter(Boolean).join('\\')));
   if (whole.length) {
-    text += whole.length === 1
-      ? ` „${whole[0]}“ ist lokal leer – ist er danach auch auf dem NAS leer, entfernt rawflow ihn auf beiden Seiten.`
-      : ` ${whole.length} Ordner sind lokal leer – sind sie danach auch auf dem NAS leer, entfernt rawflow sie auf beiden Seiten.`;
+    text += ' ' + (whole.length === 1
+      ? t('„{0}“ ist lokal leer – ist er danach auch auf dem NAS leer, entfernt rawflow ihn auf beiden Seiten.', whole[0])
+      : t('{0} Ordner sind lokal leer – sind sie danach auch auf dem NAS leer, entfernt rawflow sie auf beiden Seiten.', fmtNum(whole.length)));
   }
-  if (part.length) text += part.length === 1 ? ` In „${part[0]}“ ist lokal nichts mehr.` : ` In ${part.length} Ordnern ist lokal nichts mehr.`;
-  if (whole.length || part.length) text += ' Hast du Fotos nur woandershin verschoben, brich lieber ab.';
-  if (files.length >= 50) text += ' Das sind viele: Prüf lieber nochmal, ob du lokal wirklich so viel aussortiert hast.';
+  if (part.length) text += ' ' + (part.length === 1 ? t('In „{0}“ ist lokal nichts mehr.', part[0]) : t('In {0} Ordnern ist lokal nichts mehr.', fmtNum(part.length)));
+  if (whole.length || part.length) text += ' ' + t('Hast du Fotos nur woandershin verschoben, brich lieber ab.');
+  if (files.length >= 50) text += ' ' + t('Das sind viele: Prüf lieber nochmal, ob du lokal wirklich so viel aussortiert hast.');
   if (!(await confirmDialog({ text, groups, ok: $('#delete-start').textContent }))) return;
   if (syncTimer) return;
   syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // Sync-Auswahl bleibt danach stehen
@@ -846,13 +873,13 @@ $('#delete-start').onclick = async () => {
 function followSync(mode = 'sync') {
   $('#sync-progress').hidden = false;
   $('#sync-progress').className = 'panel job';
-  $('#sync-progress-title').textContent = { sync: 'Sync läuft', delete: 'Löschen läuft', free: 'Prüfen und lokal löschen läuft' }[mode];
+  $('#sync-progress-title').textContent = { sync: t('Sync läuft'), delete: t('Löschen läuft'), free: t('Prüfen und lokal löschen läuft') }[mode];
   // Wie bei "Jetzt prüfen": Der Spinner kommt sofort und bleibt mindestens LOADING_MIN.
   syncShown = showLoading(() => $('#sync-progress-title').classList.add('loading'), true);
   syncEnding = false;
   $('#sync-cancel').hidden = false;
   $('#sync-cancel').disabled = false;
-  $('#sync-cancel').textContent = 'Abbrechen';
+  $('#sync-cancel').textContent = t('Abbrechen');
   $('#sync-preview').disabled = true;
   $('#sync-start').disabled = true;
   $('#delete-start').disabled = true;
@@ -864,7 +891,7 @@ function followSync(mode = 'sync') {
 }
 $('#sync-cancel').onclick = () => {
   $('#sync-cancel').disabled = true;
-  $('#sync-cancel').textContent = 'Wird abgebrochen …';
+  $('#sync-cancel').textContent = t('Wird abgebrochen …');
   api('/api/archive/sync/cancel', {});
 };
 
@@ -874,7 +901,7 @@ async function pollSync() {
   if (!syncTimer) return; // eine verspätete Antwort, das Ergebnis steht schon da
   const errors = p.errors || [];
   $('#sync-bar').value = barValue(p);
-  let text = p.comparing ? 'Vergleiche Arbeitsordner und NAS, prüfe Schreibzugriff …' : progressLine(p, syncSamples);
+  let text = p.comparing ? t('Vergleiche Arbeitsordner und NAS, prüfe Schreibzugriff …') : progressLine(p, syncSamples);
   if (p.finished) {
     if (syncEnding) return;
     syncEnding = true;
@@ -885,34 +912,35 @@ async function pollSync() {
     $('#sync-cancel').hidden = true;
     if (!p.cancelled) $('#sync-bar').value = 1;
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
-    const what = p.deleting ? 'Löschen' : p.freeing ? 'Platz schaffen' : 'Sync';
+    const errs = plural(errors.length, 'Fehler', 'Fehlern');
     $('#sync-progress').className = `panel job ${state}`;
-    $('#sync-progress-title').textContent = {
-      done: `${what} abgeschlossen`,
-      failed: `${what} mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
-      cancelled: `${what} abgebrochen`,
-    }[state];
+    $('#sync-progress-title').textContent = (p.deleting
+      ? { done: t('Löschen abgeschlossen'), failed: t('Löschen mit {0} abgeschlossen', errs), cancelled: t('Löschen abgebrochen') }
+      : p.freeing
+      ? { done: t('Platz schaffen abgeschlossen'), failed: t('Platz schaffen mit {0} abgeschlossen', errs), cancelled: t('Platz schaffen abgebrochen') }
+      : { done: t('Sync abgeschlossen'), failed: t('Sync mit {0} abgeschlossen', errs), cancelled: t('Sync abgebrochen') })[state];
     const parts = (p.freeing
-      ? [[p.freed, `Ordner lokal gelöscht (${fmtBytes(p.freedBytes)} frei)`], [p.kept, 'stehen gelassen']]
+      ? [[p.freed, tn(p.freed, '1 Ordner lokal gelöscht ({1} frei)', '{0} Ordner lokal gelöscht ({1} frei)', fmtBytes(p.freedBytes))], [p.kept, t('{0} stehen gelassen', fmtNum(p.kept))]]
       : p.deleting
-      ? [[p.deleted, 'gelöscht'], [p.kept, 'nicht gelöscht, weil sich etwas geändert hat'], [p.foldersRemoved, (p.foldersRemoved === 1 ? 'leerer Ordner entfernt' : 'leere Ordner entfernt') + (p.localRemoved ? ` (${p.localRemoved} auch lokal)` : '')]]
-      : [[p.copied, 'kopiert'], [p.replaced, 'ersetzt'], [p.moved, 'verschoben'], [p.skipped, 'schon da']])
-      .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString('de-DE')} ${w}`);
-    text = parts.length ? parts.join(' · ') : p.deleting || p.freeing ? 'Nichts gelöscht.' : 'Nichts übertragen.';
-    if (p.freed) text += ' – vorher jede Datei per SHA-256 gegen das NAS geprüft';
-    if (p.copied || p.replaced) text += ' – jede Kopie per SHA-256 geprüft';
-    text += ` · Dauer ${fmtDuration(p.seconds)}`;
+      ? [[p.deleted, t('{0} gelöscht', fmtNum(p.deleted))], [p.kept, t('{0} nicht gelöscht, weil sich etwas geändert hat', fmtNum(p.kept))],
+        [p.foldersRemoved, tn(p.foldersRemoved, '{0} leerer Ordner entfernt', '{0} leere Ordner entfernt') + (p.localRemoved ? ' ' + t('({0} auch lokal)', fmtNum(p.localRemoved)) : '')]]
+      : [[p.copied, t('{0} kopiert', fmtNum(p.copied))], [p.replaced, t('{0} ersetzt', fmtNum(p.replaced))], [p.moved, t('{0} verschoben', fmtNum(p.moved))], [p.skipped, t('{0} schon da', fmtNum(p.skipped))]])
+      .filter(([n]) => n).map(([, s]) => s);
+    text = parts.length ? parts.join(' · ') : p.deleting || p.freeing ? t('Nichts gelöscht.') : t('Nichts übertragen.');
+    if (p.freed) text += ' – ' + t('vorher jede Datei per SHA-256 gegen das NAS geprüft');
+    if (p.copied || p.replaced) text += ' – ' + t('jede Kopie per SHA-256 geprüft');
+    text += ' · ' + t('Dauer {0}', fmtDuration(p.seconds));
     $('#sync-preview').disabled = false;
     // Nicht von selbst neu vergleichen – das liest das ganze NAS nochmal (unterwegs
     // per VPN spürbar). Die alten Listen stimmen nicht mehr: weg damit, bis zum Klick.
     keepNext = syncPicked || new Set();
-    $('#sync-preview').textContent = 'Neu berechnen'; // auch nach Neuladen mitten im Sync
+    $('#sync-preview').textContent = t('Neu berechnen'); // auch nach Neuladen mitten im Sync
     $('#sync-folders').hidden = true;
     $('#sync-actions').hidden = true;
     $('#delete-panel').hidden = true;
     $('#free-panel').hidden = true;
     $('#sync-status').className = 'sync-status';
-    $('#sync-status').textContent = '„Neu berechnen“ zeigt, was jetzt noch fehlt.';
+    $('#sync-status').textContent = t('„Neu berechnen“ zeigt, was jetzt noch fehlt.');
   }
   $('#sync-progress-text').textContent = text;
   $('#sync-errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
@@ -924,9 +952,9 @@ async function pollSync() {
 function syncFolderRow(f, i, checked = true) {
   const count = {};
   for (const c of f.changes) count[c.action] = (count[c.action] || 0) + 1;
-  const summary = Object.entries(count).map(([a, n]) => `${n.toLocaleString('de-DE')} ${ACTION_LABEL[a]}`).join(' · ');
+  const summary = Object.entries(count).map(([a, n]) => `${fmtNum(n)} ${ACTION_LABEL[a]}`).join(' · ');
   const name = f.folder.split(/[\\/]/);
-  let badge = f.state === 'neu' ? '<span class="badge new">neu</span>' : '';
+  let badge = f.state === 'neu' ? `<span class="badge new">${t('neu')}</span>` : '';
   // Nur Verschiebungen aus einem einzigen Ordner: Er wurde lokal umbenannt – kein neuer Inhalt.
   // Der alte Ordner ist die Quelle ohne den Teil im Ordner (RAW\…) – so stimmt es auch,
   // wenn der alte Ordner tiefer oder flacher lag (andere Ordnerstruktur).
@@ -939,10 +967,10 @@ function syncFolderRow(f, i, checked = true) {
   const from = new Set(f.changes.map(oldFolder));
   if (f.state === 'neu' && from.size === 1 && !from.has('')) {
     const old = [...from][0];
-    badge = `<span class="badge nas" title="vorher: ${esc(old)}">umbenannt</span>`;
+    badge = `<span class="badge nas" title="${t('vorher: {0}', esc(old))}">${t('umbenannt')}</span>`;
   }
   return `<details class="sync-folder" data-i="${i}"><summary>
-      <span class="pick-hit"><input type="checkbox" class="sync-pick"${checked ? ' checked' : ''} aria-label="${esc(name.at(-1))} synchronisieren"></span>
+      <span class="pick-hit"><input type="checkbox" class="sync-pick"${checked ? ' checked' : ''} aria-label="${t('{0} synchronisieren', esc(name.at(-1)))}"></span>
       <span class="crumb">${esc(name.slice(0, -1).join(' \\ '))} \\</span> <strong>${esc(name.at(-1))}</strong>${badge}
       <span class="meta">${esc(summary)}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</span>
     </summary><div class="thumbs sync-thumbs"></div></details>`;
@@ -963,10 +991,10 @@ function syncTiles(f) {
   return groupShots(f.changes, (c) => c.path.slice(f.folder.length + 1)).map((s) => {
     const actions = [...new Set(s.files.map((c) => c.action))].filter((a) => a !== 'kopieren');
     const title = s.files.map((c) => `${ACTION_LABEL[c.action]}: ${c.path.slice(f.folder.length + 1)} · ${fmtBytes(c.size)}`
-      + (c.from ? ` (${c.action === 'doppelt' ? 'liegt schon in' : 'aus'} ${origin(c)})` : '')).join('\n');
+      + (c.from ? ` (${c.action === 'doppelt' ? t('liegt schon in {0}', origin(c)) : t('aus {0}', origin(c))})` : '')).join('\n');
     // Unterordner nur zeigen, wenn er etwas sagt – nicht beim Fotoordner (RAW) und
     // nicht bei Videos im Videoordner (das zeigt schon das Symbol). In eigener Zeile.
-    const sub = s.dir.toLowerCase() === homeDir(s.video) ? '' : s.dir || '(direkt im Ordner)';
+    const sub = s.dir.toLowerCase() === homeDir(s.video) ? '' : s.dir || t('(direkt im Ordner)');
     return tileHTML(s, s.img && `/api/archive/thumb?p=${syncView}&i=${s.img.ti}&side=local`, {
       title,
       after: (sub ? `<div class="tile-sub">${esc(sub)}</div>` : '')
@@ -1016,8 +1044,8 @@ function openCameraList() {
   camMatches = cameraCandidates($('#camera-search').value);
   camActive = camMatches.length ? 0 : -1;
   $('#camera-list').innerHTML = camMatches.length
-    ? camMatches.map((c, i) => `<li data-i="${i}" role="option"><span class="ci-text">${esc(c.name)}<span class="ci-sub">${esc(c.model)}${c.card ? ' · auf der Karte' : ''}</span></span></li>`).join('')
-    : '<li class="empty">Nicht dabei? Lies eine Karte ein – rawflow erkennt die Kamera dann selbst.</li>';
+    ? camMatches.map((c, i) => `<li data-i="${i}" role="option"><span class="ci-text">${esc(c.name)}<span class="ci-sub">${esc(c.model)}${c.card ? ' · ' + t('auf der Karte') : ''}</span></span></li>`).join('')
+    : `<li class="empty">${t('Nicht dabei? Lies eine Karte ein – rawflow erkennt die Kamera dann selbst.')}</li>`;
   markCamera();
   $('#camera-list').hidden = false;
   $('#camera-search').setAttribute('aria-expanded', 'true');
@@ -1076,8 +1104,8 @@ $('#settings').onsubmit = async (e) => {
   const tpl = pickedTemplate();
   if (config.imported && tplKey(config.layout, config.noEventGrouping) !== `${tpl.layout}|${tpl.grouping}`
     && !(await confirmDialog({
-      text: 'Schon importierte Ordner bleiben, wo sie sind – rawflow verschiebt nichts. Neue Importe landen in der neuen Struktur. Der NAS-Abgleich sieht danach nur noch Ordner, die zur neuen Struktur passen; die alten bleiben auf dem NAS unberührt liegen.',
-      ok: 'Struktur ändern',
+      text: t('Schon importierte Ordner bleiben, wo sie sind – rawflow verschiebt nichts. Neue Importe landen in der neuen Struktur. Der NAS-Abgleich sieht danach nur noch Ordner, die zur neuen Struktur passen; die alten bleiben auf dem NAS unberührt liegen.'),
+      ok: t('Struktur ändern'),
     }))) return;
   if (saving) return; // während der Nachfrage doch schon gespeichert (Strg+S)
   const cameras = {};
@@ -1089,6 +1117,7 @@ $('#settings').onsubmit = async (e) => {
   saving = true;
   dirtyWhileSaving = false;
   const done = showLoading(() => setSaveState('saving'));
+  const langBefore = config.language || '';
   try {
     config = await api('/api/config', {
       source: f.source.value.trim(), workDir: f.workDir.value.trim(),
@@ -1097,9 +1126,16 @@ $('#settings').onsubmit = async (e) => {
       noEventGrouping: tpl.grouping, nasSync: f.nasSync.checked,
       deletePreselect: f.deletePreselect.checked, uiScale: knownScale(f.uiScale.value) === 'normal' ? '' : f.uiScale.value,
       theme: knownTheme(f.theme.value) === 'system' ? '' : f.theme.value,
+      language: knownLang(f.language.value) === 'system' ? '' : f.language.value,
     });
     await done();
     saving = false;
+    // Andere Sprache: Die Seite kommt vom Server schon übersetzt – neu laden, zurück in die Einstellungen.
+    if ((config.language || '') !== langBefore) {
+      sessionStorage.setItem('rawflow-tab', 'settings');
+      location.reload();
+      return;
+    }
     f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
     updateNASTab();
     // Während des Speicherns weitergetippt und dann den Tab gewechselt: verwerfen.
@@ -1110,7 +1146,7 @@ $('#settings').onsubmit = async (e) => {
   } catch (err) {
     await done();
     saving = false;
-    setSaveState('error', `Nicht gespeichert: ${err.message}`);
+    setSaveState('error', t('Nicht gespeichert: {0}', err.message));
   }
 };
 // Strg+S speichert, wie in Desktop-Programmen gewohnt.
@@ -1127,9 +1163,16 @@ document.addEventListener('keydown', (e) => {
 // --- Kamerakarten ---
 let drives = []; // gefundene Karten mit Kurzinfo (Größe, Kamera, Anzahl, Zeitraum)
 
-const cardTitle = (d) => d.camera || d.label || 'Kamerakarte';
+const cardTitle = (d) => d.camera || d.label || t('Kamerakarte');
+// Datum auf Englisch: "Jul 13, 2024" bzw. ohne Jahr "Jul 13".
+const enDate = (d, year = true) => new Date(`${d}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year && { year: 'numeric' }) });
 // "13.07.2024", "25.10.–06.12.2026" oder "28.12.2025–03.01.2026"
+// (englisch: "Jul 13, 2024", "Oct 25 – Dec 6, 2026", "Dec 28, 2025 – Jan 3, 2026")
 function fmtSpan(a, b) {
+  if (LANG === 'en') {
+    if (a === b) return enDate(a);
+    return `${enDate(a, a.slice(0, 4) !== b.slice(0, 4))} – ${enDate(b)}`;
+  }
   const de = (d) => d.split('-').reverse().join('.');
   if (a === b) return de(a);
   if (a.slice(0, 4) === b.slice(0, 4)) return `${de(a).slice(0, 6)}–${de(b)}`;
@@ -1146,8 +1189,8 @@ async function loadDrives() {
   }
   $('#scan-info').classList.remove('error', 'loading');
   $('#scan-info').textContent = drives.length > 1
-    ? `${drives.length} Karten gefunden – über ▾ im Quellfeld auswählen.`
-    : drives.length ? '' : 'Keine Karte gefunden – Pfad eingeben oder Karte einstecken und ↻ drücken.';
+    ? t('{0} Karten gefunden – über ▾ im Quellfeld auswählen.', fmtNum(drives.length))
+    : drives.length ? '' : t('Keine Karte gefunden – Pfad eingeben oder Karte einstecken und ↻ drücken.');
   renderCardInfo();
 }
 
@@ -1163,9 +1206,9 @@ function renderCardInfo() {
   if (!d) return;
   const used = d.size - d.free;
   const parts = [d.files
-    ? `${plural(d.files, 'Datei', 'Dateien')} vom ${fmtSpan(d.first, d.last)}`
-    : 'Keine Fotos oder Videos auf der Karte'];
-  if (d.size) parts.push(`${fmtBytes(used)} von ${fmtBytes(d.size)} belegt`);
+    ? t('{0} vom {1}', plural(d.files, 'Datei', 'Dateien'), fmtSpan(d.first, d.last))
+    : t('Keine Fotos oder Videos auf der Karte')];
+  if (d.size) parts.push(t('{0} von {1} belegt', fmtBytes(used), fmtBytes(d.size)));
   if (d.fs) parts.push(d.fs);
   const pct = d.size ? Math.round((used / d.size) * 100) : 0;
   box.innerHTML = `${ICON_CARD}
@@ -1173,7 +1216,7 @@ function renderCardInfo() {
       <div class="ci-title">${esc(cardTitle(d))}${d.label && d.camera ? ` <span class="muted">„${esc(d.label)}“</span>` : ''}<span class="mono muted">${esc(d.path)}</span></div>
       <div class="muted num">${parts.join(' · ')}</div>
     </div>
-    ${d.size ? `<div class="ci-bar" title="${pct} % belegt"><span style="width:${Math.max(2, pct)}%"></span></div>` : ''}`;
+    ${d.size ? `<div class="ci-bar" title="${t('{0} % belegt', pct)}"><span style="width:${Math.max(2, pct)}%"></span></div>` : ''}`;
 }
 // --- Quellfeld mit Kartenliste (Combobox) ---
 // Ein Eingabefeld, in das man einen Pfad tippen kann, plus eine aufklappbare Liste
@@ -1190,7 +1233,7 @@ function openSourceList() {
           <div class="ci-title">${esc(cardTitle(d))}<span class="mono muted">${esc(d.path)}</span></div>
           <div class="muted num">${[plural(d.files, 'Datei', 'Dateien'), d.size ? fmtBytes(d.size) : ''].filter(Boolean).join(' · ')}</div>
         </div></li>`).join('')
-    : '<li class="empty">Keine Karte gefunden – Karte einstecken und ↻ drücken</li>';
+    : `<li class="empty">${t('Keine Karte gefunden – Karte einstecken und ↻ drücken')}</li>`;
   list.hidden = false;
   $('#source').setAttribute('aria-expanded', 'true');
   comboActive = drives.findIndex((d) => d.path.toLowerCase() === cur);
@@ -1282,11 +1325,13 @@ let visibleDays = [];         // Reihenfolge der Tage im Baum, für Shift-Klick
 let anchor = null;            // letzter angeklickter Tag, für Shift-Klick
 
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+// "Sa, 13.07.2024" bzw. "Sat, Jul 13, 2024"
 function fmtDay(d) {
   const [y, m, dd] = d.split('-');
-  return `${WEEKDAYS[new Date(+y, +m - 1, +dd).getDay()]}, ${dd}.${m}.${y}`;
+  const date = new Date(+y, +m - 1, +dd);
+  if (LANG === 'en') return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return `${WEEKDAYS[date.getDay()]}, ${dd}.${m}.${y}`;
 }
-const plural = (n, one, many) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : many}`; // 1.834 statt 1834
 
 const ICON_CARD = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5h5l3 3v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-linejoin="round"/><path d="M5.5 3.5v2M7.5 3.5v2M9.5 3.5v2" stroke="currentColor" stroke-linecap="round"/></svg>';
 const ICON_FOLDER = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.2l1.5 1.6h7.3v7.4h-13z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-linejoin="round"/></svg>';
@@ -1412,9 +1457,15 @@ function buildTree(plan) {
 }
 
 // Zeitraum kompakt: "13.07.", "13.–16.07.", "28.07.–03.08."
+// (englisch: "Jul 13", "Jul 13–16", "Jul 28 – Aug 3")
 function fmtRange(a, b) {
   const [ay, am, ad] = a.split('-');
   const [by, bm, bd] = b.split('-');
+  if (LANG === 'en') {
+    if (a === b) return enDate(a, false);
+    if (ay === by && am === bm) return `${enDate(a, false)}–${+bd}`;
+    return `${enDate(a, false)} – ${enDate(b, false)}`;
+  }
   if (a === b) return `${ad}.${am}.`;
   if (ay === by && am === bm) return `${ad}.–${bd}.${am}.`;
   return `${ad}.${am}.–${bd}.${bm}.`;
@@ -1510,21 +1561,24 @@ function folderRow(node, depth) {
   const onNAS = node.existing?.nas;
   const meta = [];
   if (node.event) meta.push(eventRange(node));
-  if (onlyExisting) meta.push(`${onNAS ? 'auf dem NAS' : 'vorhanden'} · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
+  if (onlyExisting) meta.push(`${onNAS ? t('auf dem NAS') : t('vorhanden')} · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const c = countNode(node);
   // Immer dasselbe Muster: "8 Tage · 220 Fotos", dazu der Status. Neue zeigt das grüne Schild.
   if (!onlyExisting) meta.push(summaryLabel(c));
-  if (node.existing && !onlyExisting && c.fresh) meta.push(`bisher ${plural(node.existing.files, 'Datei', 'Dateien')}${onNAS ? ' auf dem NAS' : ''}`);
-  const title = canRename ? 'Doppelklick zum Umbenennen'
-    : onNAS ? 'Liegt nur auf dem NAS – Tage hierher ziehen: Der Ordner wird lokal unter demselben Pfad angelegt, so passt er beim Sync'
-    : node.existing ? 'Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen' : '';
+  if (node.existing && !onlyExisting && c.fresh) {
+    const was = plural(node.existing.files, 'Datei', 'Dateien');
+    meta.push(onNAS ? t('bisher {0} auf dem NAS', was) : t('bisher {0}', was));
+  }
+  const title = canRename ? t('Doppelklick zum Umbenennen')
+    : onNAS ? t('Liegt nur auf dem NAS – Tage hierher ziehen: Der Ordner wird lokal unter demselben Pfad angelegt, so passt er beim Sync')
+    : node.existing ? t('Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen') : '';
   const allSkipped = !c.fresh && c.skip > 0; // Ordner entsteht diesmal nicht → abgeblendet
   const nothingNew = !c.fresh && (c.skip > 0 || c.gone > 0); // dann auch kein „neuer Ordner“
   const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${allSkipped ? ' skipped' : ''}${onlyExisting ? ' existing' : ''}`, depth, `
     <span class="chev">${hasContent ? (isOpen ? '▾' : '▸') : ''}</span>${ICON_FOLDER}
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
     ${onNAS ? '<span class="badge outline nas">NAS</span>'
-      : node.leaf && !node.exists && !nothingNew ? '<span class="badge outline">neuer Ordner</span>' : ''}
+      : node.leaf && !node.exists && !nothingNew ? `<span class="badge outline">${t('neuer Ordner')}</span>` : ''}
     ${onlyExisting ? '' : newBadge(c)}
     <span class="meta num">${meta.filter(Boolean).join(' · ')}</span>`);
   if (hasContent) el.querySelector('.chev').onclick = () => toggleNode(node);
@@ -1577,9 +1631,9 @@ function countNode(node) {
 
 // "8 Tage · 220 Fotos · 2 Videos" plus Status – gleiches Muster für Ordner und Kamera.
 function summaryLabel(c) {
-  let status = c.fresh ? (c.skip ? ` · ${c.skip} übersprungen` : '') : c.skip ? ' · übersprungen' : ' · bereits importiert';
+  let status = c.fresh ? (c.skip ? ' · ' + t('{0} übersprungen', fmtNum(c.skip)) : '') : ' · ' + (c.skip ? t('übersprungen') : t('bereits importiert'));
   // orange hervorgehoben, damit man gelöschte Fotos beim Durchsehen findet
-  if (c.gone) status += ` · <span class="gone-count">${c.gone} gelöscht</span>`;
+  if (c.gone) status += ` · <span class="gone-count">${t('{0} gelöscht', fmtNum(c.gone))}</span>`;
   return `${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${status}`;
 }
 
@@ -1595,7 +1649,7 @@ function countLabel(c) {
 function newBadge(c) {
   if (!c.fresh) return '';
   const all = c.fresh === c.photos + c.videos;
-  return `<span class="badge new" title="Wird beim Import kopiert">${all ? 'neu' : `${c.fresh} neu`}</span>`;
+  return `<span class="badge new" title="${t('Wird beim Import kopiert')}">${all ? t('neu') : t('{0} neu', fmtNum(c.fresh))}</span>`;
 }
 
 function dayRow(day, depth) {
@@ -1606,9 +1660,9 @@ function dayRow(day, depth) {
   if (!day.fresh && !day.gone) {
     // Ansehen ja, anfassen nein: Nur der Pfeil reagiert (Vorschaubilder zeigen).
     const el = row('day done locked', depth, `
-      <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
+      <span class="chev" title="${t('Fotos ansehen')}">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
       <span class="label">${fmtDay(day.date)}</span>
-      <span class="meta num">${countLabel(countDay(day))} · bereits importiert</span>`);
+      <span class="meta num">${countLabel(countDay(day))} · ${t('bereits importiert')}</span>`);
     el.querySelector('.chev').onclick = () => toggle(openDays, day.key);
     return el;
   }
@@ -1616,15 +1670,15 @@ function dayRow(day, depth) {
   const c = countDay(day);
   const skip = skipped.has(day.date);
   const allGone = !c.fresh && c.gone > 0; // nur gelöschte Fotos: wirkt wie importiert, bleibt aber wählbar
-  const badges = skip ? '<span class="badge skip" title="Wird diesmal nicht importiert und bleibt auf der Karte">übersprungen</span>'
-    : (c.again ? `<span class="badge outline" title="Früher importiert und lokal gelöscht – wird nochmal kopiert">${c.again === c.photos + c.videos ? 'wird erneut importiert' : `${c.again} erneut`}</span>` : '')
+  const badges = skip ? `<span class="badge skip" title="${t('Wird diesmal nicht importiert und bleibt auf der Karte')}">${t('übersprungen')}</span>`
+    : (c.again ? `<span class="badge outline" title="${t('Früher importiert und lokal gelöscht – wird nochmal kopiert')}">${c.again === c.photos + c.videos ? t('wird erneut importiert') : t('{0} erneut', fmtNum(c.again))}</span>` : '')
       + newBadge({ ...c, fresh: c.fresh - c.again }) // erneut importierte zählen nicht doppelt als „neu“
-      + (c.gone ? `<span class="badge gone" title="Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert">${c.gone} gelöscht</span>` : '');
+      + (c.gone ? `<span class="badge gone" title="${t('Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert')}">${t('{0} gelöscht', fmtNum(c.gone))}</span>` : '');
   const el = row(`day fresh${skip ? ' skipped' : ''}${allGone ? ' gone' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
-    <span class="chev" title="Fotos ansehen">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
+    <span class="chev" title="${t('Fotos ansehen')}">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
     ${badges}
-    <span class="meta num">${countLabel(c)}${day.bytes ? ` · ${fmtBytes(day.bytes)}` : ''}${allGone && c.gone < c.photos + c.videos ? ' · bereits importiert' : ''}</span>`);
+    <span class="meta num">${countLabel(c)}${day.bytes ? ` · ${fmtBytes(day.bytes)}` : ''}${allGone && c.gone < c.photos + c.videos ? ' · ' + t('bereits importiert') : ''}</span>`);
   el.draggable = !allGone; // gelöschte Tage erst nach "erneut importieren" in ein Event ziehen
   el.dataset.date = day.date;
   // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
@@ -1733,21 +1787,21 @@ function tile(g, showStatus) {
   const again = g.files.some((f) => f.reimport);
   const estimated = g.files.some((f) => f.dateFromFile);
   const edited = g.files.some((f) => f.edited);
-  const t = document.createElement('template');
-  t.innerHTML = tileHTML(g, g.img && `/api/thumb?scan=${lastPlan.scanId}&i=${g.img.idx}`, {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = tileHTML(g, g.img && `/api/thumb?scan=${lastPlan.scanId}&i=${g.img.idx}`, {
     // gelöscht: nur Bild und Name abgeblendet, das Schild bleibt kräftig (siehe CSS)
     cls: gone ? ' gone' : again ? ' new' : showStatus ? (done ? ' old' : ' new') : '',
     title: g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n'),
     after: `
-    ${again ? '<span class="tile-badge new" title="Früher importiert und lokal gelöscht – wird nochmal kopiert">erneut</span>' : showStatus && !done ? '<span class="tile-badge new">neu</span>' : ''}
-    ${gone ? '<span class="tile-badge gone" title="Schon einmal importiert und lokal gelöscht">gelöscht</span>' : ''}
-    ${gone ? '<button type="button" class="tile-action" title="Wurde schon einmal importiert und lokal gelöscht. Klicken, um es beim nächsten Import wieder zu kopieren.">↺ Erneut importieren</button>' : ''}
-    ${again ? '<button type="button" class="tile-action" title="Doch nicht erneut importieren – bleibt gelöscht">↶ Rückgängig</button>' : ''}
-    ${conflict ? '<span class="tile-badge warn" title="Gleicher Name, anderes Foto – bekommt ein Suffix">Konflikt</span>' : ''}
-    ${edited ? '<span class="tile-badge" title="Seit dem Import verändert, z. B. in Lightroom – bleibt unangetastet">bearbeitet</span>' : ''}
-    ${estimated ? '<span class="tile-badge warn" title="Kein Aufnahmedatum in der Datei – Dateidatum verwendet">Datum geschätzt</span>' : ''}`,
+    ${again ? `<span class="tile-badge new" title="${t('Früher importiert und lokal gelöscht – wird nochmal kopiert')}">${t('erneut')}</span>` : showStatus && !done ? `<span class="tile-badge new">${t('neu')}</span>` : ''}
+    ${gone ? `<span class="tile-badge gone" title="${t('Schon einmal importiert und lokal gelöscht')}">${t('gelöscht')}</span>` : ''}
+    ${gone ? `<button type="button" class="tile-action" title="${t('Wurde schon einmal importiert und lokal gelöscht. Klicken, um es beim nächsten Import wieder zu kopieren.')}">↺ ${t('Erneut importieren')}</button>` : ''}
+    ${again ? `<button type="button" class="tile-action" title="${t('Doch nicht erneut importieren – bleibt gelöscht')}">↶ ${t('Rückgängig')}</button>` : ''}
+    ${conflict ? `<span class="tile-badge warn" title="${t('Gleicher Name, anderes Foto – bekommt ein Suffix')}">${t('Konflikt')}</span>` : ''}
+    ${edited ? `<span class="tile-badge" title="${t('Seit dem Import verändert, z. B. in Lightroom – bleibt unangetastet')}">${t('bearbeitet')}</span>` : ''}
+    ${estimated ? `<span class="tile-badge warn" title="${t('Kein Aufnahmedatum in der Datei – Dateidatum verwendet')}">${t('Datum geschätzt')}</span>` : ''}`,
   });
-  const el = t.content.firstElementChild;
+  const el = tpl.content.firstElementChild;
   el.querySelector('.tile-action')?.addEventListener('click', (e) => { e.stopPropagation(); toggleReimport(g); });
   fixThumbs(el);
   return el;
@@ -1804,14 +1858,14 @@ function updateSelbar() {
   $('#toggle-skip').disabled = onlyGone; // ausgegraut: gelöschte Fotos werden eh nicht importiert
   for (const id of ['#event-name', '#make-event', '#remove-event']) {
     $(id).disabled = onlyGone || (id === '#remove-event' && ![...selected].some((d) => events[d]));
-    $(id).title = onlyGone ? 'Gelöschte Fotos erst erneut importieren, dann in ein Event packen' : '';
+    $(id).title = onlyGone ? t('Gelöschte Fotos erst erneut importieren, dann in ein Event packen') : '';
   }
-  $('#toggle-skip').title = onlyGone ? 'Gelöschte Fotos werden ohnehin nicht importiert' : 'Diese Tage diesmal nicht importieren';
-  $('#toggle-skip').textContent = [...selected].every((d) => skipped.has(d)) ? 'Wieder aufnehmen' : 'Überspringen';
+  $('#toggle-skip').title = onlyGone ? t('Gelöschte Fotos werden ohnehin nicht importiert') : t('Diese Tage diesmal nicht importieren');
+  $('#toggle-skip').textContent = [...selected].every((d) => skipped.has(d)) ? t('Wieder aufnehmen') : t('Überspringen');
   // Zurückholen gibt es nur, wenn bei den ausgewählten Tagen etwas Gelöschtes dabei ist.
   const goneDays = [...selected].filter(hasGone);
   $('#toggle-restore').hidden = goneDays.length === 0;
-  $('#toggle-restore').textContent = goneDays.length && !goneDays.some(stillGone) ? 'Nicht erneut importieren' : 'Gelöschte erneut importieren';
+  $('#toggle-restore').textContent = goneDays.length && !goneDays.some(stillGone) ? t('Nicht erneut importieren') : t('Gelöschte erneut importieren');
   // Gehören alle ausgewählten Tage schon zum selben Event, den Namen vorschlagen.
   const names = new Set([...selected].map((d) => events[d] || ''));
   const input = $('#event-name');
@@ -1896,19 +1950,19 @@ $('#tree').addEventListener('keydown', (e) => {
 
 function updateSummary(plan) {
   const nothing = plan.new === 0;
-  $('#sum-new').textContent = nothing ? '' : plan.new.toLocaleString('de-DE');
+  $('#sum-new').textContent = nothing ? '' : fmtNum(plan.new);
   $('#sum-label').textContent = nothing
-    ? (plan.skipped ? 'Nichts zu importieren – alle neuen Tage sind übersprungen.'
-      : plan.deleted ? 'Nichts zu importieren – alles wurde schon einmal importiert.'
-      : 'Nichts zu importieren – alle Dateien sind schon vorhanden.')
-    : `${plan.new === 1 ? 'Datei wird' : 'Dateien werden'} importiert · ${fmtBytes(plan.bytes)}`;
-  const parts = [`nach ${plan.root}`];
-  if (plan.dupes) parts.push(`${plan.dupes.toLocaleString('de-DE')} bereits vorhanden`);
-  if (plan.deleted) parts.push(`${plural(plan.deleted, 'Datei', 'Dateien')} früher importiert und gelöscht`);
-  if (plan.skipped) parts.push(`${plural(plan.skipped, 'Datei', 'Dateien')} übersprungen, bleiben auf der Karte`);
+    ? (plan.skipped ? t('Nichts zu importieren – alle neuen Tage sind übersprungen.')
+      : plan.deleted ? t('Nichts zu importieren – alles wurde schon einmal importiert.')
+      : t('Nichts zu importieren – alle Dateien sind schon vorhanden.'))
+    : plan.new === 1 ? t('Datei wird importiert · {0}', fmtBytes(plan.bytes)) : t('Dateien werden importiert · {0}', fmtBytes(plan.bytes));
+  const parts = [t('nach {0}', plan.root)];
+  if (plan.dupes) parts.push(t('{0} bereits vorhanden', fmtNum(plan.dupes)));
+  if (plan.deleted) parts.push(t('{0} früher importiert und gelöscht', plural(plan.deleted, 'Datei', 'Dateien')));
+  if (plan.skipped) parts.push(t('{0} übersprungen, bleiben auf der Karte', plural(plan.skipped, 'Datei', 'Dateien')));
   $('#sum-detail').textContent = parts.join(' · ');
   const unknown = plan.unknownCameras?.length;
-  if (unknown && !nothing) $('#sum-label').textContent += ' – erst die Kamera hinzufügen';
+  if (unknown && !nothing) $('#sum-label').textContent += ' – ' + t('erst die Kamera hinzufügen');
   $('#start').disabled = nothing || !!unknown;
 }
 
@@ -1925,10 +1979,10 @@ function renderUnknownCameras(plan) {
   unknownKey = key;
   box.hidden = !list.length;
   box.innerHTML = list.map((u, i) => `<div class="uc-row">
-      <span class="uc-text"><strong>Neue Kamera erkannt:</strong> ${esc(u.model)} · ${plural(u.files, 'neue Datei', 'neue Dateien')}</span>
-      <label>Ordner <input data-i="${i}" value="${esc(u.name)}" autocomplete="off"></label>
-      <button type="button" data-i="${i}" class="primary">Hinzufügen</button>
-    </div>`).join('') + (list.length ? '<p class="muted">Importiert wird erst, wenn die Kamera hinzugefügt ist. Ändern kannst du das später in den Einstellungen.</p>' : '');
+      <span class="uc-text"><strong>${t('Neue Kamera erkannt:')}</strong> ${esc(u.model)} · ${plural(u.files, 'neue Datei', 'neue Dateien')}</span>
+      <label>${t('Ordner')} <input data-i="${i}" value="${esc(u.name)}" autocomplete="off"></label>
+      <button type="button" data-i="${i}" class="primary">${t('Hinzufügen')}</button>
+    </div>`).join('') + (list.length ? `<p class="muted">${t('Importiert wird erst, wenn die Kamera hinzugefügt ist. Ändern kannst du das später in den Einstellungen.')}</p>` : '');
   box.querySelectorAll('button').forEach((b) => {
     b.onclick = () => addCardCamera(list[+b.dataset.i].model, box.querySelector(`input[data-i="${b.dataset.i}"]`).value.trim());
   });
@@ -1962,21 +2016,22 @@ function renderNASLine(plan) {
   if (!plan.nasError) {
     if (!plan.nasDir) return;
     const onlyNAS = (plan.existing || []).filter((e) => e.nas).length;
-    $('#nas-line-text').textContent = `NAS verbunden: ${plan.nasDir}`;
-    const one = onlyNAS === 1;
+    $('#nas-line-text').textContent = t('NAS verbunden: {0}', plan.nasDir);
     $('#nas-line-more').textContent = onlyNAS
-      ? `${plural(onlyNAS, 'Event-Ordner', 'Event-Ordner')} ${one ? 'liegt' : 'liegen'} nur auf dem NAS und ${one ? 'steht' : 'stehen'} als Ziel bereit.`
-      : 'Hierhin wird später synchronisiert.';
+      ? tn(onlyNAS, '{0} Event-Ordner liegt nur auf dem NAS und steht als Ziel bereit.', '{0} Event-Ordner liegen nur auf dem NAS und stehen als Ziel bereit.')
+      : t('Hierhin wird später synchronisiert.');
     line.title = $('#nas-line-more').textContent; // falls die Zeile abgeschnitten ist
     return;
   }
-  $('#nas-line-more').textContent = 'Import geht trotzdem, nur ohne Event-Ordner vom NAS.';
+  $('#nas-line-more').textContent = t('Import geht trotzdem, nur ohne Event-Ordner vom NAS.');
   // "NAS-Ordner nicht erreichbar: Q: ist nicht verbunden – Netzlaufwerk …":
   // vorne der Grund (in Warnfarbe), hinter dem Gedankenstrich der Tipp (grau).
-  const msg = plan.nasError.replace(/^NAS-Ordner nicht erreichbar: /, '');
+  // Der Server schreibt in derselben Sprache – darum auch den Anfang übersetzen.
+  const prefix = `${t('NAS-Ordner nicht erreichbar')}: `;
+  const msg = plan.nasError.startsWith(prefix) ? plan.nasError.slice(prefix.length) : plan.nasError;
   // Sichtbar bleibt nur der Grund; der Tipp dahinter steht im Tooltip.
   const [why, ...tip] = msg.split(' – ');
-  $('#nas-line-text').textContent = `NAS nicht erreichbar: ${why.replace(/[.]$/, '')}`;
+  $('#nas-line-text').textContent = t('NAS nicht erreichbar: {0}', why.replace(/[.]$/, ''));
   $('#nas-line').title = tip.length ? tip.join(' – ').replace(/^./, (c) => c.toUpperCase()) : '';
 }
 // Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
@@ -2026,7 +2081,7 @@ function renderPlan(plan) {
   box.innerHTML = '';
   const root = buildTree(plan);
   if (!plan.items?.length) {
-    box.innerHTML = '<div class="empty">Keine Fotos oder Videos auf der Karte gefunden.</div>';
+    box.innerHTML = `<div class="empty">${t('Keine Fotos oder Videos auf der Karte gefunden.')}</div>`;
   }
   for (const top of [...root.children.values()].sort(byName)) renderSection(root, top, box);
   updateSelbar();
@@ -2044,7 +2099,7 @@ async function scanCard(immediate = false, keepChoices = false) {
     btn.classList.add('busy'); // zeigt "Lese Karte …" – gleich breit, siehe .swap
     $('#scan-info').classList.remove('error');
     $('#scan-info').classList.add('loading');
-    $('#scan-info').textContent = 'Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.';
+    $('#scan-info').textContent = t('Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.');
   }, immediate);
   $('#progress').hidden = true;
   showError('#sum-error', '');
@@ -2059,14 +2114,14 @@ async function scanCard(immediate = false, keepChoices = false) {
     const ms = performance.now() - t0; // vor done(): die Mindestanzeigezeit zählt nicht zum Lesen
     await done();
     $('#scan-info').classList.remove('error');
-    const took = ms < 1000 ? 'unter 1 s' : `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`;
-    let info = `${plural(plan.items.length, 'Datei', 'Dateien')} auf der Karte gefunden (in ${took} gelesen).`;
-    if (plan.unreadable) info += ` ${plural(plan.unreadable, 'Eintrag', 'Einträge')} nicht lesbar – Karte oder Lesegerät prüfen, sonst fehlen Fotos.`;
+    const took = ms < 1000 ? t('unter 1 s') : `${(ms / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} s`;
+    let info = t('{0} auf der Karte gefunden (in {1} gelesen).', plural(plan.items.length, 'Datei', 'Dateien'), took);
+    if (plan.unreadable) info += ' ' + t('{0} nicht lesbar – Karte oder Lesegerät prüfen, sonst fehlen Fotos.', plural(plan.unreadable, 'Eintrag', 'Einträge'));
     renderPlan(plan);
     const sug = Object.entries(plan.suggest || {}).filter(([d]) => !events[d]);
     if (sug.length) {
       await applyEvents(() => sug.forEach(([d, ev]) => { events[d] = ev; }));
-      info += ` ${plural(sug.length, 'Tag', 'Tage')} einem vorhandenen Event zugeordnet.`;
+      info += ' ' + t('{0} einem vorhandenen Event zugeordnet.', plural(sug.length, 'Tag', 'Tage'));
     }
     $('#scan-info').textContent = info;
   } catch (err) {
@@ -2098,16 +2153,16 @@ function remaining(p, samples) {
   samples.push([now, p.bytes]);
   while (samples.length > 2 && now - samples[0][0] > 20000) samples.shift();
   const [t0, b0] = samples[0];
-  if (now - t0 < 3000 || p.bytes <= b0) return 'Restzeit wird berechnet …';
+  if (now - t0 < 3000 || p.bytes <= b0) return t('Restzeit wird berechnet …');
   const s = (p.totalBytes - p.bytes) / ((p.bytes - b0) / (now - t0)) / 1000;
-  if (s < 60) return `noch ca. ${Math.max(5, Math.ceil(s / 5) * 5)} s`;
-  if (s < 3600) return `noch ca. ${Math.round(s / 60)} min`;
-  return `noch ca. ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+  if (s < 60) return t('noch ca. {0} s', Math.max(5, Math.ceil(s / 5) * 5));
+  if (s < 3600) return t('noch ca. {0} min', Math.round(s / 60));
+  return t('noch ca. {0} h {1} min', Math.floor(s / 3600), Math.round((s % 3600) / 60));
 }
 
 // progressLine: Fortschritt eines laufenden Imports oder Syncs.
 function progressLine(p, samples) {
-  let text = `${p.done.toLocaleString('de-DE')} / ${p.total.toLocaleString('de-DE')} ${p.freeing ? 'Ordner' : 'Dateien'}`;
+  let text = p.freeing ? t('{0} / {1} Ordner', fmtNum(p.done), fmtNum(p.total)) : t('{0} / {1} Dateien', fmtNum(p.done), fmtNum(p.total));
   if (!p.deleting) text += ` · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
   if (!p.finished && p.totalBytes) text += ` · ${remaining(p, samples)}`;
   if (p.current) text += ` · ${p.current}`;
@@ -2116,7 +2171,7 @@ function progressLine(p, samples) {
 // fmtDuration: Dauer eines Imports oder Syncs, z. B. "45 s", "4 min 12 s", "1 h 05 min".
 function fmtDuration(sec) {
   const s = Math.round(sec);
-  if (s < 1) return 'unter 1 s';
+  if (s < 1) return t('unter 1 s');
   if (s < 60) return `${s} s`;
   if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
   return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`;
@@ -2137,7 +2192,7 @@ $('#start').onclick = async () => {
     $('#preview').hidden = true;
     $('#progress').hidden = false;
     $('#progress').className = 'panel job';
-    $('#progress-title').textContent = 'Import läuft';
+    $('#progress-title').textContent = t('Import läuft');
     $('#cancel').hidden = false;
     $('#cancel').disabled = false;
     samples = [];
@@ -2150,7 +2205,7 @@ $('#start').onclick = async () => {
 };
 $('#cancel').onclick = () => {
   $('#cancel').disabled = true;
-  $('#cancel').textContent = 'Wird abgebrochen …';
+  $('#cancel').textContent = t('Wird abgebrochen …');
   api('/api/import/cancel', {});
 };
 
@@ -2162,20 +2217,20 @@ async function poll() {
   if (p.finished) {
     clearInterval(timer);
     $('#cancel').hidden = true;
-    $('#cancel').textContent = 'Abbrechen';
+    $('#cancel').textContent = t('Abbrechen');
     if (!p.cancelled) $('#bar').value = 1;
     const ok = p.copied;
     if (ok) config.imported = true; // ab jetzt warnt die Oberfläche, bevor sich die Ordnerstruktur ändert
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
     $('#progress').className = `panel job ${state}`;
     $('#progress-title').textContent = {
-      done: 'Import abgeschlossen',
-      failed: `Import mit ${plural(errors.length, 'Fehler', 'Fehlern')} abgeschlossen`,
-      cancelled: 'Import abgebrochen',
+      done: t('Import abgeschlossen'),
+      failed: t('Import mit {0} abgeschlossen', plural(errors.length, 'Fehler', 'Fehlern')),
+      cancelled: t('Import abgebrochen'),
     }[state];
-    text = `${ok.toLocaleString('de-DE')} kopiert und per SHA-256 geprüft · ${p.skipped.toLocaleString('de-DE')} schon vorhanden`;
-    if (skippedDays) text += ` · ${plural(skippedDays, 'Tag', 'Tage')} übersprungen – die sind nur noch auf der Karte`;
-    text += ` · Dauer ${fmtDuration(p.seconds)}`;
+    text = t('{0} kopiert und per SHA-256 geprüft · {1} schon vorhanden', fmtNum(ok), fmtNum(p.skipped));
+    if (skippedDays) text += ' · ' + t('{0} übersprungen – die sind nur noch auf der Karte', plural(skippedDays, 'Tag', 'Tage'));
+    text += ' · ' + t('Dauer {0}', fmtDuration(p.seconds));
     for (const d of Object.keys(events)) if (madeFolders[events[d]]) events[d] = madeFolders[events[d]];
     $('#start').disabled = false;
   }
@@ -2183,6 +2238,12 @@ async function poll() {
   $('#errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
 }
 
+// Nach dem Umstellen der Sprache neu geladen: wieder in die Einstellungen.
+const reopen = sessionStorage.getItem('rawflow-tab');
+if (reopen) {
+  sessionStorage.removeItem('rawflow-tab');
+  document.querySelector(`nav button[data-tab="${reopen}"]`)?.click();
+}
 loadConfig().then(loadDrives);
 // Läuft noch ein Sync (Seite neu geladen), gleich wieder anzeigen.
 api('/api/archive/sync/status').then((p) => { if (p.running) followSync(p.deleting ? 'delete' : p.freeing ? 'free' : 'sync'); }).catch(() => {});
