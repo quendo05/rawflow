@@ -34,7 +34,7 @@ func TestProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := p.Files("w1", `x:\nas\`) // Groß/Klein und Schrägstrich am Ende egal
+	f := p.Files("w1", `x:\nas`+string(filepath.Separator)) // Groß/Klein und Schrägstrich am Ende egal (auf dem Mac ist \ ein normales Zeichen)
 	if len(f) != 2 || f[`fuji\2024\japan\raw\a.raf`].Hash != "a2" || f[`fuji\2024\japan 2024\raw\b.raf`].Size != 20 ||
 		f[`fuji\2024\japan\raw\a.raf`].Freed || !f[`fuji\2024\japan 2024\raw\b.raf`].Freed {
 		t.Errorf("nach Neuladen: %+v", f)
