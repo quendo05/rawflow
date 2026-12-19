@@ -37,9 +37,10 @@ SolidCompression=yes
 ; Läuft rawflow beim Update noch, schließt der Installer es (und startet es danach wieder).
 CloseApplications=yes
 RestartApplications=yes
-; Name der Einmal-Sperre von Wails ("wails-app-" + UniqueId in run_desktop.go): Läuft rawflow
-; noch, sagen Setup und Deinstallation sicher Bescheid.
-AppMutex=wails-app-rawflow-6f0c1d2e-desktop
+; Name der Einmal-Sperre von Wails: "wails-app-" + UniqueId (run_desktop.go) + "sim", siehe
+; SetupSingleInstance in Wails v2. Läuft rawflow noch, sagen Setup und Deinstallation Bescheid –
+; sonst löscht die Deinstallation Ordner, die das Programm noch offen hat.
+AppMutex=wails-app-rawflow-6f0c1d2e-desktopsim
 
 ; Kein Auswahl-Dialog: Setup nimmt die Sprache von Windows. Passt keine, gilt die erste – Englisch.
 ShowLanguageDialog=no
