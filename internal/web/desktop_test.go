@@ -250,9 +250,12 @@ func TestCancelAllStopsPreview(t *testing.T) {
 func TestPreviewLateResultIgnored(t *testing.T) {
 	results := []chan archive.Preview{make(chan archive.Preview, 1), make(chan archive.Preview, 1)}
 	var n atomic.Int32
+	started := make(chan struct{}, 2)
 	old := syncPreviewFunc
 	syncPreviewFunc = func(context.Context, config.Config, *archive.Protocol, *archive.Progress) (archive.Preview, error) {
-		return <-results[n.Add(1)-1], nil // hört absichtlich nicht auf ctx
+		i := n.Add(1) - 1
+		started <- struct{}{}
+		return <-results[i], nil // hört absichtlich nicht auf ctx
 	}
 	t.Cleanup(func() { syncPreviewFunc = old })
 	s := newServer(t, Options{})
@@ -262,6 +265,7 @@ func TestPreviewLateResultIgnored(t *testing.T) {
 	s.mu.Lock()
 	a := s.prev
 	s.mu.Unlock()
+	<-started // sonst holt sich womöglich die zweite Vorschau das Ergebnis der ersten
 	call(s, "POST", "/api/archive/preview", struct{}{})
 	results[0] <- archive.Preview{Delete: []archive.DeleteFile{{Path: "alt.RAF"}}}
 	if st := waitDone(t, a); st.PreviewID != 0 {
