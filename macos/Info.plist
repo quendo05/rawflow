@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Beschreibung von rawflow.app für macOS. build-mac.sh ersetzt VERSION. Die
+     *UsageDescription-Texte zeigt macOS, wenn rawflow zum ersten Mal auf Karte,
+     Schreibtisch, Dokumente usw. zugreift; auf Deutsch stehen sie in de.lproj. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>rawflow</string>
+	<key>CFBundleDisplayName</key>
+	<string>rawflow</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.quendo05.rawflow</string>
+	<key>CFBundleExecutable</key>
+	<string>rawflow</string>
+	<key>CFBundleIconFile</key>
+	<string>rawflow</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>VERSION</string>
+	<key>CFBundleVersion</key>
+	<string>VERSION</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>de</string>
+	</array>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.photography</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>rawflow reads the photos on your camera card. It never changes anything on the card.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>rawflow backs up your photos to the NAS folder you chose in the settings.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>rawflow needs this if your photos or your work folder are on the Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>rawflow needs this if your photos or your work folder are in Documents.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>rawflow needs this if your photos or your work folder are in Downloads.</string>
+</dict>
+</plist>

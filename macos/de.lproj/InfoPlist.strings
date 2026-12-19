@@ -1,0 +1,6 @@
+/* Zugriffsfragen von macOS auf Deutsch (siehe ../Info.plist). */
+"NSRemovableVolumesUsageDescription" = "rawflow liest die Fotos auf deiner Kamerakarte. Auf der Karte ändert es nie etwas.";
+"NSNetworkVolumesUsageDescription" = "rawflow sichert deine Fotos in den NAS-Ordner aus den Einstellungen.";
+"NSDesktopFolderUsageDescription" = "rawflow braucht das, wenn deine Fotos oder dein Arbeitsordner auf dem Schreibtisch liegen.";
+"NSDocumentsFolderUsageDescription" = "rawflow braucht das, wenn deine Fotos oder dein Arbeitsordner in „Dokumente“ liegen.";
+"NSDownloadsFolderUsageDescription" = "rawflow braucht das, wenn deine Fotos oder dein Arbeitsordner in „Downloads“ liegen.";
