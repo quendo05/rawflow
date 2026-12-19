@@ -37,7 +37,9 @@ var en = map[string]string{
 	"Es wird gerade lokal Platz geschaffen": "Local space is being freed up",
 
 	// Import
-	"Quelle nicht gefunden: ":                          "Source not found: ",
+	"Quelle nicht gefunden: ": "Source not found: ",
+	"Kein Zugriff auf %s – macOS sperrt den Ordner. Freigeben unter Systemeinstellungen → Datenschutz & Sicherheit → Dateien und Ordner (bei rawflow, oder beim Terminal, wenn du rawflow dort startest).": "No access to %s – macOS is blocking the folder. Allow it in System Settings → Privacy & Security → Files and Folders (for rawflow, or for Terminal if you start rawflow there).",
+	"Kein Zugriff auf %s":                              "No access to %s",
 	"Erst scannen":                                     "Read the card first",
 	"Erst die Kamera hinzufügen: ":                     "Add the camera first: ",
 	"Prüfsumme stimmt nicht – Kopie verworfen":         "Checksum mismatch – copy discarded",

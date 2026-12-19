@@ -39,7 +39,7 @@ type Options struct {
 	// PickFolder öffnet den Ordner-Dialog des Systems; nil = gibt es nicht (Browser).
 	// Rückgabe "" ohne Fehler: abgebrochen.
 	PickFolder func(title, start string) (string, error)
-	// AllowHost: ein Host, den guard außer localhost zulässt (Desktop: "wails.localhost").
+	// AllowHost: ein Host, den guard außer localhost zulässt (Desktop: "wails.localhost", auf dem Mac "wails").
 	AllowHost string
 	// SetTheme stellt Titelleiste und Fensterfarbe um ("light", "dark", "" =
 	// wie das System) – nach jedem Speichern, das ist billig und vermeidet
@@ -250,7 +250,7 @@ func (s *Server) CancelAll() {
 //  3. POST nur mit Content-Type application/json. Fremde Seiten dürfen so etwas nicht
 //     einfach schicken – der Browser fragt erst nach (CORS), und darauf antworten wir nie.
 //
-// allowHost ist ein weiterer erlaubter Host (Desktop-App: "wails.localhost"; die
+// allowHost ist ein weiterer erlaubter Host (Desktop-App: "wails.localhost" bzw. "wails"; die
 // Seite läuft dort nicht über das Netz, sondern direkt im Fenster).
 func guard(next http.Handler, allowHost string) http.Handler {
 	ok := func(hostport string) bool {
@@ -349,8 +349,9 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	if c.Language != i18n.German && c.Language != i18n.English {
 		c.Language = "" // wie das System
 	}
+	c.Source, c.WorkDir = config.ExpandHome(c.Source), config.ExpandHome(c.WorkDir)
 	if c.ArchiveDir != "" {
-		c.ArchiveDir = filepath.Clean(c.ArchiveDir) // gespeichert wird genau der Ordner, den rawflow später öffnet
+		c.ArchiveDir = filepath.Clean(config.ExpandHome(c.ArchiveDir)) // gespeichert wird genau der Ordner, den rawflow später öffnet
 	}
 	if err := archive.ValidatePaths(c.ArchiveDir, c.WorkDir); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -401,7 +402,7 @@ func (s *Server) postPickFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.pickMu.Unlock()
-	start := req.Start
+	start := config.ExpandHome(req.Start)
 	if start == "" {
 		cfg := s.cfg.Get()
 		start = map[string]string{"workDir": cfg.WorkDir, "source": cfg.Source, "archiveDir": cfg.ArchiveDir}[req.Field]
@@ -644,15 +645,27 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.cfg.Get()
-	src := req.Source
+	src := config.ExpandHome(req.Source)
 	if src == "" {
 		src = cfg.Source
 	}
-	if st, err := os.Stat(src); err != nil || !st.IsDir() {
+	st, err := os.Stat(src)
+	if errors.Is(err, fs.ErrPermission) { // macOS sperrt oft schon das Nachsehen
+		writeErr(w, http.StatusForbidden, noAccess(src))
+		return
+	}
+	if err != nil || !st.IsDir() {
 		writeErr(w, http.StatusBadRequest, i18n.T("Quelle nicht gefunden: ")+src)
 		return
 	}
 	items, unreadable, err := importer.Scan(src, cfg)
+	if len(items) == 0 && unreadable > 0 {
+		// Gar nichts lesbar: Sperrt das System den Ordner? Dann das sagen statt "0 Fotos".
+		if _, err := os.ReadDir(src); errors.Is(err, fs.ErrPermission) {
+			writeErr(w, http.StatusForbidden, noAccess(src))
+			return
+		}
+	}
 	if err != nil && len(items) == 0 {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

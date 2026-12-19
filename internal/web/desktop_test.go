@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -348,5 +350,51 @@ func TestConfigImported(t *testing.T) {
 	hist.Add(t.TempDir(), "", time.Now(), importer.Item{Name: "A.RAF", Size: 1, ModTime: time.Now()})
 	if !imported() {
 		t.Error("nach einem Import: nicht imported")
+	}
+}
+
+// ~ wird beim Speichern zum Benutzerordner – so wie man es im Terminal tippt.
+func TestConfigExpandsHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)        // macOS, Linux
+	t.Setenv("USERPROFILE", home) // Windows
+	s := newServer(t, Options{})
+	rec := call(s, "POST", "/api/config", map[string]string{"workDir": "~/Fotos", "source": "~/Desktop/DCIM", "archiveDir": "~/NAS"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Speichern: %d %s", rec.Code, rec.Body)
+	}
+	c := s.cfg.Get()
+	for name, got := range map[string][2]string{
+		"workDir":    {c.WorkDir, filepath.Join(home, "Fotos")},
+		"source":     {c.Source, filepath.Join(home, "Desktop", "DCIM")},
+		"archiveDir": {c.ArchiveDir, filepath.Join(home, "NAS")},
+	} {
+		if got[0] != got[1] {
+			t.Errorf("%s = %q, want %q", name, got[0], got[1])
+		}
+	}
+}
+
+// Sperrt das System den Quellordner, sagt der Scan das, statt "0 Fotos" zu melden.
+// Läuft auf macOS und Linux (chmod); unter Windows gibt es keine so einfache Sperre.
+func TestScanNoAccess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod sperrt unter Windows keinen Ordner")
+	}
+	src := filepath.Join(t.TempDir(), "DCIM")
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(src, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(src, 0o755) }) // sonst kann TempDir ihn nicht löschen
+	if _, err := os.ReadDir(src); err == nil {
+		t.Skip("Ordner trotz chmod 0 lesbar (root?)")
+	}
+	s := newServer(t, Options{})
+	rec := call(s, "POST", "/api/scan", map[string]string{"source": src})
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Kein Zugriff auf") {
+		t.Fatalf("Scan: %d %s", rec.Code, rec.Body)
 	}
 }

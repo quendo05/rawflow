@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/quendo05/rawflow/internal/config"
+	"github.com/quendo05/rawflow/internal/i18n"
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
@@ -102,4 +103,14 @@ func cardStats(root string, cfg config.Config) driveInfo {
 		}
 	}
 	return d
+}
+
+// noAccess: Das System verweigert das Lesen von dir. Unter macOS liegt das fast
+// immer am Datenschutz (Schreibtisch, Dokumente, Wechseldatenträger), und man
+// kann es selbst freigeben – also sagen, wo.
+func noAccess(dir string) string {
+	if runtime.GOOS == "darwin" {
+		return i18n.Sprintf("Kein Zugriff auf %s – macOS sperrt den Ordner. Freigeben unter Systemeinstellungen → Datenschutz & Sicherheit → Dateien und Ordner (bei rawflow, oder beim Terminal, wenn du rawflow dort startest).", dir)
+	}
+	return i18n.Sprintf("Kein Zugriff auf %s", dir)
 }
