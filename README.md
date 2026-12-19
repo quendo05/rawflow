@@ -1,127 +1,168 @@
-# rawflow
+<h1 align="center">rawflow</h1>
 
-Fotos und Videos von der SD-Karte in eine saubere Ordnerstruktur importieren, mit dem
-NAS abgleichen und lokal wieder Platz schaffen. Gedacht für einen Workflow mit
-Lightroom Classic: importieren → lokal sichten und bearbeiten → aufs NAS sichern →
-lokal aufräumen.
+<p align="center">
+  From SD card to NAS, without ever writing to the card.<br />
+  Import photos into a clean folder structure, back them up to your NAS and free local space again.
+</p>
 
-![Import: Karte einlesen, Tage zu Events zusammenfassen](docs/import.png)
+<p align="center">
+  <a href="https://go.dev"><img alt="Go" src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white"></a>
+  <a href="https://wails.io"><img alt="Wails" src="https://img.shields.io/badge/Wails-v2.17-DF0000?style=flat-square"></a>
+  <a href="https://developer.microsoft.com/microsoft-edge/webview2/"><img alt="WebView2" src="https://img.shields.io/badge/WebView2-Windows-0078D4?style=flat-square&logo=microsoftedge&logoColor=white"></a>
+  <img alt="Vanilla JS" src="https://img.shields.io/badge/UI-vanilla%20JS%20%2B%20CSS-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
+  <a href="https://jrsoftware.org/isinfo.php"><img alt="Inno Setup" src="https://img.shields.io/badge/installer-Inno%20Setup%206-264DE4?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-supported-0078D4?style=flat-square&logo=windows&logoColor=white">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-untested-8E8E93?style=flat-square&logo=apple&logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-166%20passing-brightgreen?style=flat-square">
+  <a href="https://github.com/quendo05/rawflow/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/quendo05/rawflow?style=flat-square&labelColor=343b41"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
+  <a href="https://github.com/quendo05/rawflow/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/quendo05/rawflow?style=flat-square&labelColor=343b41"></a>
+</p>
+
+---
+
+## Overview
+
+rawflow is a small desktop app for a Lightroom Classic workflow: **import** from the SD card,
+**sort and edit** locally, **back up** to the NAS, **clean up** locally. It reads camera model
+and capture date straight from the files, sorts them by camera, year and event, and checks
+every copy it makes with SHA-256 – on your disk and on the NAS.
+
+It is a single Go binary with an embedded web UI: on Windows it opens its own window
+(Wails + WebView2), on macOS it runs in the browser. No exiftool, no database, no npm.
+
+![Import: read the card, group days into events](docs/import.png)
+
+```
+E:\Photos\
+└── Fujifilm X-T2\
+    └── 2024\
+        ├── 2024-07\                    ← days without an event, per month
+        │   └── RAW\
+        └── 2024-07-13 Japan - Tokyo\   ← event, named after its first day
+            ├── RAW\      DSCF1234.RAF, DSCF1234.JPG
+            ├── Video\    DSCF1240.MOV
+            └── Export\   (empty, for Lightroom exports)
+```
 
 ## Download
 
-Unter [Releases](../../releases/latest):
+From [Releases](https://github.com/quendo05/rawflow/releases/latest):
 
-- **Windows 10/11:** `rawflow-<Version>-setup.exe` installiert rawflow pro Benutzer, ohne
-  Admin-Rechte, mit Startmenü-Eintrag. `rawflow.exe` ist dieselbe App ohne Installer.
-  Die App ist nicht signiert: Bei der SmartScreen-Warnung *Weitere Informationen →
-  Trotzdem ausführen* wählen.
-- **macOS (ungetestet):** `rawflow-macos-arm64` (Apple Silicon) bzw. `rawflow-macos-amd64`
-  (Intel), die Browser-Version. Vor dem ersten Start `chmod +x` auf die Datei, dann per
-  Rechtsklick → *Öffnen* bestätigen.
+- **Windows 10/11:** `rawflow-<version>-setup.exe` installs rawflow per user, without admin
+  rights, with a Start menu entry. `rawflow.exe` is the same app without an installer.
+  The app is not signed: on the SmartScreen warning choose *More info → Run anyway*.
+- **macOS (untested):** `rawflow-macos-arm64` (Apple Silicon) or `rawflow-macos-amd64`
+  (Intel) – the browser version. Run `chmod +x` on the file first, then open it with
+  right-click → *Open*.
+
+The interface is available in German and English (*Settings → Appearance → Language*,
+default: system language).
 
 ## Features
 
 **Import**
 
-- Liest Kameramodell und Aufnahmedatum aus JPG, RAF, CR2, CR3, RW2, ORF, NEF, ARW, DNG,
-  MP4/MOV – in reinem Go, **kein exiftool nötig**
-- Vorschau als Ordnerbaum mit Vorschaubildern: Aufnahmetage per Maus, Drag & Drop oder
-  Tastatur zu Events zusammenfassen
-- Events heißen nach ihrem Starttag (`2024-07-13 Japan - Tokyo`), dürfen über Monate
-  gehen, aber nicht über Jahre
-- Bestehende Event-Ordner werden erkannt: Fotos lassen sich nachträglich dazulegen,
-  Tage im Zeitraum eines Events werden automatisch zugeordnet
-- Einzelne Tage lassen sich überspringen: Sie bleiben auf der Karte und erscheinen beim
-  nächsten Einlesen wieder als neu
-- Import-Historie: Lokal gelöschte Fotos (Ausschuss) gelten beim nächsten Einlesen nicht
-  wieder als neu, sondern als „gelöscht“ – erneut importiert werden sie nur auf Wunsch
-- Duplikate werden erkannt (Name + Größe, bestätigt per SHA-256) und übersprungen
-- Jede Kopie wird nach dem Schreiben erneut gelesen und per SHA-256 geprüft
-- Die SD-Karte wird nie verändert
+- Reads camera model and capture date from JPG, RAF, CR2, CR3, RW2, ORF, NEF, ARW, DNG and
+  MP4/MOV – in pure Go, **no exiftool needed**
+- Preview as a folder tree with thumbnails: group capture days into events by mouse,
+  drag & drop or keyboard
+- Events are named after their first day (`2024-07-13 Japan - Tokyo`) and may span months,
+  but not years
+- Existing event folders are recognised: photos can be added later, and days within an
+  event's range are assigned to it automatically
+- Single days can be skipped: they stay on the card and show up as new next time
+- Import history: photos you deleted locally (rejects) are not offered as new again but as
+  “deleted” – they are only imported again on request
+- Duplicates are detected (name + size, confirmed with SHA-256) and skipped
+- Every copy is read back after writing and checked with SHA-256
+- The SD card is never modified
 
 **NAS**
 
-![NAS: Abgleich mit Vorschau, was kopiert wird](docs/nas.png)
+![NAS: sync preview showing what will be copied](docs/nas.png)
 
-- Abgleich mit einem NAS-Ordner: zeigt vorab pro Ordner, was kopiert wird, und kopiert
-  nur auf Knopfdruck – jede Kopie wird vom NAS zurückgelesen und per SHA-256 geprüft
-- rawflow schreibt nur in den eingestellten NAS-Ordner, Ordner daneben fasst es nie an
-- **Auf dem NAS löschen:** Was lokal gelöscht wurde und vorher per Sync aufs NAS kam,
-  lässt sich dort gezielt entfernen – mit Liste und Rückfrage, nie ganze fremde Ordner
-- **Lokal Platz schaffen:** Ordner, die komplett auf dem NAS liegen, lokal löschen –
-  vorher liest rawflow jede Datei lokal und auf dem NAS und vergleicht beide per SHA-256
+- Sync with a NAS folder: shows per folder what will be copied and only copies when you
+  click – every copy is read back from the NAS and checked with SHA-256
+- rawflow only writes inside the configured NAS folder and never touches folders next to it
+- **Delete on the NAS:** what you deleted locally after it was synced can be removed on the
+  NAS as well – with a list and a confirmation, never whole foreign folders
+- **Free local space:** delete folders locally once they are completely on the NAS – before
+  that, rawflow reads every file locally and on the NAS and compares both with SHA-256
 
-**Einstellungen**
+**Settings**
 
-![Einstellungen: Ordnerstruktur mit Vorschau](docs/settings.png)
+![Settings: folder structure with live preview](docs/settings.png)
 
-- Ordnerstruktur aus Vorlagen: `Kamera \ Jahr`, `Jahr \ Kamera`, `Jahr` oder
-  `Jahr \ Monat`, Tage ohne Event monatlich oder täglich – mit Live-Vorschau
-- Namen der Unterordner für Fotos, Videos und Exporte
-- Kameranamen-Mapping (EXIF `X-T2` → Ordner `Fujifilm X-T2`)
-- Größe (klein, normal, groß) und Farben (System, hell, dunkel)
+- Folder structure from templates: `Camera \ Year`, `Year \ Camera`, `Year` or
+  `Year \ Month`, days without an event sorted monthly or daily – with a live preview
+- Names of the sub-folders for photos, videos and exports
+- Camera name mapping (EXIF `X-T2` → folder `Fujifilm X-T2`)
+- Size (small, normal, large), colours (system, light, dark) and language (system, German, English)
 
-## Benutzung
+## Usage
 
-rawflow starten – unter Windows öffnet sich ein eigenes Fenster, unter macOS der Browser.
-Unter *Einstellungen* Arbeitsordner, NAS-Ordner und Ordnerstruktur festlegen, dann unter
-*Import* die Karte einlesen, Tage zu Events zusammenfassen, importieren. Unter *NAS*
-abgleichen und lokal Platz schaffen.
+Start rawflow – on Windows it opens its own window, on macOS the browser. Under *Settings*
+choose the work folder, the NAS folder and the folder structure, then under *Import* read
+the card, group days into events and import. Under *NAS* sync and free local space.
 
-Einstellungen, Import-Historie und Sync-Protokoll liegen in `%APPDATA%\rawflow`
-(macOS: `~/Library/Application Support/rawflow`), Log und WebView2-Cache der Windows-App in
-`%LOCALAPPDATA%\rawflow`. Beim Deinstallieren bleiben beide erhalten. **Portabel:** Liegt neben
-der Programmdatei schon eine `rawflow.config.json`, bleibt alles dort.
+Settings, import history and sync log are stored in `%APPDATA%\rawflow`
+(macOS: `~/Library/Application Support/rawflow`), the log file and WebView2 cache of the Windows
+app in `%LOCALAPPDATA%\rawflow`. **Portable:** if a `rawflow.config.json` already sits next to
+the program, everything stays there.
 
-Optionen: `-config <pfad>`; nur Browser-Version: `-addr 127.0.0.1:8080` (fester Port),
-`-no-browser`. Die Windows-App lässt sich nur einmal starten – ein zweiter Start holt das
-offene Fenster nach vorn.
+Options: `-config <path>`; browser version only: `-addr 127.0.0.1:8080` (fixed port),
+`-no-browser`. The Windows app runs only once – starting it again brings the open window to
+the front.
 
-## Bauen
+## Building
 
-Voraussetzung: [Go](https://go.dev/dl/) ≥ 1.26. Die Windows-App nutzt
-[Wails v2](https://wails.io) mit WebView2 (in Windows 11 eingebaut) – ohne cgo, ohne npm.
+Requires [Go](https://go.dev/dl/) ≥ 1.26. The Windows app uses
+[Wails v2](https://wails.io) with WebView2 (built into Windows 11) – no cgo, no npm.
 
 ```powershell
 go test ./...
-go run . -config dev/rawflow.config.json   # Browser-Version zum Entwickeln
-go run -tags production .   # Windows-Fenster
+go run . -config dev/rawflow.config.json   # browser version for development
+go run -tags production .   # Windows window
 ```
 
-Ohne `-config` nutzt auch `go run .` die echten Einstellungen, die Historie und das Sync-Protokoll
-aus `%APPDATA%\rawflow` – läuft daneben die App, schreiben beide in dieselben Dateien.
+Without `-config`, `go run .` also uses the real settings, history and sync log from
+`%APPDATA%\rawflow` – if the app is running at the same time, both write to the same files.
 
-Releases für Windows (Fenster) und macOS (Browser-Version, Cross-Compile von Windows aus):
+Release builds for Windows (window) and macOS (browser version, cross-compiled from Windows):
 
 ```powershell
 ./build.ps1
 ```
 
-Die Dateien landen in `dist/windows/rawflow.exe`, `dist/macos-arm64/rawflow` und
-`dist/macos-amd64/rawflow`. Ist [Inno Setup 6](https://jrsoftware.org/isinfo.php) installiert
-(`winget install JRSoftware.InnoSetup`), baut das Skript zusätzlich den Installer
-`dist/rawflow-<Version>-setup.exe` aus `installer/rawflow.iss`: pro Benutzer, ohne Admin-Rechte,
-mit Startmenü-Eintrag und Deinstallation unter „Apps“. Die Version steht nur in
-`winres/winres.json` (dort an allen Stellen ändern, dann go-winres, siehe unten; sonst bricht
-`build.ps1` ab). Icon, Manifest und Versionsinfo der Windows-App
-stecken in `rsrc_windows_amd64.syso`, erzeugt aus `winres/` mit
-`go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --in winres/winres.json`
-(nur nötig, wenn sich dort etwas ändert). Hinweis macOS: Die Binärdatei ist nicht signiert –
-beim ersten Start per Rechtsklick → *Öffnen* bestätigen.
+The files end up in `dist/windows/rawflow.exe`, `dist/macos-arm64/rawflow` and
+`dist/macos-amd64/rawflow`. With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed
+(`winget install JRSoftware.InnoSetup`), the script also builds the installer
+`dist/rawflow-<version>-setup.exe` from `installer/rawflow.iss`: per user, without admin rights,
+with a Start menu entry and uninstall under *Apps*.
 
-## Aufbau
+The version lives only in `winres/winres.json` – change it in every place there, then run
+`go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --in winres/winres.json` to
+regenerate `rsrc_windows_amd64.syso` (icon, manifest and version info of the Windows app);
+otherwise `build.ps1` stops. Note for macOS: the binary is not signed – confirm the first
+start with right-click → *Open*.
 
-| Paket | Aufgabe |
+## Structure
+
+| Package | Purpose |
 |---|---|
-| `internal/meta` | EXIF-/Video-Metadaten lesen (eigener minimaler TIFF-Parser) |
-| `internal/importer` | Scannen, Zielpfade planen, verifiziert kopieren |
-| `internal/archive` | NAS-Abgleich, Löschen auf dem NAS, lokal Platz schaffen |
-| `internal/config` | Einstellungen laden/speichern |
-| `internal/web` | HTTP-API + eingebettete Oberfläche (`go:embed`) |
-| `run_desktop.go` | Windows-Fenster (Wails), nur mit `-tags production` |
-| `run_browser.go` | Browser-Version: Server auf localhost, Browser öffnen |
-| `installer/` | Windows-Installer (Inno Setup) |
+| `internal/meta` | Read EXIF and video metadata (own minimal TIFF parser) |
+| `internal/importer` | Scan, plan target paths, copy with verification |
+| `internal/archive` | NAS sync, delete on the NAS, free local space |
+| `internal/config` | Load and save settings |
+| `internal/web` | HTTP API + embedded UI (`go:embed`) |
+| `run_desktop.go` | Windows window (Wails), only with `-tags production` |
+| `run_browser.go` | Browser version: server on localhost, opens the browser |
+| `installer/` | Windows installer (Inno Setup) |
 
-## Lizenz
+## License
 
-MIT
+[MIT](LICENSE)
