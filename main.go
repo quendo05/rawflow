@@ -1,6 +1,6 @@
 // rawflow importiert Fotos von der SD-Karte in eine saubere Ordnerstruktur.
-// Start: unter Windows (Release-Build mit -tags production) als eigenes Fenster,
-// sonst als Webserver auf localhost, und der Browser öffnet sich (run_browser.go).
+// Start: unter Windows und macOS (Release-Build mit -tags production) als eigenes
+// Fenster, sonst als Webserver auf localhost, und der Browser öffnet sich (run_browser.go).
 package main
 
 import (
@@ -9,6 +9,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/quendo05/rawflow/internal/archive"
 	"github.com/quendo05/rawflow/internal/config"
@@ -30,6 +32,9 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "Adresse (Port 0 = freien Port wählen)")
 	cfgPath := flag.String("config", config.DefaultPath(), "Pfad zur Konfigurationsdatei")
 	noBrowser := flag.Bool("no-browser", false, "Browser nicht automatisch öffnen")
+	// Beim ersten Start einer heruntergeladenen App hängt macOS manchmal -psn_0_…
+	// an. flag kennt das nicht und würde rawflow sofort beenden.
+	os.Args = slices.DeleteFunc(os.Args, func(a string) bool { return strings.HasPrefix(a, "-psn_") })
 	flag.Parse()
 	setupLog(*cfgPath) // als Erstes: Die Warnungen beim Laden sollen im Log landen
 	// Welche Config gilt, steht im Log: Eine Exe an neuem Ort startet sonst
