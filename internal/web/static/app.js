@@ -3,7 +3,7 @@ const $ = (sel) => document.querySelector(sel);
 
 // --- Language ---
 // In English the server delivers the page already translated, plus window.EN:
-// German text → English text (internal/i18n/en.go). Code here is still
+// German text → English text (internal/i18n/en.go). UI strings here are still
 // written in German, t() translates; {0}, {1} … are placeholders.
 const EN = window.EN || {};
 const LANG = document.documentElement.lang === 'en' ? 'en' : 'de';
@@ -45,7 +45,7 @@ async function api(path, body) {
 }
 
 // Sizes as in Windows Explorer (1 GB = 1024³ bytes) – the same everywhere, including
-// cards: a 128 GB card shows as 119,2 GB here and there.
+// cards: a 128 GB card shows as 119.2 GB both here and in Explorer.
 const fmtBytes = (n) => {
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
@@ -931,8 +931,8 @@ async function pollSync() {
     if (p.copied || p.replaced) text += ' – ' + t('jede Kopie per SHA-256 geprüft');
     text += ' · ' + t('Dauer {0}', fmtDuration(p.seconds));
     $('#sync-preview').disabled = false;
-    // Don't re-compare automatically – that reads the whole NAS again (noticeable on the road
-    // over VPN). The old lists are no longer accurate: away with them until the click.
+    // Don't re-compare automatically – that reads the whole NAS again (noticeable when away from home
+    // over VPN). The old lists are no longer accurate: hide them until the next click.
     keepNext = syncPicked || new Set();
     $('#sync-preview').textContent = t('Neu berechnen'); // also after a reload mid-sync
     $('#sync-folders').hidden = true;
@@ -981,7 +981,7 @@ function syncFolderRow(f, i, checked = true) {
 // "kopieren" (the line above already says that).
 function syncTiles(f) {
   const name = f.folder.split(/[\\/]/);
-  const origin = (c) => { // origin without the part it shares with this folder (Kamera\Jahr\…)
+  const origin = (c) => { // origin without the part it shares with this folder (Camera\Year\…)
     const src = (c.from || '').split(/[\\/]/);
     let same = 0;
     while (same < name.length - 1 && src[same] === name[same]) same++;
@@ -1862,7 +1862,7 @@ function updateSelbar() {
   }
   $('#toggle-skip').title = onlyGone ? t('Gelöschte Fotos werden ohnehin nicht importiert') : t('Diese Tage diesmal nicht importieren');
   $('#toggle-skip').textContent = [...selected].every((d) => skipped.has(d)) ? t('Wieder aufnehmen') : t('Überspringen');
-  // Bringing back only exists if the selected days include something deleted.
+  // The restore button is only shown if the selected days include something deleted.
   const goneDays = [...selected].filter(hasGone);
   $('#toggle-restore').hidden = goneDays.length === 0;
   $('#toggle-restore').textContent = goneDays.length && !goneDays.some(stillGone) ? t('Nicht erneut importieren') : t('Gelöschte erneut importieren');
