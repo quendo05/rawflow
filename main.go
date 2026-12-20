@@ -32,8 +32,8 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "Adresse (Port 0 = freien Port wählen)")
 	cfgPath := flag.String("config", config.DefaultPath(), "Pfad zur Konfigurationsdatei")
 	noBrowser := flag.Bool("no-browser", false, "Browser nicht automatisch öffnen")
-	// On the first launch of a downloaded app, macOS sometimes appends -psn_0_…
-	// flag doesn't know it and would exit rawflow right away.
+	// On the first launch of a downloaded app, macOS sometimes appends -psn_0_…;
+	// the flag package doesn't know it and would exit rawflow right away.
 	os.Args = slices.DeleteFunc(os.Args, func(a string) bool { return strings.HasPrefix(a, "-psn_") })
 	flag.Parse()
 	setupLog(*cfgPath) // first thing: the warnings while loading should end up in the log
