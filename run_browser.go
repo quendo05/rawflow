@@ -13,14 +13,14 @@ import (
 	"github.com/quendo05/rawflow/internal/web"
 )
 
-// Browser-Modus: alles außer den Release-Builds für Windows und macOS (also auch `go run .`).
+// Browser mode: everything except the release builds for Windows and macOS (so `go run .` too).
 
-func setupLog(string) {} // Ausgaben gehen ins Konsolenfenster
+func setupLog(string) {} // output goes to the console window
 
 func fatal(msg string) { log.Fatal(msg) }
 
 func run(a app) {
-	// Nur an 127.0.0.1 binden: die App ist so von außen (Netzwerk) nicht erreichbar.
+	// Bind to 127.0.0.1 only: that way the app can't be reached from outside (network).
 	ln, err := net.Listen("tcp", a.addr)
 	if err != nil {
 		log.Fatal(err)

@@ -18,13 +18,13 @@ import (
 	"github.com/quendo05/rawflow/internal/i18n"
 )
 
-// macOS-Teil des Desktop-Modus (siehe run_desktop.go). Gebaut wird er nur auf
-// einem Mac (Wails braucht cgo und WebKit) – von build-mac.sh, als rawflow.app.
+// macOS part of desktop mode (see run_desktop.go). It is only built on
+// a Mac (Wails needs cgo and WebKit) – by build-mac.sh, as rawflow.app.
 
-// desktopHost: Von hier lädt WebKit die Seite (wails://wails/).
+// desktopHost: WebKit loads the page from here (wails://wails/).
 const desktopHost = "wails"
 
-// version setzt build-mac.sh (-ldflags -X main.version=…) aus winres/winres.json.
+// version is set by build-mac.sh (-ldflags -X main.version=…) from winres/winres.json.
 var version = "dev"
 
 //go:embed winres/icon.png
@@ -40,14 +40,14 @@ func platformOptions(o *options.App, a app, theme string) {
 			Icon:    icon,
 		},
 	}
-	// Ohne Menü gehen auf dem Mac weder ⌘Q noch Kopieren und Einfügen (⌘C, ⌘V) in Textfeldern.
+	// Without a menu, neither ⌘Q nor copy and paste (⌘C, ⌘V) in text fields work on the Mac.
 	o.Menu = menu.NewMenuFromItems(menu.AppMenu(), menu.EditMenu(), menu.WindowMenu())
 }
 
-// fatal zeigt den Fehler als Meldung – als App ohne Terminal passierte sonst einfach nichts.
+// fatal shows the error as a message – as an app without a terminal, nothing would happen otherwise.
 func fatal(msg string) {
 	log.Print(msg)
-	// Der Text geht als Argument hinein, nicht ins Skript: Anführungszeichen darin stören so nicht.
+	// The text is passed as an argument, not into the script: that way quotes in it don't break anything.
 	_ = exec.Command("osascript",
 		"-e", "on run argv",
 		"-e", `display alert "rawflow" message (item 1 of argv) as critical`,
@@ -55,8 +55,8 @@ func fatal(msg string) {
 	os.Exit(1)
 }
 
-// confirm fragt Ja/Nein; Enter wählt Nein. Anders als unter Windows gibt es auf
-// dem Mac ohne eigene Knöpfe nur "OK".
+// confirm asks yes/no; Enter picks No. Unlike on Windows, on the Mac
+// there is only "OK" without custom buttons.
 func confirm(ctx context.Context, title, message string) bool {
 	yes, no := i18n.T("Ja"), i18n.T("Nein")
 	answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
@@ -69,7 +69,7 @@ func confirm(ctx context.Context, title, message string) bool {
 	return err == nil && answer == yes
 }
 
-// macAppearance: Fensterrahmen hell, dunkel oder wie macOS.
+// macAppearance: window frame light, dark or like macOS.
 func macAppearance(theme string) mac.AppearanceType {
 	switch theme {
 	case "dark":
@@ -80,11 +80,11 @@ func macAppearance(theme string) mac.AppearanceType {
 	return mac.DefaultAppearance
 }
 
-// setFrameTheme: Wails kann den Rahmen auf dem Mac nur beim Start einstellen –
-// nach einer Änderung in den Einstellungen passt er ab dem nächsten Start.
+// setFrameTheme: on the Mac, Wails can only set the frame at startup –
+// after a change in the settings it matches from the next launch on.
 func setFrameTheme(context.Context, string) {}
 
-// systemDark: Ist macOS auf "Dunkel" gestellt? (Bei "Hell" gibt es den Schlüssel nicht.)
+// systemDark: is macOS set to "Dark"? (With "Light" the key doesn't exist.)
 func systemDark() bool {
 	out, err := exec.Command("defaults", "read", "-g", "AppleInterfaceStyle").Output()
 	return err == nil && strings.TrimSpace(string(out)) == "Dark"

@@ -1,6 +1,6 @@
-// rawflow importiert Fotos von der SD-Karte in eine saubere Ordnerstruktur.
-// Start: unter Windows und macOS (Release-Build mit -tags production) als eigenes
-// Fenster, sonst als Webserver auf localhost, und der Browser öffnet sich (run_browser.go).
+// rawflow imports photos from the SD card into a clean folder structure.
+// Startup: on Windows and macOS (release build with -tags production) as its own
+// window, otherwise as a web server on localhost, and the browser opens (run_browser.go).
 package main
 
 import (
@@ -18,49 +18,49 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// app ist, was beide Startarten brauchen: geladene Daten und Startoptionen.
+// app is what both startup modes need: loaded data and startup options.
 type app struct {
-	cfgPath   string // Log und Browser-Cache richten sich danach (config.CacheDir)
+	cfgPath   string // log and browser cache are based on it (config.CacheDir)
 	store     *config.Store
 	hist      *importer.History
 	proto     *archive.Protocol
-	addr      string // nur Browser-Modus
-	noBrowser bool   // nur Browser-Modus
+	addr      string // browser mode only
+	noBrowser bool   // browser mode only
 }
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "Adresse (Port 0 = freien Port wählen)")
 	cfgPath := flag.String("config", config.DefaultPath(), "Pfad zur Konfigurationsdatei")
 	noBrowser := flag.Bool("no-browser", false, "Browser nicht automatisch öffnen")
-	// Beim ersten Start einer heruntergeladenen App hängt macOS manchmal -psn_0_…
-	// an. flag kennt das nicht und würde rawflow sofort beenden.
+	// On the first launch of a downloaded app, macOS sometimes appends -psn_0_…
+	// flag doesn't know it and would exit rawflow right away.
 	os.Args = slices.DeleteFunc(os.Args, func(a string) bool { return strings.HasPrefix(a, "-psn_") })
 	flag.Parse()
-	setupLog(*cfgPath) // als Erstes: Die Warnungen beim Laden sollen im Log landen
-	// Welche Config gilt, steht im Log: Eine Exe an neuem Ort startet sonst
-	// scheinbar grundlos mit leeren Einstellungen (siehe config.DefaultPath).
+	setupLog(*cfgPath) // first thing: the warnings while loading should end up in the log
+	// The log says which config applies: otherwise an exe in a new location starts
+	// with empty settings for no apparent reason (see config.DefaultPath).
 	log.Printf("rawflow startet, Einstellungen: %s", *cfgPath)
-	// Beim ersten Start gibt es den Ordner im Benutzerordner noch nicht.
+	// On first launch the folder in the user folder doesn't exist yet.
 	if err := os.MkdirAll(filepath.Dir(*cfgPath), 0o755); err != nil {
-		log.Printf("Warnung: Ordner für die Einstellungen: %v", err) // Speichern meldet es dann genauer
+		log.Printf("Warnung: Ordner für die Einstellungen: %v", err) // saving then reports it in more detail
 	}
 
 	store, err := config.Load(*cfgPath)
 	if err != nil {
 		fatal(fmt.Sprintf("Konfiguration %s: %v", *cfgPath, err))
 	}
-	i18n.Set(i18n.Resolve(store.Get().Language, "")) // bis die erste Anfrage sie genauer kennt
+	i18n.Set(i18n.Resolve(store.Get().Language, "")) // until the first request knows it more precisely
 
-	// Historie und Sync-Protokoll liegen immer neben der Config (siehe config.DefaultPath).
+	// History and sync log always live next to the config (see config.DefaultPath).
 	hist, err := importer.LoadHistory(filepath.Join(filepath.Dir(*cfgPath), importer.HistoryFile))
 	if err != nil {
-		log.Printf("Warnung: %v", err) // läuft trotzdem weiter, nur ohne die alte Historie
+		log.Printf("Warnung: %v", err) // keeps running anyway, just without the old history
 	}
 	proto, err := archive.LoadProtocol(filepath.Join(filepath.Dir(*cfgPath), archive.ProtocolFile))
 	if err != nil {
-		log.Printf("Warnung: %v", err) // läuft weiter; verschoben wird erst wieder, was neu eingetragen ist
+		log.Printf("Warnung: %v", err) // keeps running; only newly recorded entries get moved again
 	}
-	// Einmalig nach dem Update: alte Einträge dem eingestellten Arbeitsordner zuordnen.
+	// Once after the update: assign old entries to the configured working folder.
 	if n, err := hist.AdoptLegacy(store.Get().WorkDir); err != nil {
 		log.Printf("Warnung: Import-Historie dem Arbeitsordner zuordnen: %v", err)
 	} else if n > 0 {

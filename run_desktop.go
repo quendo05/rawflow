@@ -24,34 +24,34 @@ import (
 	"github.com/quendo05/rawflow/internal/web"
 )
 
-// Desktop-Modus: die Release-Builds für Windows und macOS (-tags production). Die
-// Oberfläche läuft in einem eigenen Fenster (WebView2 bzw. WebKit); Wails reicht
-// ihre Anfragen direkt an den Server weiter – ohne Port und ohne Browser. Was nur
-// ein System betrifft, steht in desktop_windows.go und desktop_darwin.go.
+// Desktop mode: the release builds for Windows and macOS (-tags production). The
+// UI runs in its own window (WebView2 or WebKit); Wails passes
+// its requests straight to the server – no port and no browser. Whatever only
+// concerns one system is in desktop_windows.go and desktop_darwin.go.
 
-// logFile liegt im Cache-Ordner (config.CacheDir). Ohne Konsole landen dort die Warnungen.
+// logFile lives in the cache folder (config.CacheDir). Without a console, the warnings end up there.
 const logFile = "rawflow.log"
 
 func setupLog(cfgPath string) {
 	dir := config.CacheDir(cfgPath)
-	_ = os.MkdirAll(dir, 0o755) // klappt es nicht, scheitert gleich OpenFile – dann ohne Log
+	_ = os.MkdirAll(dir, 0o755) // if this fails, OpenFile fails right after – then no log
 	path := filepath.Join(dir, logFile)
 	if st, err := os.Stat(path); err == nil && st.Size() > 1<<20 {
-		_ = os.Truncate(path, 0) // nicht endlos wachsen lassen
+		_ = os.Truncate(path, 0) // don't let it grow forever
 	}
-	// Anhängen statt neu anlegen: Eine zweite Instanz, die sich gleich wieder
-	// beendet, soll das Log der ersten nicht leeren.
+	// Append instead of recreating: a second instance that exits right
+	// away must not clear the first one's log.
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return // dann eben ohne Log
+		return // then just without a log
 	}
-	log.SetOutput(f) // bleibt offen, solange rawflow läuft
-	// Ein Absturz (panic) in irgendeiner Goroutine landet auch hier – ohne Konsole
-	// wäre er sonst spurlos weg.
+	log.SetOutput(f) // stays open as long as rawflow runs
+	// A crash (panic) in any goroutine ends up here too – without a console
+	// it would otherwise vanish without a trace.
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
-// wailsLog leitet die Meldungen von Wails (WebView2, Anfragen) ins selbe Log.
+// wailsLog routes the messages from Wails (WebView2, requests) into the same log.
 type wailsLog struct{}
 
 var _ logger.Logger = wailsLog{}
@@ -64,9 +64,9 @@ func (wailsLog) Warning(m string) { log.Print("[wails] Warnung: " + m) }
 func (wailsLog) Error(m string)   { log.Print("[wails] Fehler: " + m) }
 func (wailsLog) Fatal(m string)   { fatal("Wails: " + m) }
 
-// recovering fängt einen panic in einer Anfrage ab, wie es net/http im
-// Browser-Modus tut. Wails ruft den Handler ohne diesen Schutz auf – eine
-// kaputte Datei auf der Karte würde sonst das ganze Fenster beenden.
+// recovering catches a panic in a request, as net/http does in
+// browser mode. Wails calls the handler without this protection – a
+// broken file on the card would otherwise close the whole window.
 func recovering(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -82,10 +82,10 @@ func recovering(next http.Handler) http.Handler {
 
 type desktop struct {
 	srv      *web.Server
-	ctx      atomic.Pointer[context.Context] // aus OnStartup; vorher nil
-	asking   atomic.Bool                     // die Frage "Trotzdem schließen?" ist offen
-	closing  atomic.Bool                     // "Ja" geklickt, es wird gleich geschlossen
-	quitting atomic.Bool                     // jetzt wirklich schließen
+	ctx      atomic.Pointer[context.Context] // from OnStartup; nil before that
+	asking   atomic.Bool                     // the "Close anyway?" question is open
+	closing  atomic.Bool                     // "Yes" clicked, closing shortly
+	quitting atomic.Bool                     // really close now
 }
 
 func run(a app) {
@@ -107,7 +107,7 @@ func run(a app) {
 			UniqueId:               "rawflow-6f0c1d2e-desktop",
 			OnSecondInstanceLaunch: d.secondInstance,
 		},
-		DragAndDrop: &options.DragAndDrop{DisableWebViewDrop: true}, // reingezogene Datei ≠ Seite verlassen
+		DragAndDrop: &options.DragAndDrop{DisableWebViewDrop: true}, // dropped-in file ≠ leaving the page
 	}
 	platformOptions(o, a, theme)
 	if err := wails.Run(o); err != nil {
@@ -115,8 +115,8 @@ func run(a app) {
 	}
 }
 
-// pickFolder öffnet den Ordner-Dialog (für POST /api/pick-folder; läuft in
-// dessen Goroutine, nie auf dem UI-Thread – sonst hinge der Dialog).
+// pickFolder opens the folder dialog (for POST /api/pick-folder; runs in
+// its goroutine, never on the UI thread – otherwise the dialog would hang).
 func (d *desktop) pickFolder(title, start string) (string, error) {
 	ctx := d.ctx.Load()
 	if ctx == nil {
@@ -125,32 +125,32 @@ func (d *desktop) pickFolder(title, start string) (string, error) {
 	return runtime.OpenDirectoryDialog(*ctx, runtime.OpenDialogOptions{Title: title, DefaultDirectory: start})
 }
 
-// secondInstance: rawflow wurde nochmal gestartet – das offene Fenster nach vorn
-// holen (WindowShow holt es auch aus der Taskleiste, ein maximiertes bleibt maximiert).
+// secondInstance: rawflow was started again – bring the open window to the
+// front (WindowShow also restores it from the taskbar, a maximized one stays maximized).
 func (d *desktop) secondInstance(options.SecondInstanceData) {
 	if ctx := d.ctx.Load(); ctx != nil {
 		runtime.WindowShow(*ctx)
 	}
 }
 
-// beforeClose läuft unter Windows auf dem UI-Thread und darf nicht warten, auf
-// dem Mac in einer eigenen Goroutine je Schließen-Versuch. Läuft etwas, wird
-// gefragt; bei "Ja" wird abgebrochen und im Hintergrund bis zu closeWait gewartet,
-// dann geschlossen – auch wenn noch etwas läuft (Kopien landen erst als .part und
-// werden dann umbenannt; Lokal-Freigeben speichert vor dem Löschen).
+// beforeClose runs on the UI thread on Windows and must not wait; on
+// the Mac it runs in its own goroutine per close attempt. If something is running, it
+// asks; on "Yes" it cancels and waits in the background for up to closeWait,
+// then closes – even if something is still running (copies land as .part first and
+// are then renamed; freeing local space saves before deleting).
 func (d *desktop) beforeClose(ctx context.Context) (prevent bool) {
 	if d.quitting.Load() {
 		return false
 	}
 	if d.closing.Load() {
-		return true // schon bestätigt – das Warten läuft
+		return true // already confirmed – the wait is running
 	}
 	busy := d.srv.Busy()
 	if busy == "" {
 		return false
 	}
 	if !d.asking.CompareAndSwap(false, true) {
-		return true // die Frage ist schon offen (Mac: ⌘Q und roter Knopf kurz hintereinander)
+		return true // the question is already open (Mac: ⌘Q and the red button in quick succession)
 	}
 	yes := confirm(ctx, i18n.T("rawflow beenden?"), busy+i18n.T(".\n\nTrotzdem schließen? Der Vorgang wird abgebrochen."))
 	d.asking.Store(false)
@@ -164,29 +164,29 @@ func (d *desktop) beforeClose(ctx context.Context) (prevent bool) {
 			time.Sleep(100 * time.Millisecond)
 		}
 		d.quitting.Store(true)
-		runtime.Quit(ctx) // ruft beforeClose nochmal – dann mit quitting
+		runtime.Quit(ctx) // calls beforeClose again – this time with quitting
 	}()
 	return true
 }
 
 const closeWait = 10 * time.Second
 
-// setTheme stellt Fensterrahmen und Fensterfarbe auf die gespeicherten Farben um.
+// setTheme switches the window frame and window color to the saved colors.
 func (d *desktop) setTheme(theme string) {
 	ctx := d.ctx.Load()
 	if ctx == nil {
 		return
 	}
 	setFrameTheme(*ctx, theme)
-	bg := background(theme) // sonst blitzt beim Vergrößern bis zum Neustart die alte Farbe auf
+	bg := background(theme) // otherwise the old color flashes when resizing until the next restart
 	runtime.WindowSetBackgroundColour(*ctx, bg.R, bg.G, bg.B, bg.A)
 }
 
-// background: Fensterfarbe vor dem ersten Bild, passend zur Einstellung oder
-// zum hellen/dunklen Design des Systems (wie --bg) – kein weißes Aufblitzen.
+// background: window color before the first frame, matching the setting or
+// the system's light/dark mode (like --bg) – no white flash.
 func background(theme string) *options.RGBA {
-	if theme == "dark" || theme != "light" && systemDark() { // sonst "System"
-		return options.NewRGB(0x18, 0x18, 0x1a) // --bg dunkel
+	if theme == "dark" || theme != "light" && systemDark() { // otherwise "System"
+		return options.NewRGB(0x18, 0x18, 0x1a) // --bg dark
 	}
-	return options.NewRGB(0xf5, 0xf5, 0xf3) // --bg hell
+	return options.NewRGB(0xf5, 0xf5, 0xf3) // --bg light
 }

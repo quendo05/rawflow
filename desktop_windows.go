@@ -17,20 +17,20 @@ import (
 	"github.com/quendo05/rawflow/internal/config"
 )
 
-// Windows-Teil des Desktop-Modus (siehe run_desktop.go).
+// Windows part of desktop mode (see run_desktop.go).
 
-// desktopHost: Von hier lädt WebView2 die Seite (http://wails.localhost/).
+// desktopHost: WebView2 loads the page from here (http://wails.localhost/).
 const desktopHost = "wails.localhost"
 
 func platformOptions(o *options.App, a app, theme string) {
 	o.Windows = &winopts.Options{
-		// Sonst legt WebView2 %APPDATA%\<Name der Exe> an – je Dateiname ein neuer Ordner.
+		// Otherwise WebView2 creates %APPDATA%\<exe name> – a new folder per file name.
 		WebviewUserDataPath: filepath.Join(config.CacheDir(a.cfgPath), "WebView2"),
-		Theme:               winTheme(theme), // Titelleiste wie die Seite
+		Theme:               winTheme(theme), // title bar matches the page
 	}
 }
 
-// fatal zeigt den Fehler als Meldung – ohne Konsole passierte beim Doppelklick sonst einfach nichts.
+// fatal shows the error as a message box – without a console, a double-click would otherwise just do nothing.
 func fatal(msg string) {
 	log.Print(msg)
 	text, _ := windows.UTF16PtrFromString(msg)
@@ -39,18 +39,18 @@ func fatal(msg string) {
 	os.Exit(1)
 }
 
-// confirm fragt Ja/Nein; Enter wählt Nein. Windows beschriftet die Knöpfe selbst.
+// confirm asks yes/no; Enter picks No. Windows labels the buttons itself.
 func confirm(ctx context.Context, title, message string) bool {
 	answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 		Type:          runtime.QuestionDialog,
 		Title:         title,
 		Message:       message,
-		DefaultButton: "No", // Enter bricht nichts ab
+		DefaultButton: "No", // Enter doesn't cancel anything
 	})
 	return err == nil && answer == "Yes"
 }
 
-// winTheme übersetzt die Einstellung (config.Theme) für die Titelleiste.
+// winTheme translates the setting (config.Theme) for the title bar.
 func winTheme(theme string) winopts.Theme {
 	switch theme {
 	case "dark":
@@ -61,7 +61,7 @@ func winTheme(theme string) winopts.Theme {
 	return winopts.SystemDefault
 }
 
-// setFrameTheme stellt die Titelleiste um.
+// setFrameTheme switches the title bar.
 func setFrameTheme(ctx context.Context, theme string) {
 	switch winTheme(theme) {
 	case winopts.Dark:
@@ -73,7 +73,7 @@ func setFrameTheme(ctx context.Context, theme string) {
 	}
 }
 
-// systemDark: Ist Windows auf dunkle Apps gestellt?
+// systemDark: is Windows set to dark apps?
 func systemDark() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
 	if err != nil {
