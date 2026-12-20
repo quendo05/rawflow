@@ -12,17 +12,17 @@ import (
 	"strings"
 )
 
-// ErrNoThumbnail: Die Datei hat kein eingebettetes Vorschaubild (z. B. Videos).
+// ErrNoThumbnail: the file has no embedded thumbnail (e.g. videos).
 var ErrNoThumbnail = errors.New("kein Vorschaubild in der Datei")
 
 const (
-	maxThumb   = 4 << 20   // größer lesen wir nie – Schutz gegen kaputte Längenangaben
-	smallThumb = 256 << 10 // bis hierhin gilt ein JPEG als "klein genug" für eine Kachel
+	maxThumb   = 4 << 20   // we never read more than this – protection against broken length fields
+	smallThumb = 256 << 10 // up to this size a JPEG counts as "small enough" for a tile
 )
 
-// Thumbnail liefert ein eingebettetes Vorschau-JPEG. Fast jede Kamera legt eins
-// in die Datei (meist 160×120 Pixel, ~10 KB) – wir müssen also nichts selbst
-// verkleinern und lesen nur wenige Kilobyte statt der ganzen Datei.
+// Thumbnail returns an embedded preview JPEG. Almost every camera puts one
+// in the file (usually 160×120 pixels, ~10 KB) – so we don't have to shrink
+// anything ourselves and read only a few kilobytes instead of the whole file.
 func Thumbnail(path string) ([]byte, error) {
 	if KindOf(path) == KindVideo {
 		return nil, ErrNoThumbnail
@@ -43,12 +43,12 @@ func Thumbnail(path string) ([]byte, error) {
 			off := int64(binary.BigEndian.Uint32(hdr[84:88]))
 			n := int64(binary.BigEndian.Uint32(hdr[88:92]))
 			refs = jpegThumbs(f, off)
-			// Notfalls das eingebettete Vorschau-JPEG selbst (größer, aber immer da).
+			// As a last resort the embedded preview JPEG itself (larger, but always there).
 			refs = append(refs, jpegRef{off, n})
 		}
 	case ".cr3":
 		refs = cr3Thumbs(f)
-	default: // TIFF-basierte RAWs: CR2, NEF, ARW, DNG, RW2, ORF
+	default: // TIFF-based RAWs: CR2, NEF, ARW, DNG, RW2, ORF
 		if res, err := parseTIFF(f, 0); err == nil {
 			refs = res.thumbs
 		}
@@ -56,7 +56,7 @@ func Thumbnail(path string) ([]byte, error) {
 	return pickThumb(f, refs)
 }
 
-// jpegThumbs sucht in einem (eingebetteten) JPEG nach dem EXIF-Vorschaubild.
+// jpegThumbs looks for the EXIF thumbnail in an (embedded) JPEG.
 func jpegThumbs(r io.ReaderAt, start int64) []jpegRef {
 	base, err := findExif(r, start)
 	if err != nil {
@@ -66,8 +66,8 @@ func jpegThumbs(r io.ReaderAt, start int64) []jpegRef {
 	return res.thumbs
 }
 
-// cr3Thumbs: Canon legt in der CR3-Box "THMB" ein 160×120-JPEG ab.
-// Aufbau: Typ "THMB" | Version+Flags (4) | Breite (2) | Höhe (2) | Länge (4) | 4 Byte | JPEG
+// cr3Thumbs: Canon stores a 160×120 JPEG in the CR3 box "THMB".
+// Layout: type "THMB" | version+flags (4) | width (2) | height (2) | length (4) | 4 bytes | JPEG
 func cr3Thumbs(r io.ReaderAt) []jpegRef {
 	buf := make([]byte, 1<<20)
 	n, err := r.ReadAt(buf, 0)
@@ -83,7 +83,7 @@ func cr3Thumbs(r io.ReaderAt) []jpegRef {
 	return []jpegRef{{int64(i + 20), size}}
 }
 
-// pickThumb nimmt das kleinste gültige JPEG, das für eine Kachel reicht.
+// pickThumb takes the smallest valid JPEG that is enough for a tile.
 func pickThumb(r io.ReaderAt, refs []jpegRef) ([]byte, error) {
 	slices.SortFunc(refs, func(a, b jpegRef) int { return cmp.Compare(a.n, b.n) })
 	for _, ref := range refs {
@@ -94,11 +94,11 @@ func pickThumb(r io.ReaderAt, refs []jpegRef) ([]byte, error) {
 		if _, err := r.ReadAt(b, ref.off); err != nil {
 			continue
 		}
-		if b[0] != 0xFF || b[1] != 0xD8 { // jedes JPEG beginnt mit FF D8
+		if b[0] != 0xFF || b[1] != 0xD8 { // every JPEG starts with FF D8
 			continue
 		}
-		// Großes Vorschau-JPEG (z. B. RW2, NEF)? Dann steckt darin meist
-		// nochmal ein kleines – das ist für Kacheln besser.
+		// Large preview JPEG (e.g. RW2, NEF)? Then it usually contains
+		// another small one – that's better for tiles.
 		if ref.n > smallThumb {
 			if small, err := pickThumb(bytes.NewReader(b), jpegThumbs(bytes.NewReader(b), 0)); err == nil {
 				return small, nil

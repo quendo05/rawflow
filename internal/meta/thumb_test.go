@@ -9,13 +9,13 @@ import (
 	"testing"
 )
 
-// fakeThumb ist ein "JPEG" für Tests: richtiger Anfang/Ende, Inhalt egal.
+// fakeThumb is a "JPEG" for tests: correct start/end, content doesn't matter.
 func fakeThumb() []byte {
 	b := append([]byte{0xFF, 0xD8}, bytes.Repeat([]byte{0xAB}, 300)...)
 	return append(b, 0xFF, 0xD9)
 }
 
-// buildJPEGWithThumb: EXIF mit IFD0 (Model) → IFD1 (Vorschaubild-Offset/-Länge).
+// buildJPEGWithThumb: EXIF with IFD0 (Model) → IFD1 (thumbnail offset/length).
 func buildJPEGWithThumb(thumb []byte) []byte {
 	bo := binary.LittleEndian
 	var t bytes.Buffer
@@ -26,15 +26,15 @@ func buildJPEGWithThumb(thumb []byte) []byte {
 		binary.Write(&t, bo, val)
 	}
 	model := []byte("X-T2\x00")
-	ifd1 := uint32(8 + 2 + 2*12 + 4)                     // direkt nach IFD0
-	thumbOff := ifd1 + 2 + 2*12 + 4 + uint32(len(model)) // nach IFD1 und dem Modelltext
+	ifd1 := uint32(8 + 2 + 2*12 + 4)                     // directly after IFD0
+	thumbOff := ifd1 + 2 + 2*12 + 4 + uint32(len(model)) // after IFD1 and the model text
 	t.WriteString("II")
 	binary.Write(&t, bo, uint16(42))
 	binary.Write(&t, bo, uint32(8))
 	binary.Write(&t, bo, uint16(2)) // IFD0
 	entry(tagModel, typeASCII, 4, binary.LittleEndian.Uint32(model[:4]))
-	entry(tagOrientation, 3, 1, 6)  // Hochformat, 90° im Uhrzeigersinn
-	binary.Write(&t, bo, ifd1)      // nächstes IFD
+	entry(tagOrientation, 3, 1, 6)  // portrait, 90° clockwise
+	binary.Write(&t, bo, ifd1)      // next IFD
 	binary.Write(&t, bo, uint16(2)) // IFD1
 	entry(tagThumbOffset, typeLong, 1, thumbOff)
 	entry(tagThumbLength, typeLong, 1, uint32(len(thumb)))
@@ -56,7 +56,7 @@ func TestThumbnail(t *testing.T) {
 	thumb := fakeThumb()
 	jpg := buildJPEGWithThumb(thumb)
 
-	// JPEG direkt
+	// JPEG directly
 	p := filepath.Join(dir, "a.JPG")
 	os.WriteFile(p, jpg, 0o644)
 	if got, err := Thumbnail(p); err != nil || !bytes.Equal(got, thumb) {
@@ -66,7 +66,7 @@ func TestThumbnail(t *testing.T) {
 		t.Errorf("Modell und Drehung sollten gelesen werden, got %q / %d", info.Model, info.Orientation)
 	}
 
-	// RAF: JPEG an Offset aus Byte 84
+	// RAF: JPEG at the offset from byte 84
 	hdr := make([]byte, 160)
 	copy(hdr, "FUJIFILMCCD-RAW 0201FF383501")
 	binary.BigEndian.PutUint32(hdr[84:], uint32(len(hdr)))
@@ -77,7 +77,7 @@ func TestThumbnail(t *testing.T) {
 		t.Errorf("RAF: err %v, %d Byte", err, len(got))
 	}
 
-	// Videos haben kein eingebettetes Vorschaubild
+	// videos have no embedded thumbnail
 	p = filepath.Join(dir, "a.MOV")
 	os.WriteFile(p, []byte("x"), 0o644)
 	if _, err := Thumbnail(p); !errors.Is(err, ErrNoThumbnail) {

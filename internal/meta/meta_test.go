@@ -9,17 +9,17 @@ import (
 	"time"
 )
 
-// buildJPEG erzeugt ein minimales JPEG mit EXIF (Model + DateTimeOriginal),
-// damit der Test ohne echte Fotos im Repo auskommt.
+// buildJPEG creates a minimal JPEG with EXIF (Model + DateTimeOriginal),
+// so the test works without real photos in the repo.
 func buildJPEG(model, date string) []byte {
 	bo := binary.LittleEndian
 	var t bytes.Buffer
 	t.WriteString("II")
 	binary.Write(&t, bo, uint16(42))
-	binary.Write(&t, bo, uint32(8)) // IFD0 direkt nach dem Header
+	binary.Write(&t, bo, uint32(8)) // IFD0 directly after the header
 	modelB := append([]byte(model), 0)
 	dateB := append([]byte(date), 0)
-	// IFD0: 2 Einträge (Model, ExifIFD) = 2+24+4 Byte → Daten ab 8+30=38
+	// IFD0: 2 entries (Model, ExifIFD) = 2+24+4 bytes → data from 8+30=38
 	ifd0End := uint32(8 + 2 + 2*12 + 4)
 	exifIFD := ifd0End + uint32(len(modelB))
 	exifEnd := exifIFD + 2 + 12 + 4
@@ -63,7 +63,7 @@ func TestReadJPEG(t *testing.T) {
 	}
 }
 
-// RAF = Fujifilm-Header mit Offset auf ein eingebettetes JPEG.
+// RAF = Fujifilm header with an offset to an embedded JPEG.
 func TestReadRAF(t *testing.T) {
 	jpg := buildJPEG("X-T2", "2023:01:02 03:04:05")
 	hdr := make([]byte, 160)

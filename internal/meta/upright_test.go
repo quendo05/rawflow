@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// Ein Querformat 40×20, links oben rot, sonst blau: Nach dem Drehen muss das
-// Rot in der richtigen Ecke liegen und das Bild hochkant sein.
+// A 40×20 landscape image, red at the top left, blue elsewhere: after rotating, the
+// red must be in the correct corner and the image must be portrait.
 func TestUpright(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 40, 20))
 	for y := range 20 {
@@ -30,7 +30,7 @@ func TestUpright(t *testing.T) {
 	tests := []struct {
 		orientation int
 		w, h        int
-		x, y        int // wo das Rot danach liegt (Mitte des roten Felds)
+		x, y        int // where the red ends up afterwards (center of the red area)
 	}{
 		{1, 40, 20, 5, 5},
 		{3, 40, 20, 34, 14},

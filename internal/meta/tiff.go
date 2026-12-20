@@ -8,26 +8,26 @@ import (
 	"time"
 )
 
-// Ein minimaler TIFF/EXIF-Leser. Fast alle RAW-Formate (CR2, RW2, ORF, NEF, DNG)
-// sind intern TIFF-Dateien, nur mit leicht abweichender "Magic Number".
-// JPEGs und RAF/CR3 enthalten TIFF-Blöcke an bestimmten Stellen.
+// A minimal TIFF/EXIF reader. Almost all RAW formats (CR2, RW2, ORF, NEF, DNG)
+// are TIFF files internally, just with a slightly different "magic number".
+// JPEGs and RAF/CR3 contain TIFF blocks at certain positions.
 //
-// TIFF-Aufbau in Kurzform:
-//   Header (8 Byte): "II" (little endian) oder "MM" (big endian), Magic, Offset zum IFD0
-//   IFD  = Image File Directory: Anzahl (2 Byte) + n Einträge à 12 Byte
-//   Eintrag: Tag (2) | Typ (2) | Anzahl (4) | Wert oder Offset (4)
-// Alle Offsets sind relativ zum Anfang des TIFF-Headers (base).
+// TIFF structure in short:
+//   Header (8 bytes): "II" (little endian) or "MM" (big endian), magic, offset to IFD0
+//   IFD  = Image File Directory: count (2 bytes) + n entries of 12 bytes each
+//   Entry: tag (2) | type (2) | count (4) | value or offset (4)
+// All offsets are relative to the start of the TIFF header (base).
 
 const (
 	tagModel            = 0x0110
 	tagDateTime         = 0x0132
-	tagOrientation      = 0x0112 // 1 = normal, 3 = 180°, 6 = 90° im Uhrzeigersinn, 8 = 90° dagegen
+	tagOrientation      = 0x0112 // 1 = normal, 3 = 180°, 6 = 90° clockwise, 8 = 90° counterclockwise
 	tagExifIFD          = 0x8769
 	tagDateTimeOriginal = 0x9003
-	tagSubIFDs          = 0x014A // weitere IFDs, z. B. Vorschaubilder bei NEF/DNG
-	tagThumbOffset      = 0x0201 // JPEGInterchangeFormat: Offset eines eingebetteten JPEGs
+	tagSubIFDs          = 0x014A // further IFDs, e.g. thumbnails in NEF/DNG
+	tagThumbOffset      = 0x0201 // JPEGInterchangeFormat: offset of an embedded JPEG
 	tagThumbLength      = 0x0202 // JPEGInterchangeFormatLength
-	tagJpgFromRaw       = 0x002E // Panasonic RW2: eingebettetes JPEG (Offset + Länge)
+	tagJpgFromRaw       = 0x002E // Panasonic RW2: embedded JPEG (offset + length)
 	typeASCII           = 2
 	typeLong            = 4
 	exifDateLayout      = "2006:01:02 15:04:05"
@@ -37,26 +37,26 @@ var errNotTIFF = errors.New("kein TIFF-Header")
 
 type tiffResult struct {
 	model    string
-	original time.Time // DateTimeOriginal (Aufnahmezeit, bevorzugt)
+	original time.Time // DateTimeOriginal (capture time, preferred)
 	modified time.Time // DateTime (Fallback)
-	thumbs   []jpegRef // eingebettete JPEGs (Vorschaubilder), absolute Offsets
-	// orientation sagt, wie das Bild gedreht angezeigt werden muss. Kameras
-	// speichern Pixel (und Vorschaubild) immer quer und merken sich nur die Drehung.
+	thumbs   []jpegRef // embedded JPEGs (thumbnails), absolute offsets
+	// orientation says how the image must be rotated for display. Cameras
+	// always store pixels (and thumbnail) in landscape and only remember the rotation.
 	orientation int
 }
 
-// jpegRef zeigt auf ein eingebettetes JPEG in der Datei.
+// jpegRef points to an embedded JPEG in the file.
 type jpegRef struct{ off, n int64 }
 
-// parseTIFF liest Modell und Datum aus einem TIFF-Block, der bei base beginnt.
+// parseTIFF reads model and date from a TIFF block starting at base.
 func parseTIFF(r io.ReaderAt, base int64) (tiffResult, error) {
 	var res tiffResult
 	hdr := make([]byte, 8)
 	if _, err := r.ReadAt(hdr, base); err != nil {
 		return res, err
 	}
-	// binary.ByteOrder ist ein Interface – LittleEndian und BigEndian
-	// implementieren es beide. So brauchen wir den Rest des Codes nur einmal.
+	// binary.ByteOrder is an interface – LittleEndian and BigEndian
+	// both implement it. So we only need the rest of the code once.
 	var bo binary.ByteOrder
 	switch string(hdr[:2]) {
 	case "II":
@@ -66,11 +66,11 @@ func parseTIFF(r io.ReaderAt, base int64) (tiffResult, error) {
 	default:
 		return res, errNotTIFF
 	}
-	// Magic wird bewusst ignoriert: 42 = TIFF, 0x55 = Panasonic RW2,
-	// "RO"/"RS" = Olympus ORF. Die IFD-Struktur ist bei allen gleich.
+	// Magic is deliberately ignored: 42 = TIFF, 0x55 = Panasonic RW2,
+	// "RO"/"RS" = Olympus ORF. The IFD structure is the same for all.
 	ifd := int64(bo.Uint32(hdr[4:8]))
 
-	visited := map[int64]bool{} // Schutz gegen kaputte Dateien mit Endlosschleifen
+	visited := map[int64]bool{} // protection against broken files with endless loops
 	queue := []int64{ifd}
 	for len(queue) > 0 && len(visited) < 16 {
 		off := queue[0]
@@ -91,8 +91,8 @@ func parseTIFF(r io.ReaderAt, base int64) (tiffResult, error) {
 	return res, nil
 }
 
-// readIFD liest ein IFD, füllt res und gibt Offsets von Unter-IFDs zurück –
-// dazu gehört auch das nächste IFD in der Kette (IFD1 trägt meist das Vorschaubild).
+// readIFD reads an IFD, fills res and returns offsets of sub-IFDs –
+// including the next IFD in the chain (IFD1 usually carries the thumbnail).
 func readIFD(r io.ReaderAt, base, off int64, bo binary.ByteOrder, res *tiffResult) ([]int64, error) {
 	cnt := make([]byte, 2)
 	if _, err := r.ReadAt(cnt, base+off); err != nil {
@@ -151,7 +151,7 @@ func readIFD(r io.ReaderAt, base, off int64, bo binary.ByteOrder, res *tiffResul
 	if thumbOff > 0 && thumbLen > 0 {
 		res.thumbs = append(res.thumbs, jpegRef{base + thumbOff, thumbLen})
 	}
-	// Nach den Einträgen steht der Offset des nächsten IFDs (0 = Ende der Kette).
+	// After the entries comes the offset of the next IFD (0 = end of the chain).
 	next := make([]byte, 4)
 	if _, err := r.ReadAt(next, base+off+2+int64(n)*12); err == nil {
 		sub = append(sub, int64(bo.Uint32(next)))
@@ -159,7 +159,7 @@ func readIFD(r io.ReaderAt, base, off int64, bo binary.ByteOrder, res *tiffResul
 	return sub, nil
 }
 
-// readLongs liest eine Liste von 32-Bit-Werten (z. B. SubIFD-Offsets).
+// readLongs reads a list of 32-bit values (e.g. SubIFD offsets).
 func readLongs(r io.ReaderAt, base int64, e []byte, bo binary.ByteOrder, typ uint16, count uint32) []int64 {
 	if typ != typeLong || count == 0 || count > 16 {
 		return nil
@@ -178,8 +178,8 @@ func readLongs(r io.ReaderAt, base int64, e []byte, bo binary.ByteOrder, typ uin
 	return out
 }
 
-// readASCII liest einen Text-Wert. Bis 4 Byte steht er direkt im Eintrag,
-// sonst steht dort ein Offset.
+// readASCII reads a text value. Up to 4 bytes it is stored directly in the entry,
+// otherwise the entry holds an offset.
 func readASCII(r io.ReaderAt, base int64, e []byte, bo binary.ByteOrder, typ uint16, count uint32) (string, bool) {
 	if typ != typeASCII || count == 0 || count > 256 {
 		return "", false
@@ -197,8 +197,8 @@ func readASCII(r io.ReaderAt, base int64, e []byte, bo binary.ByteOrder, typ uin
 	return strings.TrimSpace(s), s != ""
 }
 
-// parseExifDate parst "2024:07:13 18:22:01". EXIF kennt (meist) keine Zeitzone,
-// also interpretieren wir die Zeit als Ortszeit – so wie die Kamera sie anzeigt.
+// parseExifDate parses "2024:07:13 18:22:01". EXIF (usually) has no time zone,
+// so we interpret the time as local time – just as the camera displays it.
 func parseExifDate(s string) (time.Time, error) {
 	if len(s) > 19 {
 		s = s[:19]

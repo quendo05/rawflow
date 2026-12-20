@@ -1,6 +1,6 @@
-// Package meta liest Kameramodell und Aufnahmedatum aus Foto- und Videodateien –
-// in reinem Go, ohne exiftool. Unterstützt: JPG, RAF (Fujifilm), CR2/CR3 (Canon),
-// RW2 (Panasonic), ORF (Olympus), NEF/ARW/DNG (TIFF-basiert), MP4/MOV.
+// Package meta reads the camera model and capture date from photo and video files –
+// in pure Go, without exiftool. Supported: JPG, RAF (Fujifilm), CR2/CR3 (Canon),
+// RW2 (Panasonic), ORF (Olympus), NEF/ARW/DNG (TIFF-based), MP4/MOV.
 package meta
 
 import (
@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Kind unterscheidet Dateiarten.
+// Kind distinguishes file types.
 type Kind string
 
 const (
@@ -24,15 +24,15 @@ const (
 	KindOther Kind = ""
 )
 
-// Info ist das Ergebnis für eine Datei.
+// Info is the result for a file.
 type Info struct {
-	Model string    // EXIF-Modell, z. B. "X-T2" (leer, falls unbekannt)
-	Taken time.Time // Aufnahmezeitpunkt
-	// DateFromFile ist true, wenn kein Datum in der Datei stand und wir
-	// auf das Änderungsdatum des Dateisystems ausweichen mussten.
+	Model string    // EXIF model, e.g. "X-T2" (empty if unknown)
+	Taken time.Time // capture time
+	// DateFromFile is true if there was no date in the file and we
+	// had to fall back to the file system's modification date.
 	DateFromFile bool
 	Kind         Kind
-	Orientation  int // EXIF-Drehung (0/1 = normal, 3, 6, 8), für die Vorschau
+	Orientation  int // EXIF rotation (0/1 = normal, 3, 6, 8), for the preview
 }
 
 var extKinds = map[string]Kind{
@@ -42,21 +42,21 @@ var extKinds = map[string]Kind{
 	".mp4": KindVideo, ".mov": KindVideo, ".mts": KindVideo, ".m2ts": KindVideo,
 }
 
-// KindOf ordnet eine Datei anhand der Endung ein.
+// KindOf classifies a file by its extension.
 func KindOf(path string) Kind {
 	return extKinds[strings.ToLower(filepath.Ext(path))]
 }
 
-// Read liest die Metadaten. Schlägt das Parsen fehl, gibt es trotzdem
-// ein brauchbares Ergebnis (Datum aus dem Dateisystem) und keinen Fehler –
-// ein Import soll an einer exotischen Datei nicht scheitern.
+// Read reads the metadata. If parsing fails, it still returns
+// a usable result (date from the file system) and no error –
+// an import shouldn't fail because of an exotic file.
 func Read(path string) (Info, error) {
 	info := Info{Kind: KindOf(path)}
 	f, err := os.Open(path)
 	if err != nil {
 		return info, err
 	}
-	// defer führt Close aus, wenn die Funktion endet – egal über welchen return.
+	// defer runs Close when the function ends – no matter via which return.
 	defer f.Close()
 
 	var res tiffResult
@@ -75,7 +75,7 @@ func Read(path string) (Info, error) {
 	default:
 		res, perr = parseTIFF(f, 0)
 	}
-	_ = perr // Fehler bewusst geschluckt, siehe oben
+	_ = perr // error deliberately swallowed, see above
 
 	info.Model = res.model
 	info.Orientation = res.orientation
@@ -94,7 +94,7 @@ func Read(path string) (Info, error) {
 	return info, nil
 }
 
-// parseJPEG sucht das APP1-Segment mit "Exif\0\0" und liest den TIFF-Block darin.
+// parseJPEG looks for the APP1 segment with "Exif\0\0" and reads the TIFF block in it.
 func parseJPEG(r io.ReaderAt, start int64) (tiffResult, error) {
 	base, err := findExif(r, start)
 	if err != nil {
@@ -103,7 +103,7 @@ func parseJPEG(r io.ReaderAt, start int64) (tiffResult, error) {
 	return parseTIFF(r, base)
 }
 
-// findExif liefert den Anfang des TIFF-Blocks im EXIF-Segment eines JPEGs.
+// findExif returns the start of the TIFF block in a JPEG's EXIF segment.
 func findExif(r io.ReaderAt, start int64) (int64, error) {
 	b := make([]byte, 4)
 	if _, err := r.ReadAt(b[:2], start); err != nil || b[0] != 0xFF || b[1] != 0xD8 {
@@ -119,7 +119,7 @@ func findExif(r io.ReaderAt, start int64) (int64, error) {
 		}
 		marker := b[1]
 		size := int64(binary.BigEndian.Uint16(b[2:4]))
-		if marker == 0xDA || marker == 0xD9 { // Start of Scan / End: danach kommen Bilddaten
+		if marker == 0xDA || marker == 0xD9 { // Start of Scan / End: image data follows
 			break
 		}
 		if marker == 0xE1 {
@@ -133,8 +133,8 @@ func findExif(r io.ReaderAt, start int64) (int64, error) {
 	return 0, errors.New("kein EXIF im JPEG")
 }
 
-// parseRAF: Fujifilm-RAW. Der Header beginnt mit "FUJIFILMCCD-RAW"; an Byte 84
-// steht (big endian) der Offset eines eingebetteten JPEGs, das die EXIF-Daten trägt.
+// parseRAF: Fujifilm RAW. The header starts with "FUJIFILMCCD-RAW"; at byte 84
+// is (big endian) the offset of an embedded JPEG that carries the EXIF data.
 func parseRAF(r io.ReaderAt) (tiffResult, error) {
 	hdr := make([]byte, 92)
 	if _, err := r.ReadAt(hdr, 0); err != nil {
@@ -147,10 +147,10 @@ func parseRAF(r io.ReaderAt) (tiffResult, error) {
 	return parseJPEG(r, jpegOff)
 }
 
-// parseCR3: Canon CR3 ist ein ISO-Media-Container (wie MP4). Die EXIF-Daten
-// liegen in den Boxen "CMT1" (IFD0, Modell) und "CMT2" (Exif-IFD, Datum),
-// jeweils als vollständiger TIFF-Block. Die Boxen stehen weit vorne in der Datei,
-// daher reicht es, das erste MiB zu durchsuchen.
+// parseCR3: Canon CR3 is an ISO media container (like MP4). The EXIF data
+// is in the boxes "CMT1" (IFD0, model) and "CMT2" (Exif IFD, date),
+// each as a complete TIFF block. The boxes are near the start of the file,
+// so searching the first MiB is enough.
 func parseCR3(r io.ReaderAt) (tiffResult, error) {
 	buf := make([]byte, 1<<20)
 	n, err := r.ReadAt(buf, 0)
@@ -184,7 +184,7 @@ func parseCR3(r io.ReaderAt) (tiffResult, error) {
 	return res, nil
 }
 
-// parseMP4 liest die Erstellungszeit aus moov/mvhd (Sekunden seit 1904-01-01 UTC).
+// parseMP4 reads the creation time from moov/mvhd (seconds since 1904-01-01 UTC).
 func parseMP4(r io.ReaderAt) (time.Time, error) {
 	moov, moovSize, err := findBox(r, 0, -1, "moov")
 	if err != nil {
@@ -199,7 +199,7 @@ func parseMP4(r io.ReaderAt) (time.Time, error) {
 		return time.Time{}, err
 	}
 	var secs uint64
-	if b[0] == 1 { // Version 1: 64-Bit-Zeitstempel
+	if b[0] == 1 { // version 1: 64-bit timestamp
 		secs = binary.BigEndian.Uint64(b[4:12])
 	} else {
 		secs = uint64(binary.BigEndian.Uint32(b[4:8]))
@@ -211,8 +211,8 @@ func parseMP4(r io.ReaderAt) (time.Time, error) {
 	return epoch.Add(time.Duration(secs) * time.Second).Local(), nil
 }
 
-// findBox sucht zwischen start und end (end<0 = Dateiende) nach einer Box
-// und gibt den Offset ihres Inhalts und dessen Größe zurück.
+// findBox searches between start and end (end<0 = end of file) for a box
+// and returns the offset of its content and its size.
 func findBox(r io.ReaderAt, start, end int64, name string) (int64, int64, error) {
 	pos := start
 	h := make([]byte, 16)
@@ -223,7 +223,7 @@ func findBox(r io.ReaderAt, start, end int64, name string) (int64, int64, error)
 		size := int64(binary.BigEndian.Uint32(h[:4]))
 		typ := string(h[4:8])
 		hdrLen := int64(8)
-		if size == 1 { // 64-Bit-Größe folgt
+		if size == 1 { // 64-bit size follows
 			if _, err := r.ReadAt(h[8:16], pos+8); err != nil {
 				return 0, 0, err
 			}
@@ -234,7 +234,7 @@ func findBox(r io.ReaderAt, start, end int64, name string) (int64, int64, error)
 			return pos + hdrLen, size - hdrLen, nil
 		}
 		if size < hdrLen {
-			break // size 0 = "bis Dateiende" oder kaputt
+			break // size 0 = "until end of file" or broken
 		}
 		pos += size
 	}

@@ -7,22 +7,22 @@ import (
 	"image/jpeg"
 )
 
-// maxUpright: größere Bilder dreht Upright nicht (≈ 2 Megapixel).
+// maxUpright: Upright doesn't rotate larger images (≈ 2 megapixels).
 const maxUpright = 2_000_000
 
-// ErrTooLarge: Upright dreht so große Bilder nicht.
+// ErrTooLarge: Upright doesn't rotate images this large.
 var ErrTooLarge = errors.New("Bild zu groß zum Drehen")
 
-// Upright dreht ein Vorschaubild (JPEG) nach der EXIF-Ausrichtung aufrecht:
-// 3 = 180°, 6 = 90° im Uhrzeigersinn, 8 = 90° dagegen. Eingebettete
-// Vorschaubilder sind nie gedreht gespeichert – ohne das lägen Hochformat-Fotos
-// auf der Seite. Andere Werte geben b unverändert zurück.
+// Upright rotates a thumbnail (JPEG) upright according to the EXIF orientation:
+// 3 = 180°, 6 = 90° clockwise, 8 = 90° counterclockwise. Embedded
+// thumbnails are never stored rotated – without this, portrait photos would lie
+// on their side. Other values return b unchanged.
 func Upright(b []byte, orientation int) ([]byte, error) {
 	if orientation != 3 && orientation != 6 && orientation != 8 {
 		return b, nil
 	}
-	// Notfalls ist das "Vorschaubild" die große eingebettete Vorschau: Die zu
-	// drehen kostet viel Speicher – dann lieber ungedreht.
+	// As a last resort the "thumbnail" is the large embedded preview: rotating
+	// it costs a lot of memory – then rather leave it unrotated.
 	if c, err := jpeg.DecodeConfig(bytes.NewReader(b)); err != nil || c.Width*c.Height > maxUpright {
 		return nil, ErrTooLarge
 	}
@@ -44,9 +44,9 @@ func Upright(b []byte, orientation int) ([]byte, error) {
 			switch orientation {
 			case 3:
 				dst.Set(w-1-x, h-1-y, c)
-			case 6: // oben wird rechts
+			case 6: // top becomes right
 				dst.Set(h-1-y, x, c)
-			case 8: // oben wird links
+			case 8: // top becomes left
 				dst.Set(y, w-1-x, c)
 			}
 		}
