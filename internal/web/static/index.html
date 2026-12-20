@@ -22,7 +22,7 @@
     <div class="row source-row">
       <div class="field">
         <label for="source">Quelle</label>
-        <!-- Eingabefeld mit eigener Kartenliste: Karte auswählen oder einen Pfad tippen -->
+        <!-- Input field with its own card list: pick a card or type a path -->
         <div class="combo">
           <input id="source" placeholder="Karte wählen oder Pfad eingeben, z. B. F:\" autocomplete="off"
                  role="combobox" aria-controls="source-list" aria-expanded="false" aria-autocomplete="none">
@@ -37,7 +37,7 @@
     <p id="scan-info" class="muted"></p>
 
     <div id="preview" hidden>
-      <!-- NAS-Abgleich an: mit welchem Ordner abgeglichen wird – oder warum das NAS nicht erreichbar war -->
+      <!-- NAS sync on: which folder is synced with – or why the NAS wasn't reachable -->
       <div id="nas-line" class="nas-line" role="status" hidden>
         <svg class="icon-warn" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8 14.6 13.5H1.4Z"/><path d="M8 6.2v3.3M8 11.6v.1"/></svg>
         <svg class="icon-ok" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg>
@@ -45,9 +45,9 @@
         <span id="nas-line-more" class="muted"></span>
         <button type="button" id="nas-retry">Erneut prüfen</button>
       </div>
-      <!-- Modelle auf der Karte, die noch nicht unter "Deine Kameras" stehen -->
+      <!-- Models on the card that aren't listed under "Deine Kameras" yet -->
       <div id="unknown-cams" class="unknown-cams" hidden></div>
-      <!-- Was passiert beim Import? Immer sichtbar über dem Baum. -->
+      <!-- What happens on import? Always visible above the tree. -->
       <div class="summary">
         <div class="summary-text">
           <div><strong id="sum-new" class="num"></strong> <span id="sum-label"></span></div>
@@ -58,7 +58,7 @@
       <p id="sum-error" class="error" hidden></p>
 
       <div class="explorer">
-        <!-- Auswahlleiste: ohne Auswahl Bedienhinweis, mit Auswahl die Aktionen -->
+        <!-- Selection bar: without a selection a usage hint, with a selection the actions -->
         <div class="selbar">
           <div id="sel-hint" class="sel-hint">
             <span><kbd>Klick</kbd> Tag auswählen</span>

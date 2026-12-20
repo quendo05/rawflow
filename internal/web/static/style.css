@@ -1,9 +1,9 @@
-/* rawflow – ruhige Desktop-Oberfläche.
-   Abstände im 8px-Raster (4px nur zwischen Icon und Text), eine Akzentfarbe,
-   neutrale Flächen, dünne Rahmen statt Schatten. */
-/* Farben je hell/dunkel: light-dark(hell, dunkel). Welche gilt, entscheidet
-   color-scheme – "light dark" folgt dem System, data-theme legt es fest
-   (Einstellungen → Darstellung). */
+/* rawflow – calm desktop UI.
+   Spacing on an 8px grid (4px only between icon and text), one accent color,
+   neutral surfaces, thin borders instead of shadows. */
+/* Colors per light/dark: light-dark(light, dark). Which one applies is decided by
+   color-scheme – "light dark" follows the system, data-theme fixes it
+   (Settings → Appearance). */
 :root {
   --bg: light-dark(#f5f5f3, #18181a);
   --surface: light-dark(#ffffff, #1f1f22);
@@ -11,7 +11,7 @@
   --muted: light-dark(#6b6b66, #9a9a94);
   --line: light-dark(#dcdcd7, #34343a);
   --hover: light-dark(rgba(0, 0, 0, .04), rgba(255, 255, 255, .05));
-  --select: light-dark(rgba(0, 0, 0, .07), rgba(255, 255, 255, .1)); /* markierter Listeneintrag */
+  --select: light-dark(rgba(0, 0, 0, .07), rgba(255, 255, 255, .1)); /* highlighted list entry */
   --accent: light-dark(#2f6f5e, #5fb89d);
   --accent-fg: light-dark(#ffffff, #0f1f1a);
   --accent-soft: light-dark(rgba(47, 111, 94, .14), rgba(95, 184, 157, .16));
@@ -32,7 +32,7 @@ body { margin: 0; font: 14px/1.5 var(--font); background: var(--bg); color: var(
 .muted, small { color: var(--muted); font-weight: normal; }
 .error { color: var(--error); margin: 8px 0; }
 
-/* Kopfzeile */
+/* Header */
 header {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 32px; padding: 8px 24px;
@@ -45,7 +45,7 @@ header.scrolled {
   backdrop-filter: blur(20px) saturate(180%);
 }
 .desktop h1 { display: none; }
-/* Was per Tastatur oder scrollIntoView ins Bild rückt, landet nicht unter der Kopfleiste. */
+/* Whatever scrolls into view via keyboard or scrollIntoView doesn't end up under the header. */
 html { scroll-padding-top: 64px; }
 h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
 h1 .logo { width: 24px; height: 24px; display: block; }
@@ -54,17 +54,17 @@ nav button { border: none; border-radius: 0; background: none; color: var(--mute
 nav button:hover { color: var(--fg); background: none; }
 nav button.active { color: var(--fg); border-bottom-color: var(--accent); }
 
-/* Alle Seiten nutzen die ganze Fensterbreite – es ist eine Desktop-App. */
+/* All pages use the full window width – it's a desktop app. */
 main { padding: 24px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }
 h3 { font-size: 14px; margin: 24px 0 8px; }
 
-/* Formularelemente */
+/* Form elements */
 .row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 16px 0; }
 label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; font-weight: 500; }
 .row label { margin-bottom: 0; }
-/* Quellfeld: Eingabe mit aufklappbarer Kartenliste */
-/* Quellzeile genauso breit wie die Kartenbox darunter: Feld wächst, Buttons rechts */
+/* Source field: input with a drop-down card list */
+/* Source row as wide as the card box below it: field grows, buttons on the right */
 .source-row { flex-wrap: nowrap; }
 .source-row .field { flex: 1; min-width: 0; }
 .source-row .combo input { width: 100%; min-width: 0; }
@@ -80,7 +80,7 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .combo-list li.group { padding: 8px 12px 4px; cursor: default; color: var(--muted); font-size: 12px; font-weight: 600; }
 .combo-list li.group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 12px; }
 #tpl-list li.current::after { content: "✓"; color: var(--accent); margin-left: auto; }
-/* Knopf, der wie ein Auswahlfeld aussieht und eine eigene Liste öffnet */
+/* Button that looks like a select field and opens its own list */
 .select-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 4px 8px; text-align: left; font-weight: 400; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); }
 .select-btn::after { content: "▾"; color: var(--muted); }
 .select-btn:hover { background: var(--surface); border-color: var(--muted); }
@@ -91,7 +91,7 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .combo-list .ico { width: 20px; height: 20px; flex: none; color: var(--accent); }
 .combo-list .ci-text { flex: 1; }
 .combo-list .ci-title { width: 100%; }
-/* Kurzinfo zur gefundenen Karte unter dem Quellfeld */
+/* Summary of the found card below the source field */
 .card-info { display: flex; align-items: center; gap: 12px; margin: -8px 0 8px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .card-info .ico { width: 24px; height: 24px; flex: none; color: var(--accent); }
 .ci-text { min-width: 0; }
@@ -102,7 +102,7 @@ label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; fo
 .ci-bar span { display: block; height: 100%; background: var(--accent); }
 input, select { font: inherit; padding: 4px 8px; height: 32px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); min-width: 224px; }
 input:disabled { opacity: .5; cursor: not-allowed; }
-/* Pfadfeld mit "Wählen…"-Knopf daneben (nur in der Desktop-App sichtbar) */
+/* Path field with a "Wählen…" button next to it (only visible in the desktop app) */
 .pick-row { display: flex; gap: 8px; }
 .pick-row input { flex: 1; }
 small.error { color: var(--warn); }
@@ -113,13 +113,13 @@ option { background: var(--surface); color: var(--fg); }
 button { font: inherit; height: 32px; padding: 0 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--hover); }
 button:active { transform: translateY(1px); }
-/* Knopf mit zwei Texten (normal / beim Laden) im selben Feld: Er ist immer so
-   breit wie der längere und springt beim Wechsel nicht. */
+/* Button with two texts (normal / while loading) in the same cell: it is always as
+   wide as the longer one and doesn't jump when switching. */
 button.swap { display: inline-grid; place-items: center; }
 button.swap > span { grid-area: 1 / 1; }
 button.swap > span + span, button.swap.busy > span:first-child { visibility: hidden; }
 button.swap.busy > span + span { visibility: visible; }
-/* Ladeanzeige: kleiner drehender Ring vor dem Text ("Prüfe NAS …") */
+/* Loading indicator: small spinning ring before the text ("Prüfe NAS …") */
 .loading::before { content: ""; box-sizing: border-box; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px;
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -130,7 +130,7 @@ button.primary:hover { filter: brightness(1.08); }
 button.warn { background: var(--warn); border-color: var(--warn); color: var(--bg); font-weight: 600; }
 button.warn:hover { filter: brightness(1.08); }
 
-/* Nachfrage vor Unumkehrbarem (confirmDialog) */
+/* Confirmation before irreversible actions (confirmDialog) */
 dialog.confirm { width: calc(100% - 32px); max-width: 480px; padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); }
 dialog.confirm::backdrop { background: rgb(0 0 0 / .5); }
 dialog.confirm p { margin: 0 0 16px; line-height: 1.5; }
@@ -152,7 +152,7 @@ th { font-weight: 600; color: var(--muted); font-size: 12px; }
 td input { min-width: 0; width: 100%; }
 pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-all; margin: 0 0 16px; }
 
-/* Import-Übersicht */
+/* Import overview */
 .summary { display: flex; align-items: center; gap: 16px; padding: 16px; margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .summary-text { flex: 1; min-width: 0; }
 .summary-text strong { font-size: 18px; }
@@ -160,10 +160,10 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .summary button { height: 40px; padding: 0 24px; }
 
 /* Explorer */
-/* Auswahlleiste: feste Höhe, damit der Baum beim Auswählen nie verrutscht. */
+/* Selection bar: fixed height so the tree never shifts when selecting. */
 .explorer { position: relative; margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); overflow: hidden; }
 .selbar { position: relative; min-height: 56px; padding: 8px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; }
-/* Hinweise brechen bei schmalem Fenster in eine zweite Zeile um statt abgeschnitten zu werden */
+/* Hints wrap onto a second line in a narrow window instead of being cut off */
 .sel-hint { display: flex; flex-wrap: wrap; gap: 8px 24px; color: var(--muted); font-size: 13px; min-width: 0; }
 .sel-hint > * { white-space: nowrap; }
 .sel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-width: 0; }
@@ -175,14 +175,14 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .empty { padding: 32px 16px; text-align: center; color: var(--muted); }
 
 .section-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); cursor: pointer; position: sticky; top: 0; z-index: 1; margin-bottom: 6px; }
-/* Kopfzeile klebt beim Scrollen oben: Hover-Ton (halbtransparent) über die deckende Grundfarbe legen, sonst scheint der Baum durch. */
+/* Header sticks to the top while scrolling: lay the hover tint (semi-transparent) over the opaque base color, otherwise the tree shows through. */
 .section-head:hover { background: linear-gradient(var(--hover), var(--hover)), var(--bg); }
 .section-head .chev { width: 16px; color: var(--muted); text-align: center; }
 .section-head .crumb { color: var(--muted); font-size: 12px; }
 .section-head .sep { color: var(--muted); }
 .section-head .label { font-weight: 600; }
 .section-head .meta { margin-left: auto; color: var(--muted); font-size: 13px; }
-/* Nie mitten im Namen umbrechen: bei Platzmangel wird zuerst der Arbeitsordner gekürzt (E:\Fo…) */
+/* Never break in the middle of a name: when space is short, the working folder is shortened first (E:\Fo…) */
 .section-head { white-space: nowrap; }
 .section-head .crumb { min-width: 24px; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; }
 .section-head .label, .section-head .sep, .section-head .chev { flex: none; }
@@ -197,7 +197,7 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node.event .label { font-weight: 600; }
 .node .label input { min-width: 288px; height: 24px; }
 .node .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; white-space: nowrap; }
-/* Ordnerzahlen eine Stufe kräftiger als die Tage darunter – gibt der Liste Struktur. */
+/* Folder counts one step bolder than the days below – gives the list structure. */
 .node.folder .meta, .section-head .meta { color: color-mix(in srgb, var(--fg) 55%, var(--muted)); }
 .node.day { cursor: default; }
 .node.day.fresh .ico { color: var(--accent); }
@@ -206,12 +206,12 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .node.day.locked .ico { opacity: .5; }
 .node.day.sel { background: var(--accent-soft); }
 .node.day.sel .label { font-weight: 600; }
-/* Vorschau-Kacheln eines aufgeklappten Tages */
+/* Preview tiles of an expanded day */
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; padding-top: 8px; padding-right: 16px; padding-bottom: 16px; }
 .tile { position: relative; margin: 0; min-width: 0; }
 .tile .thumb { aspect-ratio: 3 / 2; border-radius: 4px; overflow: hidden; background: var(--hover); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .tile .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* Hochformat (der Server dreht die Vorschau schon aufrecht): ganz zeigen statt beschneiden */
+/* Portrait (the server already rotates the preview upright): show in full instead of cropping */
 .tile .thumb img.tall { object-fit: contain; }
 .tile .thumb svg { width: 32px; height: 32px; }
 .tile .thumb.empty::after { content: "keine Vorschau"; font-size: 12px; }
@@ -227,19 +227,19 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .tile.old { opacity: .45; }
 .tile.gone .thumb, .tile.gone figcaption { opacity: .45; }
 .tile-badge + .tile-badge { top: 24px; }
-/* Erneut importieren: erscheint beim Drüberfahren unten auf dem Bild */
+/* Re-import: appears at the bottom of the image on hover */
 .tile-action { position: absolute; left: 4px; right: 4px; bottom: 26px; height: 24px; padding: 0 8px; font-size: 12px; border-radius: 4px; background: var(--surface); visibility: hidden; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile:hover .tile-action, .tile-action:focus-visible { visibility: visible; }
 .tile-action:hover { background: var(--surface); color: var(--accent); border-color: var(--accent); }
 .node.done .label, .node.done .ico { opacity: .5; }
-/* Übersprungene Tage: zurückgenommen, aber weiter anklickbar (zum Wieder-Aufnehmen). */
+/* Skipped days: dimmed, but still clickable (to include them again). */
 .node.skipped .label, .node.skipped .ico, .node.skipped .meta,
 .node.gone .label, .node.gone .ico { opacity: .5; }
 .node.day.fresh.gone .ico { color: inherit; }
 .node.day.fresh.skipped .ico { color: inherit; }
 .node.existing .label { font-weight: 400; }
 .node.existing .ico { opacity: .5; }
-/* Beim Ziehen: erlaubte Ziele leicht aufhellen, alles andere deutlich zurücknehmen. */
+/* While dragging: brighten allowed targets slightly, clearly dim everything else. */
 #tree.dragging .node.drop-no, #tree.dragging .node.locked, #tree.dragging .thumbs { opacity: .3; }
 #tree.dragging .node.drop-ok { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 #tree.dragging .node.drop-ok .label, #tree.dragging .node.drop-ok .ico { color: var(--fg); opacity: 1; }
@@ -250,25 +250,25 @@ pre { font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; wo
 .badge.new { color: var(--bg); background: var(--accent); font-weight: 600; }
 .badge.outline { background: none; border: 1px solid currentColor; line-height: 18px; }
 .badge.skip { color: var(--muted); background: none; border: 1px solid currentColor; line-height: 18px; }
-/* gelöscht: gedämpftes Orange (mit Grau gemischt) – fällt auf, ohne zu schreien */
+/* deleted: muted orange (mixed with grey) – stands out without shouting */
 :root { --gone: color-mix(in srgb, var(--warn) 65%, var(--muted)); }
 .badge.gone { color: var(--gone); background: none; border: 1px solid currentColor; line-height: 18px; }
 .gone-count { color: var(--gone); }
 .badge.nas { color: var(--muted); background: none; border: 1px solid currentColor; line-height: 18px; }
 .badge.warn { color: var(--warn); background: none; border: 1px solid currentColor; line-height: 18px; }
 
-/* Fortschritt */
+/* Progress */
 progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .errors { color: var(--error); }
 
-/* Tastaturfokus: überall sichtbar, aber nur bei Tastaturbedienung */
+/* Keyboard focus: visible everywhere, but only when using the keyboard */
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 0; }
 .tree:focus-visible { outline-offset: -2px; }
 .tree:focus .node.cursor { box-shadow: inset 2px 0 0 var(--accent); }
 
-/* Panels (Einstellungen, Fortschritt) */
+/* Panels (settings, progress) */
 .panel { margin-top: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { margin: 0; font-size: 14px; }
@@ -282,33 +282,33 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .nas-status.warn { color: var(--warn); }
 #nas-path { margin: 4px 0 8px; }
 #nas-when { font-size: 12px; margin-left: 8px; }
-/* Segmented Control: wenige feste Optionen, alle sichtbar, ein Klick (statt Dropdown).
-   Darunter echte Radio-Knöpfe – Pfeiltasten und Formular funktionieren wie gewohnt. */
+/* Segmented control: a few fixed options, all visible, one click (instead of a dropdown).
+   Real radio buttons underneath – arrow keys and form work as usual. */
 .seg-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; font-weight: 500; }
 .segmented { display: inline-flex; align-self: flex-start; border: 1px solid var(--line); border-radius: 4px; overflow: clip; background: var(--surface); }
 .segmented label { position: relative; margin: 0; font-weight: normal; }
-/* Das Radio liegt unsichtbar genau über seinem Knopf. Ragte es heraus, würde
-   der Browser beim Fokussieren die Leiste verschieben (dunkler Strich unten) –
-   overflow: clip lässt ohnehin kein Scrollen zu. */
+/* The radio sits invisibly exactly over its button. If it stuck out, the
+   browser would shift the bar on focus (dark line at the bottom) –
+   overflow: clip doesn't allow scrolling anyway. */
 .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
-/* Feste Zeilenhöhe statt Zentrieren: so stehen Wörter verschiedener Größe
-   (Klein · Normal · Groß) auf einer gemeinsamen Grundlinie. */
+/* Fixed line height instead of centering: this way words of different sizes
+   (Klein · Normal · Groß) sit on a common baseline. */
 .segmented label > span { display: block; height: 30px; line-height: 30px; padding: 0 16px; white-space: nowrap; color: var(--muted); cursor: pointer; }
 .segmented label + label > span { border-left: 1px solid var(--line); }
 .segmented label > span:hover { background: var(--hover); color: var(--fg); }
 .segmented input:checked + span { background: var(--accent-soft); color: var(--accent); }
 .segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
-.seg-s, .seg-l { line-height: 1; } /* sitzen auf der Grundlinie der Zeile, ohne sie zu verschieben */
+.seg-s, .seg-l { line-height: 1; } /* sit on the line's baseline without shifting it */
 .seg-s { font-size: 12px; }
 .seg-l { font-size: 16px; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; }
-/* Felder nebeneinander: Beschriftung, Eingabe und Hinweis teilen sich je eine Zeile
-   (Subgrid). Bricht eine Beschriftung um – schmales Fenster, große Schrift –, bleiben
-   die Eingaben trotzdem auf einer Linie. */
+/* Fields side by side: label, input and hint each share a row
+   (subgrid). If a label wraps – narrow window, large font –, the
+   inputs still stay aligned. */
 :is(.grid-2, .grid-3) > :is(label:not(.check), .seg-field) { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; }
 :is(.grid-2, .grid-3) .segmented { justify-self: start; }
-/* Textfelder füllen die Spalte – Häkchen nicht (sonst würden sie gestreckt). */
+/* Text fields fill the column – checkboxes don't (otherwise they'd be stretched). */
 .grid-2 input:not([type="checkbox"]), .grid-2 select, .grid-3 input:not([type="checkbox"]) { min-width: 0; width: 100%; }
 #tab-settings label > input:not(.grid-2 input, [type="checkbox"]) { width: 100%; }
 .example { border: 1px solid var(--line); border-radius: 4px; padding: 8px 16px; background: var(--bg); }
@@ -322,7 +322,7 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .sync-folder + .sync-folder, .sync-folder + .sync-rest { border-top: 1px solid var(--line); }
 .sync-folder summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 40px; padding: 4px 16px; cursor: pointer; list-style: none; }
 .sync-folder summary::-webkit-details-marker { display: none; }
-/* Pfeil wie im Ordnerbaum beim Import (.chev): ▸ zu, ▾ offen, ohne Animation */
+/* Arrow like in the folder tree on import (.chev): ▸ closed, ▾ open, no animation */
 .sync-folder summary::before { content: "▸"; width: 16px; color: var(--muted); text-align: center; flex: none; }
 .sync-folder[open] summary::before { content: "▾"; }
 .sync-folder summary:hover { background: var(--bg); }
@@ -332,9 +332,9 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .sync-folder .meta { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sync-folder .sync-thumbs { padding-left: 40px; }
 .sync-rest { margin: 0; padding: 8px 16px; font-size: 13px; }
-/* Klickfläche ums Häkchen: ganze Zeilenhöhe, 8px links und rechts davon. */
+/* Click area around the checkbox: full row height, 8px to its left and right. */
 .sync-folder summary .pick-hit { display: flex; align-items: center; align-self: stretch; margin: -4px 0 -4px -4px; padding: 0 8px; cursor: pointer; }
-/* Abgewählt: alles außer dem Häkchen tritt zurück – der Ordner wird nicht gesynct. */
+/* Unchecked: everything except the checkbox recedes – the folder isn't synced. */
 .sync-folder:has(> summary .sync-pick:not(:checked)) summary > :not(.pick-hit),
 .sync-folder:has(> summary .sync-pick:not(:checked)) > .sync-thumbs { opacity: .45; }
 .sync-all { min-height: 40px; margin: 0; padding: 4px 16px 4px 36px; border-bottom: 1px solid var(--line); font-size: 13px; }
@@ -350,14 +350,14 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .delete-empty { margin: 0; padding: 0 16px 8px 40px; list-style: none; font-size: 13px; }
 .delete-empty label { min-height: 28px; margin: 0; }
 .free-row + .free-row, .sync-all + .free-row { border-top: 1px solid var(--line); }
-.delete-list > .sync-all { padding-left: 16px; } /* Häkchen in einer Linie mit denen der Zeilen */
+.delete-list > .sync-all { padding-left: 16px; } /* checkboxes aligned with those of the rows */
 .free-row.blocked > :not(.reason) { opacity: .45; }
 .free-row .reason { color: var(--warn); }
 .delete-blocked { margin-top: 16px; }
 .delete-blocked p { margin: 0; }
 .sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; }
-/* Kamerazeile: Modell und Ordnername in einer Box, getrennt durch eine Linie.
-   Das Modell ist fest (grau hinterlegt), nur der Ordnername lässt sich ändern. */
+/* Camera row: model and folder name in one box, separated by a line.
+   The model is fixed (grey background), only the folder name can be changed. */
 .cam-list { margin: 8px 0; }
 .cam-head, .cam-row { display: grid; grid-template-columns: 200px 1fr 40px; align-items: center; }
 .cam-head { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 0 4px; }
@@ -369,8 +369,8 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 .cam-pair input:focus { outline: none; }
 .cam-pair .cam-model { background: var(--bg); color: var(--muted); border-right: 1px solid var(--line); cursor: default; }
 
-/* Löschen als Mülleimer: rot beim Hover, der Deckel hebt sich leicht. Der Hinweis
-   "Entfernen" erscheint erst nach kurzem Verweilen, damit er nicht flackert. */
+/* Delete as a trash can: red on hover, the lid lifts slightly. The hint
+   "Entfernen" only appears after a short hover so it doesn't flicker. */
 .icon-btn { position: relative; justify-self: end; width: 32px; padding: 0; display: grid; place-items: center; border-color: transparent; background: none; color: var(--muted); }
 .icon-btn svg { width: 16px; height: 16px; overflow: visible; }
 .icon-btn .lid { transform-box: fill-box; transform-origin: right bottom; transition: transform .15s ease; }
@@ -386,7 +386,7 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-soft
 #camera-list { max-height: 320px; overflow-y: auto; }
 .combo-list .ci-sub { color: var(--muted); font-size: 12px; margin-left: 8px; }
 .unknown-cams { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--surface); padding: 8px 16px; margin-bottom: 16px; }
-/* NAS-Hinweis: eine schmale Statuszeile über der Zusammenfassung */
+/* NAS notice: a narrow status line above the summary */
 .nas-line:not([hidden]) { display: flex; align-items: center; gap: 8px; min-height: 42px; box-sizing: border-box; margin-top: 16px; padding: 6px 8px 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; }
 .nas-line svg { width: 14px; height: 14px; flex: none; color: var(--warn); }
 #nas-line-text { color: var(--warn); white-space: nowrap; }
@@ -404,13 +404,13 @@ label.check { flex-direction: row; align-items: center; gap: 8px; cursor: pointe
 .unknown-cams .muted { margin: 4px 0; font-size: 13px; }
 .panel .empty { padding: 16px 0; text-align: left; }
 
-/* Speicherleiste: immer sichtbar am unteren Rand */
+/* Save bar: always visible at the bottom edge */
 #settings { padding-bottom: 80px; }
 .savebar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding: 8px 24px; border-top: 1px solid var(--line); background: var(--surface); }
 #saved.dirty { color: var(--fg); font-weight: 500; }
 #saved.error { color: var(--error); margin: 0; }
 
-/* Fortschritt: Zustände */
+/* Progress: states */
 .job .panel-body > p { margin: 8px 0 0; }
 .job.done h2 { color: var(--accent); }
 .job.failed h2 { color: var(--error); }

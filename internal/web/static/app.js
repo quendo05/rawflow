@@ -1,37 +1,37 @@
-// rawflow – Oberfläche. Bewusst ohne Framework: ein paar fetch-Aufrufe und DOM-Updates.
+// rawflow – user interface. Deliberately framework-free: a few fetch calls and DOM updates.
 const $ = (sel) => document.querySelector(sel);
 
-// --- Sprache ---
-// Auf Englisch liefert der Server die Seite schon übersetzt und dazu window.EN:
-// deutscher Text → englischer Text (internal/i18n/en.go). Geschrieben wird hier
-// weiter auf Deutsch, t() übersetzt; {0}, {1} … sind Platzhalter.
+// --- Language ---
+// In English the server delivers the page already translated, plus window.EN:
+// German text → English text (internal/i18n/en.go). Code here is still
+// written in German, t() translates; {0}, {1} … are placeholders.
 const EN = window.EN || {};
 const LANG = document.documentElement.lang === 'en' ? 'en' : 'de';
 const LOCALE = LANG === 'en' ? 'en-US' : 'de-DE';
 const t = (de, ...a) => (EN[de] ?? de).replace(/\{(\d)\}/g, (m, i) => (i < a.length ? a[i] : m));
-const fmtNum = (n) => Number(n || 0).toLocaleString(LOCALE); // 1.834 bzw. 1,834
-// tn: ein Satz zu einer Anzahl, in Einzahl oder Mehrzahl; {0} ist die Zahl.
+const fmtNum = (n) => Number(n || 0).toLocaleString(LOCALE); // 1.834 or 1,834
+// tn: a sentence about a count, in singular or plural; {0} is the number.
 const tn = (n, one, many, ...a) => t(n === 1 ? one : many, fmtNum(n), ...a);
-// plural: "3 Dateien". Auf Englisch steht das Paar als "Datei|Dateien" in der Tabelle.
+// plural: "3 Dateien". In English the pair is stored as "Datei|Dateien" in the table.
 const plural = (n, one, many) => {
   const [o, m] = (EN[`${one}|${many}`] ?? `${one}|${many}`).split('|');
   return `${fmtNum(n)} ${n === 1 ? o : m}`;
 };
 
-// In der Desktop-App (Wails lädt die Seite von wails.localhost, auf dem Mac von wails://wails) stehen Icon und
-// Name schon in der Titelleiste – der Kopf zeigt dann nur die Tabs.
+// In the desktop app (Wails loads the page from wails.localhost, on the Mac from wails://wails) the icon and
+// name are already in the title bar – the header then shows only the tabs.
 if (location.hostname === 'wails.localhost' || location.protocol === 'wails:') document.documentElement.classList.add('desktop');
-// Kopfleiste wie bei macOS: oben eins mit der Seite, sobald Inhalt darunter
-// durchscrollt, mit Milchglas und Trennlinie.
+// Header like on macOS: flush with the page at the top; once content scrolls
+// underneath, frosted glass and a divider.
 addEventListener('scroll', () => $('header').classList.toggle('scrolled', scrollY > 0), { passive: true });
-const events = {}; // Datum → Eventname
-// Tage, die diesmal nicht importiert werden. Wird bei jedem Einlesen geleert:
-// Übersprungenes taucht beim nächsten Mal einfach wieder als „neu“ auf.
+const events = {}; // date → event name
+// Days that won't be imported this time. Cleared on every scan:
+// skipped items simply show up as "new" again next time.
 const skipped = new Set();
-// Tage, deren früher importierte und lokal gelöschte Fotos trotzdem nochmal kommen sollen.
-// Auch das gilt nur bis zum nächsten Einlesen.
+// Days whose previously imported and locally deleted photos should come again anyway.
+// This too only lasts until the next scan.
 const restored = new Set();
-// Einzelne Dateien (Pfad auf der Karte), die erneut importiert werden – per Kachel gewählt.
+// Individual files (path on the card) to be re-imported – chosen per tile.
 const restoredFiles = new Set();
 const planBody = (extra) => ({ ...extra, events, skip: [...skipped], restore: [...restored], restoreFiles: [...restoredFiles] });
 
@@ -44,22 +44,22 @@ async function api(path, body) {
   return data;
 }
 
-// Größen wie im Windows Explorer (1 GB = 1024³ Byte) – überall gleich, auch bei
-// Karten: Eine 128-GB-Karte steht hier wie dort als 119,2 GB.
+// Sizes as in Windows Explorer (1 GB = 1024³ bytes) – the same everywhere, including
+// cards: a 128 GB card shows as 119,2 GB here and there.
 const fmtBytes = (n) => {
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return `${n.toLocaleString(LOCALE, { maximumFractionDigits: i ? 1 : 0, minimumFractionDigits: i ? 1 : 0 })} ${u[i]}`; // 15,7 GB
 };
-// Ladezustände ohne Zucken: Die Anzeige ("Lese Karte …") kommt erst nach
-// LOADING_DELAY – was schneller fertig ist, wechselt direkt zum Ergebnis. Einmal
-// gezeigt, bleibt sie mindestens LOADING_MIN stehen, sonst blitzt sie nur auf.
-// showLoading(show) startet den Zeitgeber; das zurückgegebene done() wartet, falls
-// nötig, die Mindestzeit ab – danach zeigt der Aufrufer das Ergebnis. done() immer
-// aufrufen, auch bei Fehlern: Es hält auch einen noch nicht abgelaufenen Zeitgeber an.
-// immediate: für Knöpfe, deren ganzer Sinn "prüfen" ist ("Jetzt prüfen"). Deren
-// Ergebnis ist oft dasselbe wie vorher – ohne sofortige Anzeige sähe der Klick
-// aus, als wäre nichts passiert. Die Mindestzeit gilt auch dann.
+// Loading states without flicker: the indicator ("Lese Karte …") only appears after
+// LOADING_DELAY – anything that finishes sooner switches straight to the result. Once
+// shown, it stays for at least LOADING_MIN, otherwise it just flashes.
+// showLoading(show) starts the timer; the returned done() waits out the minimum time
+// if needed – after that the caller shows the result. Always call done(),
+// even on errors: it also stops a timer that hasn't fired yet.
+// immediate: for buttons whose whole purpose is "checking" ("Jetzt prüfen"). Their
+// result is often the same as before – without an immediate indicator the click would
+// look like nothing happened. The minimum time applies then too.
 const LOADING_DELAY = 300, LOADING_MIN = 500;
 function showLoading(show, immediate = false) {
   let shownAt = 0;
@@ -71,18 +71,18 @@ function showLoading(show, immediate = false) {
     if (left > 0) await new Promise((r) => setTimeout(r, left));
   };
 }
-// Doppelklicks sperrt data-busy sofort und unsichtbar; ausgegraut wird erst mit der Anzeige.
+// data-busy blocks double clicks immediately and invisibly; greying out only happens with the indicator.
 const isBusy = (el) => el.dataset.busy === '1';
 const setBusy = (el, on) => (on ? (el.dataset.busy = '1') : delete el.dataset.busy);
 
-// confirmDialog fragt nach, bevor etwas Unumkehrbares passiert. groups
-// ([{folder, files}]) zeigt es vollständig, nach Ordner gegliedert – die Liste
-// scrollt, statt Dateien zu verschweigen. "Abbrechen" ist vorausgewählt, Esc bricht auch ab.
+// confirmDialog asks before something irreversible happens. groups
+// ([{folder, files}]) are shown in full, grouped by folder – the list
+// scrolls instead of hiding files. "Abbrechen" is preselected, Esc cancels too.
 function confirmDialog({ text, groups = [], ok }) {
   const d = $('#confirm');
   $('#confirm-text').textContent = text;
   $('#confirm-list').innerHTML = groups.map((g) => {
-    const name = g.folder.split(/[\\/]/).at(-1); // der Ordnername; der volle Pfad steht im Tooltip
+    const name = g.folder.split(/[\\/]/).at(-1); // the folder name; the full path is in the tooltip
     return `<li class="confirm-folder" title="${esc(g.folder)}">${esc(name)}</li>`
       + g.files.map((f) => `<li class="mono" title="${esc(f)}">${esc(f)}</li>`).join('');
   }).join('');
@@ -90,8 +90,8 @@ function confirmDialog({ text, groups = [], ok }) {
   $('#confirm-list').scrollTop = 0;
   $('#confirm-ok').textContent = ok;
   d.showModal();
-  // Auf den Knopf (submit) und Esc (cancel) direkt reagieren – das close-Event
-  // kommt nicht in jedem Browser verlässlich an.
+  // React to the button (submit) and Esc (cancel) directly – the close event
+  // doesn't arrive reliably in every browser.
   return new Promise((res) => {
     const stop = new AbortController();
     const finish = (ok) => { stop.abort(); d.close(); res(ok); };
@@ -104,8 +104,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // --- Tabs ---
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
-  // Wer die Einstellungen verlässt, verwirft Ungespeichertes – wie „Abbrechen“.
-  // Läuft gerade ein Speichern, entscheidet dessen Ende (siehe onsubmit).
+  // Leaving the settings discards unsaved changes – like "Abbrechen".
+  // If a save is in progress, its outcome decides (see onsubmit).
   if (b.dataset.tab !== 'settings' && !$('#tab-settings').hidden && !saving && !$('#discard').disabled) fillSettings();
   document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
   $('#tab-import').hidden = b.dataset.tab !== 'import';
@@ -114,14 +114,14 @@ document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click
   $('#tab-settings').hidden = b.dataset.tab !== 'settings';
 }));
 
-// --- Ordner-Vorlagen ---
-// Eine Vorlage = die Ebenen über dem Fotoordner (config.layout) + wohin Tage
-// ohne Event kommen (config.noEventGrouping). Bei Jahr › Monat immer pro Tag –
-// so hält es auch der Server (Config.DayFolders).
+// --- Folder templates ---
+// A template = the levels above the photo folder (config.layout) + where days
+// without an event go (config.noEventGrouping). With Year › Month always per day –
+// the server does the same (Config.DayFolders).
 const LEVELS = { 'camera-year': 'Fujifilm X-T2\\2024', 'year-camera': '2024\\Fujifilm X-T2', year: '2024', 'year-month': '2024\\2024-07' };
-// Jeder Eintrag ist der Pfad selbst, wie bei Lightroom oder Immich. "(Event)":
-// Tagesordner, der Eventname ist optional; "2024-07 bzw. …": Tage ohne Event
-// landen im Monatsordner, Events bekommen ihren eigenen.
+// Each entry is the path itself, as in Lightroom or Immich. "(Event)":
+// day folder, the event name is optional; "2024-07 bzw. …": days without an event
+// go into the month folder, events get their own.
 const TEMPLATES = [
   ['camera-year', 'month', t('Kamera \\ 2024')],
   ['camera-year', 'day', t('Kamera \\ 2024')],
@@ -131,7 +131,7 @@ const TEMPLATES = [
   ['year', 'day', '2024'],
   ['year-month', 'day', '2024 \\ 2024-07'],
 ];
-// tplKey: "layout|grouping" einer Vorlage; Unbekanntes gilt wie beim Server als Standard.
+// tplKey: "layout|grouping" of a template; unknown values count as the default, as on the server.
 const tplKey = (layout, grouping) => {
   const l = Object.hasOwn(LEVELS, layout) ? layout : 'camera-year';
   return `${l}|${l === 'year-month' || grouping === 'day' ? 'day' : 'month'}`;
@@ -142,9 +142,9 @@ const pickedTemplate = () => {
 };
 const tplPath = ([, grouping, levels]) => `${levels} \\ ${grouping === 'day' ? '2024-07-13 (Event)' : t('2024-07 bzw. 2024-07-13 Event')}`;
 
-// Vorlagen-Auswahl: eigene Liste statt <select>, wie bei Kamera und Karte – mit
-// Gruppen „Monatlich“/„Täglich“, Markierung unter der Maus und Pfeiltasten.
-// Der Wert steckt im versteckten Feld „template“ (zählt fürs Speichern/Verwerfen).
+// Template picker: a custom list instead of <select>, as for camera and card – with
+// groups "Monatlich"/"Täglich", hover highlight and arrow keys.
+// The value lives in the hidden field "template" (counts for save/discard).
 const tplOrder = [...TEMPLATES.filter((tp) => tp[1] === 'month'), ...TEMPLATES.filter((tp) => tp[1] === 'day')];
 const tplValue = (tp) => `${tp[0]}|${tp[1]}`;
 let tplActive = -1;
@@ -152,7 +152,7 @@ $('#tpl-list').innerHTML = [['month', t('Monatlich')], ['day', t('Täglich')]].m
   `<li class="group" role="presentation">${title}</li>` + tplOrder.map((tp, i) => (tp[1] !== g ? ''
     : `<li role="option" id="tpl-${i}" data-i="${i}" aria-selected="false"><span class="ci-text">${esc(tplPath(tp))}`
     + `${i ? '' : `<span class="ci-sub">${t('Standard')}</span>`}</span></li>`)).join('')).join('');
-// setTemplate: zeigt die Vorlage an; mit notify zählt es als Änderung (wie ein <select>).
+// setTemplate: shows the template; with notify it counts as a change (like a <select>).
 function setTemplate(value, notify) {
   const f = $('#settings'), i = Math.max(0, tplOrder.findIndex((tp) => tplValue(tp) === value));
   const changed = f.template.value !== tplValue(tplOrder[i]);
@@ -183,7 +183,7 @@ function closeTemplates() {
 }
 $('#tpl-button').onclick = () => { if ($('#tpl-list').hidden) openTemplates(); else closeTemplates(); };
 $('#tpl-button').addEventListener('blur', closeTemplates);
-// mousedown statt click: sonst verliert der Knopf vorher den Fokus und die Liste ist schon zu.
+// mousedown instead of click: otherwise the button loses focus first and the list is already closed.
 $('#tpl-list').addEventListener('mousedown', (e) => {
   e.preventDefault();
   const li = e.target.closest('li[data-i]');
@@ -204,7 +204,7 @@ $('#tpl-button').addEventListener('keydown', (e) => {
     tplActive = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (tplActive + move + n) % n;
     markTemplate();
   } else if ((e.key === 'Enter' || e.key === ' ') && open) {
-    e.preventDefault(); // Enter: nicht das Formular absenden; Leertaste: nicht gleich wieder öffnen
+    e.preventDefault(); // Enter: don't submit the form; Space: don't reopen right away
     if (tplActive >= 0) setTemplate(tplValue(tplOrder[tplActive]), true);
     closeTemplates();
   } else if (e.key === 'Escape' && open) {
@@ -214,8 +214,8 @@ $('#tpl-button').addEventListener('keydown', (e) => {
   }
 });
 
-// --- Ordnerstruktur-Beispiel ---
-// Zeigt live, welche Ordner mit den aktuellen Einstellungen entstehen.
+// --- Folder structure example ---
+// Shows live which folders the current settings produce.
 function renderStructureExample() {
   const f = $('#settings');
   const root = f.workDir.value.trim() || t('Arbeitsordner');
@@ -226,7 +226,7 @@ function renderStructureExample() {
   const exp = f.exportFolder.value.trim();
   const monthly = tpl.grouping !== 'day';
 
-  // Inhalt eines Event-/Monatsordners als eingerückte Zeilen.
+  // Contents of an event/month folder as indented lines.
   const content = (files, videos) => {
     const lines = [];
     const photoFiles = videos && !video ? `${files}, ${videos}` : files;
@@ -248,10 +248,10 @@ function renderStructureExample() {
 }
 ['input', 'change'].forEach((ev) => $('#settings').addEventListener(ev, renderStructureExample));
 
-// --- Einstellungen ---
+// --- Settings ---
 let config = {};
 
-// Speicherzustand: Speichern und Abbrechen sind nur aktiv, wenn es ungespeicherte Änderungen gibt.
+// Save state: Save and Cancel are only enabled when there are unsaved changes.
 function setSaveState(state, msg) {
   const label = $('#saved');
   label.classList.toggle('error', state === 'error');
@@ -264,8 +264,8 @@ function setSaveState(state, msg) {
   $('#save').disabled = state !== 'dirty' && state !== 'error';
   $('#discard').disabled = $('#save').disabled;
 }
-// Wer während des Speicherns weitertippt, hat danach wieder Ungespeichertes –
-// das merkt sich dirtyWhileSaving, statt mitten im Speichern den Knopf freizugeben.
+// Anyone who keeps typing during a save has unsaved changes again afterwards –
+// dirtyWhileSaving remembers that, instead of re-enabling the button mid-save.
 let saving = false, dirtyWhileSaving = false;
 const markDirty = () => { if (saving) dirtyWhileSaving = true; else setSaveState('dirty'); };
 $('#settings').addEventListener('input', markDirty);
@@ -280,7 +280,7 @@ const ICON_TRASH = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stro
 function cameraRow(model, name) {
   const row = document.createElement('div');
   row.className = 'cam-row';
-  // Das Modell kommt aus der Liste oder von der Karte und muss exakt stimmen – nur der Ordnername ist frei.
+  // The model comes from the list or from the card and must match exactly – only the folder name is free.
   row.innerHTML = `<div class="cam-pair">
       <input class="cam-model" value="${esc(model)}" readonly tabindex="-1" aria-label="${t('EXIF-Modell')}" title="${t('EXIF-Modell, wie es in den Fotos steht')}">
       <input class="cam-name" value="${esc(name)}" placeholder="${t('z. B. Fujifilm X-T2')}" aria-label="${t('Ordnername für {0}', esc(model))}">
@@ -297,33 +297,33 @@ async function loadConfig() {
   if (!$('#source').value) $('#source').value = config.source || '';
   if (!$('#tab-nas').hidden) maybeCheckNAS();
 }
-// Den NAS-Tab gibt es nur, solange der Abgleich (gespeichert) an ist.
+// The NAS tab only exists while sync is (saved as) enabled.
 function updateNASTab() {
   const tab = document.querySelector('nav button[data-tab="nas"]');
   tab.hidden = config.nasSync === false;
   if (tab.hidden && !$('#tab-nas').hidden) document.querySelector('nav button[data-tab="settings"]').click();
 }
-// Größe der Oberfläche: zoom skaliert alles gleichmäßig, wie Strg+Plus im Browser.
-// Gespeichert wird "" für normal; unbekannte Werte (Datei von Hand bearbeitet) gelten als normal.
-const UI_SCALE = { small: 0.9, large: 1.15 }; // dieselben Werte wie uiZoom in server.go
+// UI size: zoom scales everything evenly, like Ctrl+Plus in the browser.
+// "" is stored for normal; unknown values (file edited by hand) count as normal.
+const UI_SCALE = { small: 0.9, large: 1.15 }; // same values as uiZoom in server.go
 const knownScale = (v) => (Object.hasOwn(UI_SCALE, v) ? v : 'normal');
 const applyScale = (v) => { document.documentElement.style.zoom = UI_SCALE[knownScale(v)] || ''; };
-// Farben: "system" (gespeichert als "") folgt dem Betriebssystem, sonst fest hell oder dunkel.
+// Colors: "system" (stored as "") follows the operating system, otherwise fixed light or dark.
 const knownTheme = (v) => (v === 'light' || v === 'dark' ? v : 'system');
 const applyTheme = (v) => {
   const theme = knownTheme(v);
   if (theme === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
 };
-// Sprache: "system" (gespeichert als "") wie das Betriebssystem bzw. der Browser.
-// Umgestellt wird erst nach dem Speichern – die Seite lädt dann neu.
+// Language: "system" (stored as "") follows the operating system or the browser.
+// It only switches after saving – the page then reloads.
 const knownLang = (v) => (v === 'de' || v === 'en' ? v : 'system');
 $('#settings').addEventListener('change', (e) => {
   if (e.target.name === 'uiScale') applyScale(e.target.value);
   if (e.target.name === 'theme') applyTheme(e.target.value);
 });
 
-// fillSettings schreibt die gespeicherten Einstellungen (config) ins Formular –
-// beim Laden und bei „Abbrechen“, das so alle ungespeicherten Änderungen verwirft.
+// fillSettings writes the saved settings (config) into the form –
+// on load and on "Abbrechen", which thereby discards all unsaved changes.
 function fillSettings() {
   const f = $('#settings');
   f.uiScale.value = knownScale(config.uiScale);
@@ -335,7 +335,7 @@ function fillSettings() {
   f.nasSync.checked = config.nasSync !== false;
   f.archiveDir.disabled = f.deletePreselect.disabled = !f.nasSync.checked;
   f.deletePreselect.checked = !!config.deletePreselect;
-  for (const b of document.querySelectorAll('.pick')) b.hidden = !config.desktop; // Ordner-Dialog nur in der Desktop-App
+  for (const b of document.querySelectorAll('.pick')) b.hidden = !config.desktop; // folder dialog only in the desktop app
   updatePickButtons();
   updateNASTab();
   setTemplate(tplKey(config.layout, config.noEventGrouping));
@@ -346,27 +346,27 @@ function fillSettings() {
   setSaveState('clean');
 }
 $('#discard').onclick = fillSettings;
-// checkNAS prüft den gespeicherten NAS-Ordner: erreichbar, beschreibbar, nicht
-// im Arbeitsordner, und ob oben nur Fotoordner liegen. Der Server wartet
-// höchstens ein paar Sekunden, auch wenn das NAS aus ist.
+// checkNAS checks the saved NAS folder: reachable, writable, not
+// inside the working folder, and whether only photo folders are at the top. The server waits
+// at most a few seconds, even if the NAS is off.
 let nasCheckSeq = 0;
-let nasCheckedKey = null; // NAS-Ordner der letzten Prüfung (null = seit dem Start noch nie)
-// Neu geprüft wird nur, wenn sich der NAS-Ordner ändert (Wunsch des Nutzers) –
-// nicht bei anderen Einstellungen. Die Hinweise auf fremde oder anders
-// geschriebene Ordner hängen zwar auch an Arbeitsordner und Kameras; nach so einer
-// Änderung aktualisiert sie "Jetzt prüfen".
+let nasCheckedKey = null; // NAS folder of the last check (null = never since startup)
+// It's only re-checked when the NAS folder changes (user's wish) –
+// not on other settings. The hints about foreign or differently
+// spelled folders do depend on the working folder and cameras too; after such a
+// change, "Jetzt prüfen" updates them.
 const nasCheckKey = () => config?.archiveDir || '';
-// maybeCheckNAS prüft beim Öffnen der NAS-Seite nur, wenn es nötig ist: das erste
-// Mal in dieser Sitzung oder nachdem sich der NAS-Ordner geändert hat. Sonst
-// bleibt das letzte Ergebnis mit Uhrzeit stehen – jede Prüfung weckt das NAS und
-// legt kurz eine Testdatei an. Neu prüfen geht jederzeit mit „Jetzt prüfen“.
+// maybeCheckNAS only checks when opening the NAS page if needed: the first
+// time in this session or after the NAS folder has changed. Otherwise
+// the last result with its time stays – every check wakes the NAS and
+// briefly creates a test file. Re-checking is always possible with "Jetzt prüfen".
 function maybeCheckNAS() {
   if (nasCheckKey() !== nasCheckedKey) checkNAS();
 }
 async function checkNAS(immediate = false) {
   const dir = config?.archiveDir || '';
   const status = $('#nas-status');
-  const seq = ++nasCheckSeq; // nur die letzte Prüfung zählt, falls mehrere unterwegs sind
+  const seq = ++nasCheckSeq; // only the latest check counts, in case several are in flight
   nasCheckedKey = nasCheckKey();
   status.className = 'nas-status';
   $('#nas-path').hidden = !dir;
@@ -381,7 +381,7 @@ async function checkNAS(immediate = false) {
   }
   setBusy($('#nas-check'), true);
   const done = showLoading(() => {
-    if (seq !== nasCheckSeq) return; // eine neuere Prüfung hat schon übernommen
+    if (seq !== nasCheckSeq) return; // a newer check has already taken over
     status.className = 'nas-status loading';
     status.textContent = t('Prüfe NAS …');
     $('#nas-when').textContent = '';
@@ -399,9 +399,9 @@ async function checkNAS(immediate = false) {
   status.className = 'nas-status';
   $('#nas-when').textContent = t('geprüft um {0}', new Date().toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }));
   status.classList.add(res.ok ? (res.foreign?.length ? 'warn' : 'ok') : 'error');
-  // Fast gleich heißende Kameraordner zuerst: Das ist kein fremder Ordner, nur
-  // eine andere Schreibweise. Lösen lässt es sich nur auf dem NAS – den Namen der
-  // Kamera zu ändern hülfe nicht, der lokale Ordner hieße weiter wie bisher.
+  // Nearly identically named camera folders first: that's not a foreign folder, just
+  // a different spelling. It can only be fixed on the NAS – changing the camera's
+  // name wouldn't help, the local folder would keep its old name.
   const alike = Object.entries(res.lookalike || {});
   const others = (res.foreign || []).filter((n) => !res.lookalike?.[n]);
   if (!res.ok) status.textContent = res.error;
@@ -412,8 +412,8 @@ async function checkNAS(immediate = false) {
   } else if (others.length) {
     status.textContent = t('NAS erreichbar, aber hier liegt etwas, das nicht nach deinen Fotoordnern aussieht: {0}. Ist das wirklich dein eigener Ordner?', shortList(others));
   } else status.textContent = t('NAS erreichbar – rawflow darf dort schreiben.');
-  // Bei falschem Pfad oder fremden Ordnern direkt zur Einstellung – nicht bei
-  // bloß anders geschriebenen Kameraordnern, die löst die Einstellung nicht.
+  // On a wrong path or foreign folders go straight to the setting – not for
+  // merely differently spelled camera folders, the setting doesn't fix those.
   $('#nas-settings').textContent = t('NAS-Ordner in den Einstellungen ändern');
   $('#nas-settings').hidden = res.ok && !others.length;
 }
@@ -428,26 +428,26 @@ function shortList(names, max = 5) {
 }
 $('#nas-check').onclick = () => { if (!isBusy($('#nas-check'))) checkNAS(true); };
 
-// --- Sync-Vorschau ---
-// Läuft nur auf Knopfdruck: Bei vielen Ordnern übers Netz dauert das Durchlaufen.
+// --- Sync preview ---
+// Only runs on button press: with many folders over the network, walking them takes time.
 const ACTION_LABEL = { kopieren: t('kopieren'), ersetzen: t('ersetzen'), verschieben: t('verschieben'), doppelt: t('schon da') };
 let syncSeq = 0;
-let syncView = 0; // Nummer der Vorschau – die Vorschaubilder gehen nur per Nummer
-let syncTodo = []; // Ordner mit Änderungen – ihre Dateien baut die Liste erst beim Aufklappen
-let syncSame = []; // Ordner, die schon gleich sind – der Sync trägt sie nur ins Protokoll ein
+let syncView = 0; // preview number – thumbnails are only addressed by number
+let syncTodo = []; // folders with changes – the list builds their files only when expanded
+let syncSame = []; // folders that are already identical – sync only records them in the log
 let syncTimer, syncSamples = [];
-// Ordner (klein), die beim letzten Sync angehakt waren. Nach dem Sync bleiben nur
-// sie angehakt; nach einem Neuladen mitten im Sync ist sie leer – dann lieber nichts als alles.
+// Folders (lowercase) that were checked during the last sync. After the sync only
+// they stay checked; after a reload mid-sync it's empty – then better nothing than everything.
 let syncPicked = null;
-let keepNext = null; // Auswahl für das nächste "Neu berechnen" nach einem Sync (siehe dort)
-let syncShown = null; // wartet, bis der Spinner mindestens LOADING_MIN zu sehen war
-let syncEnding = false; // das Ende wird gerade angezeigt (pollSync kann doppelt laufen)
+let keepNext = null; // selection for the next "Neu berechnen" after a sync (see there)
+let syncShown = null; // waits until the spinner has been visible for at least LOADING_MIN
+let syncEnding = false; // the end is currently being shown (pollSync can run twice)
 
-// keep (Set, Ordner klein): nur diese angehakt lassen – nach einem Sync, damit
-// nicht aus Versehen wieder alle angehakt sind. Ohne keep ist alles angehakt.
+// keep (Set, folders lowercase): leave only these checked – after a sync, so that
+// not everything gets checked again by accident. Without keep everything is checked.
 async function previewSync(keep = null) {
   const btn = $('#sync-preview'), status = $('#sync-status'), list = $('#sync-folders');
-  if (isBusy(btn) || syncTimer) return; // vor ++syncSeq: sonst hielte sich der laufende Vergleich für veraltet; während des Syncs nicht
+  if (isBusy(btn) || syncTimer) return; // before ++syncSeq: otherwise the running comparison would consider itself stale; not during a sync
   setBusy(btn, true);
   const seq = ++syncSeq;
   let shown = false;
@@ -460,11 +460,11 @@ async function previewSync(keep = null) {
     $('#sync-actions').hidden = true;
     $('#delete-panel').hidden = true;
     $('#free-panel').hidden = true;
-  }, true); // sofort: Das Ergebnis ist oft dasselbe wie vorher – sonst sähe der Klick wirkungslos aus
+  }, true); // immediately: the result is often the same as before – otherwise the click would look ineffective
   let res;
   try {
-    // Der Vergleich läuft auf dem Server als Job: nachfragen, bis er fertig ist.
-    // Zwischenstände zeigen, wie weit er ist – bei einem großen Archiv dauert das.
+    // The comparison runs on the server as a job: poll until it's done.
+    // Intermediate states show how far along it is – with a large archive that takes a while.
     res = await api('/api/archive/preview', {});
     const job = res.job;
     while (!res.done) {
@@ -483,7 +483,7 @@ async function previewSync(keep = null) {
   await done();
   if (seq !== syncSeq) return;
   setBusy(btn, false);
-  btn.disabled = !!syncTimer; // während eines Syncs bleibt er gesperrt
+  btn.disabled = !!syncTimer; // stays disabled during a sync
   btn.textContent = t('Neu berechnen');
   status.className = 'sync-status';
   list.hidden = true;
@@ -495,7 +495,7 @@ async function previewSync(keep = null) {
     $('#free-panel').hidden = true;
     return;
   }
-  // "3 Dateien kopieren, 1 ersetzen" – das Substantiv nur beim ersten Teil.
+  // "3 Dateien kopieren, 1 ersetzen" – the noun only in the first part.
   const files = (n) => (parts.length ? fmtNum(n) : plural(n, 'Datei', 'Dateien'));
   const parts = [];
   if (res.copy) parts.push(t('{0} kopieren', files(res.copy)));
@@ -513,17 +513,17 @@ async function previewSync(keep = null) {
   } else if (!parts.length) {
     status.innerHTML = `<strong>${t('Nichts zu kopieren.')}</strong> ${esc(dupes)}. <span class="muted">${time}</span>`;
   } else {
-    // "würde": Es ist eine Vorschau, übertragen ist noch nichts.
+    // "würde": it's a preview, nothing has been transferred yet.
     status.innerHTML = t('Der Sync würde {0}', `<strong>${esc(parts.join(', '))}</strong>`)
       + (res.bytes ? ` (${fmtBytes(res.bytes)})` : '') + '.'
       + (dupes ? ` ${esc(dupes)}.` : '')
       + ` <span class="muted">${time}</span>`;
   }
-  // Nummern für die Vorschaubilder: der Reihe nach über alle Änderungen, wie der Server sie zählt.
+  // Numbers for the thumbnails: sequentially across all changes, as the server counts them.
   let ti = 0;
   for (const f of res.folders || []) for (const c of f.changes || []) c.ti = ti++;
   syncView = res.previewId || 0;
-  keepNext = null; // erst jetzt: Scheitert der Vergleich, gilt die Auswahl beim nächsten Versuch noch
+  keepNext = null; // only now: if the comparison fails, the selection still applies on the next attempt
   renderSyncFolders(res.folders || [], keep);
   renderDelete(res);
   renderFree(res);
@@ -533,7 +533,7 @@ function renderSyncFolders(folders, keep = null) {
   const list = $('#sync-folders');
   const todo = folders.filter((f) => f.changes?.length);
   const same = folders.filter((f) => f.state === 'gleich');
-  const onlyNAS = folders.filter((f) => f.state === 'nur-nas' && f.onlyNas); // ohne die, die der Sync leer räumt
+  const onlyNAS = folders.filter((f) => f.state === 'nur-nas' && f.onlyNas); // without the ones the sync empties
   const keptFiles = folders.reduce((n, f) => n + f.onlyNas, 0);
   syncTodo = todo;
   syncSame = same.map((f) => f.folder);
@@ -551,7 +551,7 @@ function renderSyncFolders(folders, keep = null) {
   updateSyncSelection();
 }
 
-// pickedFolders: die angehakten Ordner mit Änderungen.
+// pickedFolders: the checked folders with changes.
 const pickedFolders = () => [...document.querySelectorAll('#sync-folders .sync-folder .sync-pick:checked')]
   .map((c) => syncTodo[c.closest('.sync-folder').dataset.i]).filter(Boolean);
 
@@ -560,10 +560,10 @@ function updateSyncSelection() {
   const all = $('#sync-all');
   if (all) {
     all.checked = picked.length === syncTodo.length;
-    all.indeterminate = picked.length > 0 && picked.length < syncTodo.length; // "teilweise"
+    all.indeterminate = picked.length > 0 && picked.length < syncTodo.length; // "partial"
   }
   const bytes = picked.reduce((n, f) => n + f.bytes, 0);
-  // Dateien, die der Sync anfasst – ohne die, die schon woanders auf dem NAS liegen.
+  // Files the sync touches – without those already somewhere else on the NAS.
   const files = picked.reduce((n, f) => n + f.changes.filter((c) => c.action !== 'doppelt').length, 0);
   const parts = [];
   if (picked.length < syncTodo.length) parts.push(t('{0} von {1} ausgewählt', fmtNum(picked.length), plural(syncTodo.length, 'Ordner', 'Ordnern')));
@@ -572,12 +572,12 @@ function updateSyncSelection() {
   $('#sync-selection').textContent = parts.join(' · ');
   $('#sync-start').disabled = !picked.length || !!syncTimer;
 }
-// Die Fläche ums Häkchen (pick-hit) hakt an, statt den Ordner aufzuklappen –
-// wer knapp daneben klickt, meint das Häkchen.
+// The area around the checkbox (pick-hit) checks it instead of expanding the folder –
+// a click just next to it means the checkbox.
 $('#sync-folders').addEventListener('click', (e) => {
   const hit = e.target.closest('.pick-hit');
-  if (!hit || e.target.matches('input')) return; // aufs Häkchen selbst: macht der Browser
-  e.preventDefault(); // nicht aufklappen
+  if (!hit || e.target.matches('input')) return; // on the checkbox itself: the browser handles it
+  e.preventDefault(); // don't expand
   hit.querySelector('input').click();
 });
 $('#sync-folders').addEventListener('change', (e) => {
@@ -589,10 +589,10 @@ $('#sync-folders').addEventListener('change', (e) => {
 
 $('#sync-start').onclick = async () => {
   const picked = pickedFolders();
-  if (!picked.length || syncTimer || isBusy($('#sync-preview'))) return; // erst die laufende Berechnung abwarten
-  // Ersetzen überschreibt die Version auf dem NAS – vorher nachfragen.
+  if (!picked.length || syncTimer || isBusy($('#sync-preview'))) return; // wait for the running calculation first
+  // Replacing overwrites the version on the NAS – ask first.
   const groups = picked
-    .map((f) => ({ folder: f.folder, files: f.changes.filter((c) => c.action === 'ersetzen').map((c) => c.path.slice(f.folder.length + 1)) })) // wie in der Liste: RAW\…
+    .map((f) => ({ folder: f.folder, files: f.changes.filter((c) => c.action === 'ersetzen').map((c) => c.path.slice(f.folder.length + 1)) })) // as in the list: RAW\…
     .filter((g) => g.files.length);
   const replace = groups.flatMap((g) => g.files);
   if (replace.length && !(await confirmDialog({
@@ -600,12 +600,12 @@ $('#sync-start').onclick = async () => {
     groups,
     ok: tn(replace.length, 'Datei ersetzen', '{0} Dateien ersetzen'),
   }))) return;
-  if (syncTimer) return; // inzwischen anderswo gestartet
+  if (syncTimer) return; // started elsewhere in the meantime
   syncPicked = new Set(picked.map((f) => f.folder.toLowerCase()));
   $('#sync-start').disabled = true;
   try {
-    // Die schon gleichen Ordner gehen mit: Der Sync trägt sie ins Protokoll ein,
-    // damit er sie später verschieben darf. Kopiert wird dort nichts.
+    // The already identical folders go along: the sync records them in the log
+    // so it may move them later. Nothing is copied there.
     await api('/api/archive/sync', { folders: [...picked.map((f) => f.folder), ...syncSame] });
   } catch (err) {
     $('#sync-status').className = 'sync-status error';
@@ -616,24 +616,24 @@ $('#sync-start').onclick = async () => {
   followSync();
 };
 
-// followSync zeigt den laufenden Sync an, bis er fertig ist.
-// --- Auf dem NAS löschen ---
-// Vorschläge kommen mit jeder Vorschau (res.delete): Dateien, die der Sync
-// gebracht hat und die lokal fehlen. JPG + RAF mit gleichem Namen sind eine
-// Kachel; gelöscht wird erst nach Nachfrage, und zwar als Job wie der Sync.
-let delPreview = 0; // Nummer der Vorschau – die Vorschaubilder gehen nur per Nummer
+// followSync shows the running sync until it's done.
+// --- Delete on the NAS ---
+// Suggestions come with every preview (res.delete): files the sync
+// brought over that are missing locally. JPG + RAF with the same name are one
+// tile; deletion only happens after confirmation, as a job like the sync.
+let delPreview = 0; // preview number – thumbnails are only addressed by number
 let delFiles = [];
-let delTotal = 0; // Aufnahmen (Kacheln)
+let delTotal = 0; // shots (tiles)
 
 function renderDelete(res) {
   delPreview = res.previewId || 0;
   delFiles = res.delete || [];
   const empty = res.emptyFolders || [];
-  $('#delete-panel').hidden = false; // auch ohne Vorschläge: sagen, dass nichts zu löschen ist
+  $('#delete-panel').hidden = false; // even without suggestions: say that there's nothing to delete
   $('#delete-blocked').hidden = !res.deleteBlocked;
   $('#delete-blocked-text').textContent = res.deleteBlocked || '';
-  // Ordner → { folder, was, emptied, subs, files, shots }. Lokal geleerte
-  // Unterordner (emptied) bekommen eine eigene Gruppe mit Warnung, ganz unten.
+  // folder → { folder, was, emptied, subs, files, shots }. Locally emptied
+  // subfolders (emptied) get their own group with a warning, at the very bottom.
   const groups = new Map();
   delFiles.forEach((d, i) => {
     const gk = [d.folder, d.nasFolder, !!d.emptied].join('|').toLowerCase();
@@ -656,7 +656,7 @@ function renderDelete(res) {
         : t('Lokal liegt in {0} nichts mehr.', esc([...g.subs].join(', ')))} ${t('Hast du die Fotos nur woandershin verschoben, lass sie stehen.')}">${g.whole ? t('lokal alles gelöscht') : t('lokal alles aus {0} gelöscht', esc([...g.subs].join(', ')))}</span>` : ''}
       <span class="meta">${plural(g.shots.length, 'Foto', 'Fotos')} · ${fmtBytes(bytes)}</span></label><div class="thumbs">`;
     for (const s of g.shots) {
-      // Liegt im selben Ordner noch eine Datei mit dem Namen (verschoben + bearbeitet?): nie vorab anhaken.
+      // If the same folder still has a file with that name (moved + edited?): never pre-check.
       const elsewhere = s.files.find((f) => f.elsewhere)?.elsewhere;
       const title = s.files.map((f) => `${f.path} · ${fmtBytes(f.size)}`).join('\n')
         + (elsewhere ? '\n' + t('Im selben Ordner liegt lokal noch {0}', elsewhere) : '');
@@ -683,17 +683,17 @@ function renderDelete(res) {
   fixThumbs(list);
   $('#delete-actions').hidden = !html;
   const intro = $('#delete-intro');
-  intro.className = 'sync-status'; // auch "Nichts zu löschen" neutral – das ist eine Auskunft, kein Erfolg
+  intro.className = 'sync-status'; // "Nichts zu löschen" neutral too – it's information, not a success
   intro.textContent = delTotal ? t('Lokal gelöscht, auf dem NAS noch da. Hak an, was auch dort weg soll.')
     : html ? t('Diese Ordner sind auf dem NAS leer und lokal nicht mehr da.')
     : t('Nichts zu löschen – alles, was der Sync aufs NAS gebracht hat, liegt lokal noch.');
-  intro.hidden = !html && !!res.deleteBlocked; // gesperrt: Das sagt die Box darunter
+  intro.hidden = !html && !!res.deleteBlocked; // blocked: the box below says so
   updateDeleteSelection();
 }
 
-// --- Lokal Platz schaffen ---
-// Ordner, die komplett auf dem NAS liegen (res.free), lokal löschen. Nichts ist
-// vorab angehakt; welche Ordner wirklich gehen, prüft der Server im Job nochmal.
+// --- Free up local space ---
+// Delete folders locally that are fully on the NAS (res.free). Nothing is
+// pre-checked; the server re-checks in the job which folders really go.
 let freeFolders = [];
 
 function renderFree(res) {
@@ -757,7 +757,7 @@ $('#free-start').onclick = async () => {
   const groups = [{ folder: t('Lokal löschen'), files: picked.map((f) => f.folder) }];
   if (!(await confirmDialog({ text, groups, ok: $('#free-start').textContent }))) return;
   if (syncTimer) return;
-  syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // Sync-Auswahl bleibt danach stehen
+  syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // sync selection stays afterwards
   $('#free-start').disabled = true;
   try {
     await api('/api/archive/free', { folders: picked.map((f) => f.folder) });
@@ -770,17 +770,17 @@ $('#free-start').onclick = async () => {
   followSync('free');
 };
 
-// emptiedSub: der lokal leere Unterordner einer Datei, z. B. "RAW" ("" = direkt im Fotoordner).
+// emptiedSub: the locally empty subfolder of a file, e.g. "RAW" ("" = directly in the photo folder).
 function emptiedSub(d) {
   return d.path.slice(d.nasFolder.length + 1).split(/[\\/]/).slice(0, -1).join('\\');
 }
 
-// renamedFrom: alter Ordnername auf dem NAS, wenn der Ordner lokal umbenannt wurde.
+// renamedFrom: old folder name on the NAS if the folder was renamed locally.
 function renamedFrom(d) {
   return d.nasFolder.toLowerCase() === d.folder.toLowerCase() ? '' : d.nasFolder.split(/[\\/]/).at(-1);
 }
 
-// pickedDelete: angehakte Dateien (Einträge aus delFiles) und leere Ordner.
+// pickedDelete: checked files (entries from delFiles) and empty folders.
 function pickedDelete() {
   const files = [...document.querySelectorAll('#delete-list .del-pick:checked')]
     .flatMap((c) => c.dataset.i.split(',').map((i) => delFiles[+i]));
@@ -837,9 +837,9 @@ $('#delete-start').onclick = async () => {
     : t('{0} auf dem NAS entfernen?', plural(folders.length, 'Leeren Ordner', 'Leere Ordner'));
   if (files.length && folders.length) text += ' ' + t('Dazu {0}.', plural(folders.length, 'leerer Ordner', 'leere Ordner'));
   if (files.length) text += ' ' + t('Ohne Snapshot auf dem NAS ist das endgültig – rawflow hat keinen Papierkorb.');
-  // Lokal ausgeräumt: ganze Ordner (verschwinden danach auf beiden Seiten) und einzelne Unterordner.
+  // Cleared out locally: whole folders (afterwards gone on both sides) and individual subfolders.
   const names = (list) => [...new Map(list.map((n) => [n.toLowerCase(), n])).values()];
-  // Ganz weg nur, wenn alle Vorschläge des Ordners angehakt sind – sonst bleibt er.
+  // Gone entirely only if all of the folder's suggestions are checked – otherwise it stays.
   const picked = new Set(files.map((d) => d.path.toLowerCase()));
   const all = (d) => delFiles.every((x) => x.folder.toLowerCase() !== d.folder.toLowerCase() || picked.has(x.path.toLowerCase()));
   const base = (d) => d.folder.split(/[\\/]/).at(-1);
@@ -855,7 +855,7 @@ $('#delete-start').onclick = async () => {
   if (files.length >= 50) text += ' ' + t('Das sind viele: Prüf lieber nochmal, ob du lokal wirklich so viel aussortiert hast.');
   if (!(await confirmDialog({ text, groups, ok: $('#delete-start').textContent }))) return;
   if (syncTimer) return;
-  syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // Sync-Auswahl bleibt danach stehen
+  syncPicked = new Set(pickedFolders().map((f) => f.folder.toLowerCase())); // sync selection stays afterwards
   $('#delete-start').disabled = true;
   try {
     await api('/api/archive/delete', { files: files.map((d) => d.path), folders });
@@ -869,12 +869,12 @@ $('#delete-start').onclick = async () => {
 };
 
 
-// mode: 'sync', 'delete' (auf dem NAS) oder 'free' (lokal Platz schaffen).
+// mode: 'sync', 'delete' (on the NAS) or 'free' (free up local space).
 function followSync(mode = 'sync') {
   $('#sync-progress').hidden = false;
   $('#sync-progress').className = 'panel job';
   $('#sync-progress-title').textContent = { sync: t('Sync läuft'), delete: t('Löschen läuft'), free: t('Prüfen und lokal löschen läuft') }[mode];
-  // Wie bei "Jetzt prüfen": Der Spinner kommt sofort und bleibt mindestens LOADING_MIN.
+  // As with "Jetzt prüfen": the spinner appears immediately and stays for at least LOADING_MIN.
   syncShown = showLoading(() => $('#sync-progress-title').classList.add('loading'), true);
   syncEnding = false;
   $('#sync-cancel').hidden = false;
@@ -897,8 +897,8 @@ $('#sync-cancel').onclick = () => {
 
 async function pollSync() {
   let p;
-  try { p = await api('/api/archive/sync/status'); } catch { return; } // nächster Versuch in 500 ms
-  if (!syncTimer) return; // eine verspätete Antwort, das Ergebnis steht schon da
+  try { p = await api('/api/archive/sync/status'); } catch { return; } // next attempt in 500 ms
+  if (!syncTimer) return; // a late response, the result is already shown
   const errors = p.errors || [];
   $('#sync-bar').value = barValue(p);
   let text = p.comparing ? t('Vergleiche Arbeitsordner und NAS, prüfe Schreibzugriff …') : progressLine(p, syncSamples);
@@ -931,10 +931,10 @@ async function pollSync() {
     if (p.copied || p.replaced) text += ' – ' + t('jede Kopie per SHA-256 geprüft');
     text += ' · ' + t('Dauer {0}', fmtDuration(p.seconds));
     $('#sync-preview').disabled = false;
-    // Nicht von selbst neu vergleichen – das liest das ganze NAS nochmal (unterwegs
-    // per VPN spürbar). Die alten Listen stimmen nicht mehr: weg damit, bis zum Klick.
+    // Don't re-compare automatically – that reads the whole NAS again (noticeable on the road
+    // over VPN). The old lists are no longer accurate: away with them until the click.
     keepNext = syncPicked || new Set();
-    $('#sync-preview').textContent = t('Neu berechnen'); // auch nach Neuladen mitten im Sync
+    $('#sync-preview').textContent = t('Neu berechnen'); // also after a reload mid-sync
     $('#sync-folders').hidden = true;
     $('#sync-actions').hidden = true;
     $('#delete-panel').hidden = true;
@@ -946,21 +946,21 @@ async function pollSync() {
   $('#sync-errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
 }
 
-// Ein Fotoordner mit Änderungen, aufklappbar bis auf die einzelnen Dateien.
-// Die Kacheln fehlen zunächst: Beim ersten Sync eines ganzen Archivs wären
-// das zehntausende Elemente auf einmal – syncTiles baut sie beim Aufklappen.
+// A photo folder with changes, expandable down to the individual files.
+// The tiles are missing at first: on the first sync of a whole archive that would be
+// tens of thousands of elements at once – syncTiles builds them on expand.
 function syncFolderRow(f, i, checked = true) {
   const count = {};
   for (const c of f.changes) count[c.action] = (count[c.action] || 0) + 1;
   const summary = Object.entries(count).map(([a, n]) => `${fmtNum(n)} ${ACTION_LABEL[a]}`).join(' · ');
   const name = f.folder.split(/[\\/]/);
   let badge = f.state === 'neu' ? `<span class="badge new">${t('neu')}</span>` : '';
-  // Nur Verschiebungen aus einem einzigen Ordner: Er wurde lokal umbenannt – kein neuer Inhalt.
-  // Der alte Ordner ist die Quelle ohne den Teil im Ordner (RAW\…) – so stimmt es auch,
-  // wenn der alte Ordner tiefer oder flacher lag (andere Ordnerstruktur).
+  // Only moves from a single folder: it was renamed locally – no new content.
+  // The old folder is the source without the part inside the folder (RAW\…) – that way it's also correct
+  // when the old folder was deeper or shallower (different folder structure).
   const oldFolder = (c) => {
     if (c.action !== 'verschieben') return '';
-    const rel = c.path.slice(f.folder.length); // beginnt mit \
+    const rel = c.path.slice(f.folder.length); // starts with \
     const src = c.from.replaceAll('/', '\\');
     return src.toLowerCase().endsWith(rel.toLowerCase()) ? src.slice(0, -rel.length) : '';
   };
@@ -976,24 +976,24 @@ function syncFolderRow(f, i, checked = true) {
     </summary><div class="thumbs sync-thumbs"></div></details>`;
 }
 
-// syncTiles: die Dateien eines Ordners als Kacheln – JPG + RAF mit gleichem Namen
-// im selben Unterordner sind eine Kachel. Badges nur für das, was nicht
-// "kopieren" ist (das sagt schon die Zeile darüber).
+// syncTiles: a folder's files as tiles – JPG + RAF with the same name
+// in the same subfolder are one tile. Badges only for what isn't
+// "kopieren" (the line above already says that).
 function syncTiles(f) {
   const name = f.folder.split(/[\\/]/);
-  const origin = (c) => { // Herkunft ohne den Teil, den sie mit diesem Ordner teilt (Kamera\Jahr\…)
+  const origin = (c) => { // origin without the part it shares with this folder (Kamera\Jahr\…)
     const src = (c.from || '').split(/[\\/]/);
     let same = 0;
     while (same < name.length - 1 && src[same] === name[same]) same++;
     return src.slice(same).join('\\');
   };
-  // s.dir: RAW, Export, … ("" = direkt im Ordner)
+  // s.dir: RAW, Export, … ("" = directly in the folder)
   return groupShots(f.changes, (c) => c.path.slice(f.folder.length + 1)).map((s) => {
     const actions = [...new Set(s.files.map((c) => c.action))].filter((a) => a !== 'kopieren');
     const title = s.files.map((c) => `${ACTION_LABEL[c.action]}: ${c.path.slice(f.folder.length + 1)} · ${fmtBytes(c.size)}`
       + (c.from ? ` (${c.action === 'doppelt' ? t('liegt schon in {0}', origin(c)) : t('aus {0}', origin(c))})` : '')).join('\n');
-    // Unterordner nur zeigen, wenn er etwas sagt – nicht beim Fotoordner (RAW) und
-    // nicht bei Videos im Videoordner (das zeigt schon das Symbol). In eigener Zeile.
+    // Only show the subfolder when it tells something – not for the photo folder (RAW) and
+    // not for videos in the video folder (the icon already shows that). On its own line.
     const sub = s.dir.toLowerCase() === homeDir(s.video) ? '' : s.dir || t('(direkt im Ordner)');
     return tileHTML(s, s.img && `/api/archive/thumb?p=${syncView}&i=${s.img.ti}&side=local`, {
       title,
@@ -1002,27 +1002,27 @@ function syncTiles(f) {
     });
   }).join('');
 }
-// "toggle" steigt nicht auf – darum in der Capture-Phase am Container lauschen.
+// "toggle" doesn't bubble – so listen in the capture phase on the container.
 $('#sync-folders').addEventListener('toggle', (e) => {
   const d = e.target;
   if (!d.open || !d.matches('.sync-folder') || d.dataset.filled) return;
   const f = syncTodo[d.dataset.i];
-  if (!f) return; // Ordner aus einer älteren Vorschau, schon ersetzt
+  if (!f) return; // folder from an older preview, already replaced
   d.dataset.filled = '1';
   const tiles = d.querySelector('.sync-thumbs');
   tiles.innerHTML = syncTiles(f);
   fixThumbs(tiles);
 }, true);
-// "Neu berechnen": wieder alle angehakt, das Ergebnis des letzten Syncs/Löschens verschwindet.
-// Nach einem Sync bleiben beim ersten Mal nur die Ordner angehakt, die er übertragen
-// sollte – sonst wären aus Versehen wieder alle dabei.
+// "Neu berechnen": everything checked again, the result of the last sync/delete disappears.
+// After a sync, the first time only the folders it was meant to transfer stay
+// checked – otherwise all of them would be included again by accident.
 $('#sync-preview').onclick = () => {
   if (!syncTimer) $('#sync-progress').hidden = true;
   previewSync(keepNext);
 };
-// --- Kamerasuche ---
-// Durchsuchbare Liste: zuerst Modelle, die auf der eingelesenen Karte gefunden
-// wurden, dann die eingebaute Liste. Schon hinzugefügte fehlen.
+// --- Camera search ---
+// Searchable list: first models found on the scanned card,
+// then the built-in list. Already added ones are left out.
 let knownCameras = [];
 api('/api/cameras').then((l) => { knownCameras = l; }).catch(() => {});
 let camMatches = [];
@@ -1031,7 +1031,7 @@ function cameraCandidates(q) {
   const have = new Set([...document.querySelectorAll('#cameras .cam-model')].map((i) => i.value));
   const onCard = (lastPlan?.unknownCameras || []).map((u) => ({ model: u.model, name: u.name, card: true }));
   const all = [...onCard, ...knownCameras.filter((c) => !onCard.some((o) => o.model === c.model))];
-  // Jedes Wort muss passen, Bindestriche und Leerzeichen egal: "sony a7", "xt2", "x-t2".
+  // Every word must match, hyphens and spaces don't matter: "sony a7", "xt2", "x-t2".
   const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return all.filter((c) => {
@@ -1051,7 +1051,7 @@ function openCameraList() {
   $('#camera-search').setAttribute('aria-expanded', 'true');
 }
 function closeCameraList() {
-  camMatches = []; // sonst fügt ein weiteres Enter die letzte Kamera nochmal hinzu
+  camMatches = []; // otherwise another Enter adds the last camera again
   camActive = -1;
   $('#camera-list').hidden = true;
   $('#camera-search').setAttribute('aria-expanded', 'false');
@@ -1068,13 +1068,13 @@ function pickCamera(i) {
   $('#camera-search').value = '';
   closeCameraList();
 }
-// Tippen in der Suche ist keine Änderung der Einstellungen.
+// Typing in the search is not a change to the settings.
 $('#camera-search').addEventListener('input', (e) => { e.stopPropagation(); openCameraList(); });
 $('#camera-search').addEventListener('change', (e) => e.stopPropagation());
 $('#camera-search').addEventListener('focus', openCameraList);
 $('#camera-search').addEventListener('blur', closeCameraList);
 $('#camera-list').addEventListener('mousedown', (e) => {
-  e.preventDefault(); // sonst verliert die Suche vorher den Fokus und die Liste schließt sich
+  e.preventDefault(); // otherwise the search loses focus first and the list closes
   const li = e.target.closest('li[data-i]');
   if (li) pickCamera(+li.dataset.i);
 });
@@ -1090,7 +1090,7 @@ $('#camera-search').addEventListener('keydown', (e) => {
     camActive = (camActive + (e.key === 'ArrowDown' ? 1 : -1) + camMatches.length) % camMatches.length;
     markCamera();
   } else if (e.key === 'Enter') {
-    e.preventDefault(); // nicht das Einstellungsformular absenden
+    e.preventDefault(); // don't submit the settings form
     if (!$('#camera-list').hidden) pickCamera(camActive);
   } else if (e.key === 'Escape') {
     closeCameraList();
@@ -1100,20 +1100,20 @@ $('#settings').onsubmit = async (e) => {
   e.preventDefault();
   if (saving) return;
   const f = e.target;
-  // Neue Struktur, obwohl schon importiert wurde: Bestehendes zieht nicht mit um.
+  // New structure although something was already imported: existing content doesn't move along.
   const tpl = pickedTemplate();
   if (config.imported && tplKey(config.layout, config.noEventGrouping) !== `${tpl.layout}|${tpl.grouping}`
     && !(await confirmDialog({
       text: t('Schon importierte Ordner bleiben, wo sie sind – rawflow verschiebt nichts. Neue Importe landen in der neuen Struktur. Der NAS-Abgleich sieht danach nur noch Ordner, die zur neuen Struktur passen; die alten bleiben auf dem NAS unberührt liegen.'),
       ok: t('Struktur ändern'),
     }))) return;
-  if (saving) return; // während der Nachfrage doch schon gespeichert (Strg+S)
+  if (saving) return; // already saved during the prompt after all (Ctrl+S)
   const cameras = {};
   document.querySelectorAll('#cam-rows .cam-row').forEach((row) => {
     const m = row.querySelector('.cam-model').value.trim();
     if (m) cameras[m] = row.querySelector('.cam-name').value.trim();
   });
-  $('#save').disabled = $('#discard').disabled = true; // sofort: kein zweites Speichern
+  $('#save').disabled = $('#discard').disabled = true; // immediately: no second save
   saving = true;
   dirtyWhileSaving = false;
   const done = showLoading(() => setSaveState('saving'));
@@ -1130,18 +1130,18 @@ $('#settings').onsubmit = async (e) => {
     });
     await done();
     saving = false;
-    // Andere Sprache: Die Seite kommt vom Server schon übersetzt – neu laden, zurück in die Einstellungen.
+    // Different language: the page comes from the server already translated – reload, back to the settings.
     if ((config.language || '') !== langBefore) {
       sessionStorage.setItem('rawflow-tab', 'settings');
       location.reload();
       return;
     }
-    f.archiveDir.value = config.archiveDir || ''; // der Server speichert den Pfad bereinigt
+    f.archiveDir.value = config.archiveDir || ''; // the server stores the path cleaned up
     updateNASTab();
-    // Während des Speicherns weitergetippt und dann den Tab gewechselt: verwerfen.
+    // Kept typing during the save and then switched tabs: discard.
     if (dirtyWhileSaving && $('#tab-settings').hidden) fillSettings();
     else setSaveState(dirtyWhileSaving ? 'dirty' : 'clean');
-    // Eine schon eingelesene Karte mit den neuen Einstellungen neu planen.
+    // Re-plan an already scanned card with the new settings.
     if (lastPlan) applyEvents(() => {});
   } catch (err) {
     await done();
@@ -1149,7 +1149,7 @@ $('#settings').onsubmit = async (e) => {
     setSaveState('error', t('Nicht gespeichert: {0}', err.message));
   }
 };
-// Strg+S speichert, wie in Desktop-Programmen gewohnt.
+// Ctrl+S saves, as usual in desktop programs.
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's' && !$('#tab-settings').hidden && !$('#confirm').open) {
     e.preventDefault();
@@ -1157,17 +1157,17 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// --- Laufwerke ---
-// Gefundene Karten (Laufwerke mit DCIM-Ordner) werden als Vorschläge im
-// Quellfeld angezeigt (<datalist>). Freie Eingabe bleibt möglich.
-// --- Kamerakarten ---
-let drives = []; // gefundene Karten mit Kurzinfo (Größe, Kamera, Anzahl, Zeitraum)
+// --- Drives ---
+// Found cards (drives with a DCIM folder) are shown as suggestions in the
+// source field (<datalist>). Free input remains possible.
+// --- Camera cards ---
+let drives = []; // found cards with a summary (size, camera, count, date range)
 
 const cardTitle = (d) => d.camera || d.label || t('Kamerakarte');
-// Datum auf Englisch: "Jul 13, 2024" bzw. ohne Jahr "Jul 13".
+// Date in English: "Jul 13, 2024" or without year "Jul 13".
 const enDate = (d, year = true) => new Date(`${d}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year && { year: 'numeric' }) });
-// "13.07.2024", "25.10.–06.12.2026" oder "28.12.2025–03.01.2026"
-// (englisch: "Jul 13, 2024", "Oct 25 – Dec 6, 2026", "Dec 28, 2025 – Jan 3, 2026")
+// "13.07.2024", "25.10.–06.12.2026" or "28.12.2025–03.01.2026"
+// (English: "Jul 13, 2024", "Oct 25 – Dec 6, 2026", "Dec 28, 2025 – Jan 3, 2026")
 function fmtSpan(a, b) {
   if (LANG === 'en') {
     if (a === b) return enDate(a);
@@ -1182,7 +1182,7 @@ function fmtSpan(a, b) {
 async function loadDrives() {
   drives = await api('/api/drives');
   const src = $('#source');
-  // Genau eine Karte gefunden und Feld leer oder mit einem nicht mehr vorhandenen Laufwerk → automatisch eintragen.
+  // Exactly one card found and the field empty or holding a drive that no longer exists → fill it in automatically.
   if (drives.length === 1 && (!src.value || src.dataset.auto === '1')) {
     src.value = drives[0].path;
     src.dataset.auto = '1';
@@ -1194,7 +1194,7 @@ async function loadDrives() {
   renderCardInfo();
 }
 
-// Kurzinfo zur Karte, die gerade im Quellfeld steht. Bei einem eigenen Pfad: nichts.
+// Summary of the card currently in the source field. For a custom path: nothing.
 const sameDrive = (a, b) => {
   const norm = (p) => p.trim().toLowerCase().replace(/[\\/]+$/, '');
   return norm(a) === norm(b);
@@ -1218,11 +1218,11 @@ function renderCardInfo() {
     </div>
     ${d.size ? `<div class="ci-bar" title="${t('{0} % belegt', pct)}"><span style="width:${Math.max(2, pct)}%"></span></div>` : ''}`;
 }
-// --- Quellfeld mit Kartenliste (Combobox) ---
-// Ein Eingabefeld, in das man einen Pfad tippen kann, plus eine aufklappbare Liste
-// der gefundenen Karten. Eine native <datalist> filtert nach dem Feldinhalt und
-// zeigt deshalb nur die Karte, die schon drinsteht – darum eine eigene Liste.
-let comboActive = -1; // markierter Eintrag (Pfeiltasten)
+// --- Source field with card list (combobox) ---
+// An input field where you can type a path, plus a drop-down list
+// of the found cards. A native <datalist> filters by the field content and
+// therefore only shows the card that's already in it – hence a custom list.
+let comboActive = -1; // highlighted entry (arrow keys)
 
 function openSourceList() {
   const list = $('#source-list');
@@ -1257,7 +1257,7 @@ function chooseDrive(i) {
 
 $('#source').oninput = (e) => { delete e.target.dataset.auto; closeSourceList(); renderCardInfo(); };
 $('#source-toggle').onclick = () => { if ($('#source-list').hidden) openSourceList(); else closeSourceList(); $('#source').focus(); };
-// mousedown statt click: sonst verliert das Feld vorher den Fokus und die Liste ist schon zu.
+// mousedown instead of click: otherwise the field loses focus first and the list is already closed.
 $('#source-list').addEventListener('mousedown', (e) => {
   e.preventDefault();
   const li = e.target.closest('li[data-i]');
@@ -1285,10 +1285,10 @@ $('#source').addEventListener('keydown', (e) => {
     closeSourceList();
   }
 });
-// ↻: Karten neu suchen und eine schon eingelesene Karte gleich neu einlesen –
-// mit NAS-Abgleich, wenn der an ist. Eingetragene Events bleiben.
-// Nicht, solange ein Import von der Karte kopiert, und nicht, wenn die Karte
-// inzwischen gezogen ist (dann bleibt der Hinweis von loadDrives stehen).
+// ↻: search for cards again and rescan an already scanned card right away –
+// with NAS sync if it's on. Entered events stay.
+// Not while an import is copying from the card, and not if the card
+// has been removed in the meantime (then loadDrives' notice stays).
 $('#refresh-drives').onclick = async () => {
   const src = $('#source').value.trim();
   const wasCard = drives.some((d) => sameDrive(d.path, src));
@@ -1304,28 +1304,28 @@ $('#refresh-drives').onclick = async () => {
   if (lastPlan && src && src === $('#source').value.trim() && !importing && !gone) scanCard(true, true);
 };
 
-// --- Vorschau als Explorer-Baum ---
-// Der Baum zeigt genau die Ordner, die beim Import entstehen. Die Einheit, die man
-// verschiebt, ist ein Aufnahmetag. events (Datum → Eventname) ist der einzige Zustand,
-// der an den Server geht; der Server rechnet daraus die Ordner, wir zeichnen sie nur.
+// --- Preview as an Explorer tree ---
+// The tree shows exactly the folders the import creates. The unit you
+// move is a shooting day. events (date → event name) is the only state
+// sent to the server; the server computes the folders from it, we only draw them.
 let lastPlan = null;
-const selected = new Set();   // ausgewählte Tage (YYYY-MM-DD)
-const collapsed = new Set();  // von Hand eingeklappte Ordner (Pfad)
-const expanded = new Set();   // von Hand aufgeklappte, komplett importierte Ordner
+const selected = new Set();   // selected days (YYYY-MM-DD)
+const collapsed = new Set();  // folders collapsed by hand (path)
+const expanded = new Set();   // fully imported folders expanded by hand
 
-// Komplett importierte Event-/Monatsordner sind standardmäßig zu – so sieht man
-// auf einen Blick, was neu ist. Jahres- und Kameraordner bleiben offen.
+// Fully imported event/month folders are collapsed by default – so you see
+// at a glance what's new. Year and camera folders stay open.
 const startsClosed = (node) => node.leaf && node.files > 0 && node.fresh === 0;
 const isOpenNode = (node) => (startsClosed(node) ? expanded.has(node.path) : !collapsed.has(node.path));
 function toggleNode(node) {
   if (startsClosed(node)) toggle(expanded, node.path); else toggle(collapsed, node.path);
 }
-const openDays = new Set();   // aufgeklappte Tage (Dateiliste sichtbar)
-let visibleDays = [];         // Reihenfolge der Tage im Baum, für Shift-Klick
-let anchor = null;            // letzter angeklickter Tag, für Shift-Klick
+const openDays = new Set();   // expanded days (file list visible)
+let visibleDays = [];         // order of the days in the tree, for Shift-click
+let anchor = null;            // last clicked day, for Shift-click
 
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-// "Sa, 13.07.2024" bzw. "Sat, Jul 13, 2024"
+// "Sa, 13.07.2024" or "Sat, Jul 13, 2024"
 function fmtDay(d) {
   const [y, m, dd] = d.split('-');
   const date = new Date(+y, +m - 1, +dd);
@@ -1343,8 +1343,8 @@ function showError(id, msg) {
   el.hidden = !msg;
 }
 
-// Änderungen an events erst lokal ausprobieren; lehnt der Server ab
-// (z. B. Event über Jahresgrenze), wird der alte Stand wiederhergestellt.
+// Try changes to events locally first; if the server rejects them
+// (e.g. an event across a year boundary), the old state is restored.
 async function applyEvents(change) {
   const backup = { ...events };
   change();
@@ -1358,30 +1358,30 @@ async function applyEvents(change) {
   }
 }
 
-// Tage, an denen nur früher importierte, gelöschte Fotos liegen (und die nicht
-// erneut importiert werden). Die sind für Events und Überspringen tabu: Es wird ja
-// nichts importiert. Erst "Gelöschte erneut importieren" macht sie wieder zu normalen Tagen.
+// Days that only hold previously imported, deleted photos (and that aren't
+// re-imported). They're off-limits for events and skipping: nothing is
+// imported after all. Only "Gelöschte erneut importieren" makes them normal days again.
 function goneOnly(date) {
   const files = lastPlan.items.filter((i) => i.date === date);
   return files.some((i) => i.status === 'gelöscht') && !files.some((i) => willCopy(i) || i.status === 'übersprungen');
 }
 const hasGone = (date) => lastPlan.items.some((i) => i.date === date && (i.status === 'gelöscht' || i.reimport));
-// Noch etwas Gelöschtes übrig, das nicht erneut importiert wird?
+// Anything deleted left that isn't being re-imported?
 const stillGone = (date) => lastPlan.items.some((i) => i.date === date && i.status === 'gelöscht');
 
-// Tage, die nach dem Zurücknehmen wieder nur Gelöschtes haben, gehören in kein Event.
+// Days that only have deleted items again after undoing don't belong in any event.
 async function dropGoneEvents(days) {
   const stale = days.filter((d) => events[d] && goneOnly(d));
   if (stale.length) await applyEvents(() => stale.forEach((d) => { delete events[d]; }));
 }
 
-// Kachel-Button: ein Foto (RAW + JPG gemeinsam) erneut importieren oder das zurücknehmen.
+// Tile button: re-import one photo (RAW + JPG together) or undo that.
 async function toggleReimport(g) {
   const date = g.files[0].date;
   const srcs = g.files.map((f) => f.src);
   if (g.files.some((f) => f.reimport)) {
     if (restored.has(date)) {
-      // Der ganze Tag war gewählt: in Einzelwahl umwandeln, damit nur dieses Foto rausfällt.
+      // The whole day was selected: convert to individual selection so only this photo drops out.
       restored.delete(date);
       lastPlan.items.filter((i) => i.date === date && i.reimport).forEach((i) => restoredFiles.add(i.src));
     }
@@ -1409,7 +1409,7 @@ function renameEvent(oldName, newName) {
   });
 }
 
-// Aus den flachen Dateien einen Baum bauen: Ordner → Unterordner → Tage → Dateien.
+// Build a tree from the flat files: folder → subfolder → days → files.
 function buildTree(plan) {
   const mk = (name, path) => ({
     name, path, children: new Map(), days: new Map(),
@@ -1425,8 +1425,8 @@ function buildTree(plan) {
   };
   const root = mk(plan.root, '');
   (plan.items || []).forEach((it, idx) => {
-    it.idx = idx; // Nummer der Datei im Scan, für die Vorschaubild-Adresse
-    // gelöscht = schon einmal importiert, zählt also nicht als neu
+    it.idx = idx; // index of the file in the scan, for the thumbnail URL
+    // deleted = already imported once, so it doesn't count as new
     const isNew = it.status !== 'vorhanden' && it.status !== 'gelöscht';
     let node = root;
     for (const part of it.folder.split(/[\\/]/).filter((p) => p && p !== '.')) {
@@ -1444,20 +1444,20 @@ function buildTree(plan) {
     if (isNew) { day.fresh++; day.bytes += it.size; }
     if (it.status === 'gelöscht') day.gone++;
   });
-  // Event-Ordner, die schon im Arbeitsordner (oder nur auf dem NAS) liegen: auch
-  // ohne neue Dateien zeigen, damit man Tage hineinziehen kann.
+  // Event folders already in the working folder (or only on the NAS): show them
+  // even without new files, so days can be dragged into them.
   for (const ex of plan.existing || []) {
     const node = nodeAt(ex.folder);
     node.leaf = true;
-    node.exists = !ex.nas; // nur auf dem NAS: wird lokal erst angelegt
+    node.exists = !ex.nas; // only on the NAS: gets created locally later
     node.existing = ex;
     if (!node.event) node.event = ex.event;
   }
   return root;
 }
 
-// Zeitraum kompakt: "13.07.", "13.–16.07.", "28.07.–03.08."
-// (englisch: "Jul 13", "Jul 13–16", "Jul 28 – Aug 3")
+// Compact date range: "13.07.", "13.–16.07.", "28.07.–03.08."
+// (English: "Jul 13", "Jul 13–16", "Jul 28 – Aug 3")
 function fmtRange(a, b) {
   const [ay, am, ad] = a.split('-');
   const [by, bm, bd] = b.split('-');
@@ -1471,11 +1471,11 @@ function fmtRange(a, b) {
   return `${ad}.${am}.–${bd}.${bm}.`;
 }
 
-// Zeitraum eines Event-Ordners: bisherige Fotos plus die Tage von der Karte,
-// ohne übersprungene (außer es sind alle übersprungen).
+// Date range of an event folder: existing photos plus the days from the card,
+// without skipped ones (unless all of them are skipped).
 function eventRange(node) {
   const all = [...node.days.keys()];
-  // Tage, deren Fotos alle gelöscht sind, gehören diesmal nicht zum Zeitraum.
+  // Days whose photos are all deleted don't belong to the range this time.
   const kept = all.filter((d) => !skipped.has(d) && node.days.get(d).files.some((f) => f.status !== 'gelöscht'));
   const dates = kept.length ? kept : all;
   if (node.existing?.first) dates.push(node.existing.first, node.existing.last);
@@ -1495,23 +1495,23 @@ function row(cls, depth, html) {
   return el;
 }
 
-// Wohin dürfen die gezogenen Tage? Ein Tag kann in jedes Event seines Jahres,
-// aber nicht in einen fremden Monats- oder Tagesordner – dort landet er nie.
-//   Event-Ordner            → gleiches Jahr
-//   Monatsordner "2024-07"  → nur Tage aus diesem Monat, die gerade in einem Event stecken
-//   Tagesordner             → nur genau dieser Tag
+// Where may the dragged days go? A day can go into any event of its year,
+// but not into another month or day folder – it never ends up there.
+//   Event folder            → same year
+//   Month folder "2024-07"  → only days from this month that are currently in an event
+//   Day folder              → only exactly this day
 function canDrop(node, dates) {
   if (!node?.leaf || !dates.length) return false;
   const name = node.name;
   if (node.event) return dates.every((d) => d.slice(0, 4) === name.slice(0, 4));
-  // Zurück in den eigenen Monat/Tag ergibt nur Sinn, wenn ein Tag gerade in einem Event steckt.
+  // Back into its own month/day only makes sense if a day is currently in an event.
   const back = dates.some((d) => events[d]);
   if (/^\d{4}-\d{2}$/.test(name)) return back && dates.every((d) => d.startsWith(name));
   if (/^\d{4}-\d{2}-\d{2}$/.test(name)) return back && dates.every((d) => d === name);
   return false;
 }
 
-// Während des Ziehens: erlaubte Ziele hervorheben, alle anderen ausgrauen.
+// While dragging: highlight allowed targets, grey out all others.
 let dragDates = [];
 function markDropTargets(dates) {
   dragDates = dates;
@@ -1528,12 +1528,12 @@ function clearDropTargets() {
   for (const el of $('#tree').querySelectorAll('.drop-ok, .drop-no, .drop')) el.classList.remove('drop-ok', 'drop-no', 'drop');
 }
 
-// Ablage auf einem Ordner (oder einem Tag darin) verschiebt die gezogenen Tage dorthin.
-// Event-Ordner → Tage bekommen dieses Event. Eigener Monatsordner → Tage verlieren ihr Event.
+// Dropping on a folder (or a day inside it) moves the dragged days there.
+// Event folder → days get this event. Own month folder → days lose their event.
 function dropTarget(el, node) {
   el.dropNode = node;
   el.addEventListener('dragover', (e) => {
-    if (!canDrop(node, dragDates)) return; // ohne preventDefault zeigt der Browser "nicht erlaubt"
+    if (!canDrop(node, dragDates)) return; // without preventDefault the browser shows "not allowed"
     e.preventDefault();
     el.classList.add('drop');
   });
@@ -1554,16 +1554,16 @@ function toggle(set, key) {
 function folderRow(node, depth) {
   const isOpen = isOpenNode(node);
   const hasContent = node.children.size > 0 || node.days.size > 0;
-  const onlyExisting = node.existing && node.files === 0; // bestehendes Event ohne neue Dateien
-  // Bestehende Ordner werden nie umbenannt (Lightroom!) – auch nicht die vom NAS,
-  // sonst passt der Pfad beim Sync nicht mehr.
+  const onlyExisting = node.existing && node.files === 0; // existing event without new files
+  // Existing folders are never renamed (Lightroom!) – not even those from the NAS,
+  // otherwise the path no longer matches during sync.
   const canRename = node.event && !node.exists && !node.existing;
   const onNAS = node.existing?.nas;
   const meta = [];
   if (node.event) meta.push(eventRange(node));
   if (onlyExisting) meta.push(`${onNAS ? t('auf dem NAS') : t('vorhanden')} · ${plural(node.existing.files, 'Datei', 'Dateien')}`);
   const c = countNode(node);
-  // Immer dasselbe Muster: "8 Tage · 220 Fotos", dazu der Status. Neue zeigt das grüne Schild.
+  // Always the same pattern: "8 Tage · 220 Fotos", plus the status. The green badge shows new ones.
   if (!onlyExisting) meta.push(summaryLabel(c));
   if (node.existing && !onlyExisting && c.fresh) {
     const was = plural(node.existing.files, 'Datei', 'Dateien');
@@ -1572,8 +1572,8 @@ function folderRow(node, depth) {
   const title = canRename ? t('Doppelklick zum Umbenennen')
     : onNAS ? t('Liegt nur auf dem NAS – Tage hierher ziehen: Der Ordner wird lokal unter demselben Pfad angelegt, so passt er beim Sync')
     : node.existing ? t('Vorhandener Ordner – Tage hierher ziehen, um Fotos nachzulegen') : '';
-  const allSkipped = !c.fresh && c.skip > 0; // Ordner entsteht diesmal nicht → abgeblendet
-  const nothingNew = !c.fresh && (c.skip > 0 || c.gone > 0); // dann auch kein „neuer Ordner“
+  const allSkipped = !c.fresh && c.skip > 0; // folder isn't created this time → dimmed
+  const nothingNew = !c.fresh && (c.skip > 0 || c.gone > 0); // then no "new folder" either
   const el = row(`folder${node.event ? ' event' : ''}${node.fresh ? '' : ' done'}${allSkipped ? ' skipped' : ''}${onlyExisting ? ' existing' : ''}`, depth, `
     <span class="chev">${hasContent ? (isOpen ? '▾' : '▸') : ''}</span>${ICON_FOLDER}
     <span class="label" ${title ? `title="${title}"` : ''}>${esc(node.name)}</span>
@@ -1600,26 +1600,26 @@ function folderRow(node, depth) {
   return el;
 }
 
-// Wird diese Datei beim Import kopiert?
+// Will this file be copied during import?
 const willCopy = (f) => f.status === 'neu' || f.status === 'konflikt';
 
-// Die Aufnahmen eines Tages, nach Namen sortiert.
+// A day's shots, sorted by name.
 const dayShots = (day) => groupShots(day.files, (f) => f.name);
 
-// Fotos zählen statt Dateien: RAW + JPG desselben Bildes ist ein Foto.
+// Count photos instead of files: RAW + JPG of the same image is one photo.
 function countDay(day) {
   const groups = dayShots(day);
   const videos = groups.filter((g) => g.video).length;
   const fresh = groups.filter((g) => g.files.some(willCopy)).length;
   const skip = groups.filter((g) => g.files.some((f) => f.status === 'übersprungen')).length;
   const gone = groups.filter((g) => g.files.some((f) => f.status === 'gelöscht')).length;
-  const again = groups.filter((g) => g.files.some((f) => f.reimport)).length; // werden erneut importiert
+  const again = groups.filter((g) => g.files.some((f) => f.reimport)).length; // will be re-imported
   return { photos: groups.length - videos, videos, fresh, skip, gone, again, files: day.files.length };
 }
 
-// Dasselbe für einen Ordner samt Unterordnern.
-// Tage werden als Menge gezählt: Ein Tag, der in zwei Ordnern liegt (z. B. teils im
-// Monat, teils in einem Event), zählt in der Summe nur einmal.
+// The same for a folder including subfolders.
+// Days are counted as a set: a day that lies in two folders (e.g. partly in the
+// month, partly in an event) only counts once in the total.
 function countNode(node) {
   const c = { photos: 0, videos: 0, fresh: 0, skip: 0, gone: 0, files: 0, dates: new Set() };
   const add = (x) => { c.photos += x.photos; c.videos += x.videos; c.fresh += x.fresh; c.skip += x.skip; c.gone += x.gone; c.files += x.files; };
@@ -1629,10 +1629,10 @@ function countNode(node) {
   return c;
 }
 
-// "8 Tage · 220 Fotos · 2 Videos" plus Status – gleiches Muster für Ordner und Kamera.
+// "8 Tage · 220 Fotos · 2 Videos" plus status – same pattern for folder and camera.
 function summaryLabel(c) {
   let status = c.fresh ? (c.skip ? ' · ' + t('{0} übersprungen', fmtNum(c.skip)) : '') : ' · ' + (c.skip ? t('übersprungen') : t('bereits importiert'));
-  // orange hervorgehoben, damit man gelöschte Fotos beim Durchsehen findet
+  // highlighted in orange so deleted photos can be found while browsing
   if (c.gone) status += ` · <span class="gone-count">${t('{0} gelöscht', fmtNum(c.gone))}</span>`;
   return `${plural(c.days, 'Tag', 'Tage')} · ${countLabel(c)}${status}`;
 }
@@ -1645,7 +1645,7 @@ function countLabel(c) {
   return parts.join(' · ');
 }
 
-// Auffällige Markierung für alles, was noch nicht importiert ist.
+// Prominent marker for everything not yet imported.
 function newBadge(c) {
   if (!c.fresh) return '';
   const all = c.fresh === c.photos + c.videos;
@@ -1654,11 +1654,11 @@ function newBadge(c) {
 
 function dayRow(day, depth) {
   const isOpen = openDays.has(day.key);
-  // Schon komplett importierte Tage sind nur zur Orientierung da: nicht
-  // auswählbar, nicht aufklappbar, kein Ziel. Umsortieren geht nur in Lightroom
-  // (sonst findet der Katalog die Fotos nicht mehr).
+  // Already fully imported days are only there for orientation: not
+  // selectable, not expandable, not a target. Rearranging only works in Lightroom
+  // (otherwise the catalog can't find the photos anymore).
   if (!day.fresh && !day.gone) {
-    // Ansehen ja, anfassen nein: Nur der Pfeil reagiert (Vorschaubilder zeigen).
+    // Look, don't touch: only the arrow reacts (shows thumbnails).
     const el = row('day done locked', depth, `
       <span class="chev" title="${t('Fotos ansehen')}">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
       <span class="label">${fmtDay(day.date)}</span>
@@ -1669,22 +1669,22 @@ function dayRow(day, depth) {
   visibleDays.push(day.date);
   const c = countDay(day);
   const skip = skipped.has(day.date);
-  const allGone = !c.fresh && c.gone > 0; // nur gelöschte Fotos: wirkt wie importiert, bleibt aber wählbar
+  const allGone = !c.fresh && c.gone > 0; // only deleted photos: looks imported, but stays selectable
   const badges = skip ? `<span class="badge skip" title="${t('Wird diesmal nicht importiert und bleibt auf der Karte')}">${t('übersprungen')}</span>`
     : (c.again ? `<span class="badge outline" title="${t('Früher importiert und lokal gelöscht – wird nochmal kopiert')}">${c.again === c.photos + c.videos ? t('wird erneut importiert') : t('{0} erneut', fmtNum(c.again))}</span>` : '')
-      + newBadge({ ...c, fresh: c.fresh - c.again }) // erneut importierte zählen nicht doppelt als „neu“
+      + newBadge({ ...c, fresh: c.fresh - c.again }) // re-imported ones don't count twice as "new"
       + (c.gone ? `<span class="badge gone" title="${t('Schon einmal importiert und lokal gelöscht – wird nicht nochmal kopiert')}">${t('{0} gelöscht', fmtNum(c.gone))}</span>` : '');
   const el = row(`day fresh${skip ? ' skipped' : ''}${allGone ? ' gone' : ''}${selected.has(day.date) ? ' sel' : ''}${cursor === day.date ? ' cursor' : ''}`, depth, `
     <span class="chev" title="${t('Fotos ansehen')}">${isOpen ? '▾' : '▸'}</span>${ICON_DAY}
     <span class="label">${fmtDay(day.date)}</span>
     ${badges}
     <span class="meta num">${countLabel(c)}${day.bytes ? ` · ${fmtBytes(day.bytes)}` : ''}${allGone && c.gone < c.photos + c.videos ? ' · ' + t('bereits importiert') : ''}</span>`);
-  el.draggable = !allGone; // gelöschte Tage erst nach "erneut importieren" in ein Event ziehen
+  el.draggable = !allGone; // deleted days can only be dragged into an event after "erneut importieren"
   el.dataset.date = day.date;
-  // Shift-Klick soll nur den Bereich wählen, nie Text markieren oder einen Drag starten.
+  // Shift-click should only select the range, never select text or start a drag.
   el.addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
   el.querySelector('.chev').onclick = (e) => { e.stopPropagation(); toggle(openDays, day.key); };
-  // Auswahl wie im Explorer: Klick = nur dieser, Strg = umschalten, Shift = Bereich.
+  // Selection like in Explorer: click = only this one, Ctrl = toggle, Shift = range.
   el.onclick = (e) => {
     cursor = day.date;
     if (e.shiftKey && anchor) {
@@ -1698,18 +1698,18 @@ function dayRow(day, depth) {
     } else {
       const only = selected.size === 1 && selected.has(day.date);
       selected.clear();
-      if (!only) selected.add(day.date); // nochmal klicken hebt die Auswahl auf
+      if (!only) selected.add(day.date); // clicking again clears the selection
       anchor = day.date;
     }
     showError('#sel-error', '');
     renderPlan(lastPlan);
   };
   el.addEventListener('dragstart', (e) => {
-    // Ein nicht ausgewählter Tag wird allein gezogen, sonst die ganze Auswahl.
+    // A day that isn't selected is dragged alone, otherwise the whole selection.
     if (!selected.has(day.date)) { selected.clear(); selected.add(day.date); anchor = day.date; }
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', JSON.stringify([...selected]));
-    // erst im nächsten Frame markieren, sonst übernimmt das Drag-Bild die Ausgrauung
+    // only mark in the next frame, otherwise the drag image picks up the greying
     requestAnimationFrame(() => markDropTargets([...selected]));
   });
   el.addEventListener('dragend', clearDropTargets);
@@ -1717,13 +1717,13 @@ function dayRow(day, depth) {
   return el;
 }
 
-// --- Kacheln (Import, Sync und Löschen sehen gleich aus) ---
-// groupShots: RAW + JPG mit gleichem Namen im selben Unterordner sind dasselbe
-// Foto → eine Kachel ("DSCF1234 · RAF+JPG"); Videos bleiben eigene Kacheln.
-// Sortiert nach Namen, also in Aufnahmereihenfolge – Videos stehen zwischen den
-// Fotos, egal in welchem Unterordner sie liegen. pathOf liefert den Pfad (oder
-// nur den Namen) einer Datei, relativ zum Eventordner. Jede Aufnahme:
-// { base, dir, exts, files, img (Datei fürs Vorschaubild: JPG vor RAW), video }.
+// --- Tiles (import, sync and delete look the same) ---
+// groupShots: RAW + JPG with the same name in the same subfolder are the same
+// photo → one tile ("DSCF1234 · RAF+JPG"); videos stay separate tiles.
+// Sorted by name, i.e. in shooting order – videos sit between the
+// photos, regardless of which subfolder they're in. pathOf returns the path (or
+// just the name) of a file, relative to the event folder. Each shot:
+// { base, dir, exts, files, img (file for the thumbnail: JPG before RAW), video }.
 function groupShots(files, pathOf) {
   const shots = new Map();
   for (const f of files) {
@@ -1738,27 +1738,27 @@ function groupShots(files, pathOf) {
     g.files.push(f);
     g.exts.push(name.slice(dot + 1).toUpperCase());
   }
-  const odd = (g) => g.dir.toLowerCase() !== homeDir(false); // gleicher Name: der Fotoordner zuerst, dann z. B. Export
+  const odd = (g) => g.dir.toLowerCase() !== homeDir(false); // same name: the photo folder first, then e.g. Export
   return [...shots.values()].sort((a, b) => a.base.localeCompare(b.base) || odd(a) - odd(b)).map((g) => ({
     ...g,
     exts: g.exts.join('+'),
-    // Begleitdateien (XMP, AAE …) haben kein Bild – nur JPG oder RAW taugen. HEIF
-    // zählt zwar als "jpeg", sein Vorschaubild kann rawflow aber nicht lesen: zuletzt.
+    // Sidecar files (XMP, AAE …) have no image – only JPG or RAW will do. HEIF
+    // does count as "jpeg", but rawflow can't read its thumbnail: last.
     img: g.files.find((f) => f.kind === 'jpeg' && /\.jpe?g$/i.test(pathOf(f)))
       || g.files.find((f) => f.kind === 'raw') || g.files.find((f) => f.kind === 'jpeg'),
     video: g.files.some((f) => f.kind === 'video'),
   }));
 }
 
-// homeDir: wohin rawflow Fotos bzw. Videos eines Events legt (klein geschrieben).
-// Leer eingestellt = direkt in den Eventordner bzw. zu den Fotos.
+// homeDir: where rawflow puts an event's photos or videos (lowercase).
+// Set to empty = directly into the event folder or alongside the photos.
 function homeDir(video) {
   const photo = (config?.photoFolder ?? 'RAW').toLowerCase();
   return video ? (config?.videoFolder ?? 'Video').toLowerCase() || photo : photo;
 }
 
-// tileHTML: eine Kachel. url: Adresse des Vorschaubilds (der Server dreht es
-// schon aufrecht). before/after: fertiges HTML (Häkchen, Schilder, Unterzeile).
+// tileHTML: one tile. url: address of the thumbnail (the server already
+// rotates it upright). before/after: ready-made HTML (checkbox, badges, subline).
 function tileHTML(g, url, { tag = 'figure', cls = '', title = '', before = '', after = '' } = {}) {
   const thumb = url ? `<img loading="lazy" decoding="async" alt="" src="${esc(url)}">` : g.video ? ICON_VIDEO : '';
   return `<${tag} class="tile${cls}" title="${esc(title)}">${before}
@@ -1766,8 +1766,8 @@ function tileHTML(g, url, { tag = 'figure', cls = '', title = '', before = '', a
     <figcaption><span class="mono">${esc(g.base)}</span><span class="ext">${esc(g.exts)}</span></figcaption>${after}</${tag}>`;
 }
 
-// fixThumbs: Ohne eingebettetes Vorschaubild ein neutrales Feld statt kaputtem
-// Bild; Hochformat ganz zeigen statt auf 3:2 beschneiden.
+// fixThumbs: without an embedded thumbnail, a neutral box instead of a broken
+// image; show portrait images in full instead of cropping to 3:2.
 function fixThumbs(root) {
   root.querySelectorAll('.thumb img').forEach((img) => {
     img.addEventListener('error', () => {
@@ -1781,7 +1781,7 @@ function fixThumbs(root) {
 const ICON_VIDEO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16 10.5l5-3v9l-5-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
 function tile(g, showStatus) {
-  const done = !g.files.some(willCopy); // schon importiert oder übersprungen
+  const done = !g.files.some(willCopy); // already imported or skipped
   const conflict = g.files.some((f) => f.status === 'konflikt');
   const gone = g.files.some((f) => f.status === 'gelöscht');
   const again = g.files.some((f) => f.reimport);
@@ -1789,7 +1789,7 @@ function tile(g, showStatus) {
   const edited = g.files.some((f) => f.edited);
   const tpl = document.createElement('template');
   tpl.innerHTML = tileHTML(g, g.img && `/api/thumb?scan=${lastPlan.scanId}&i=${g.img.idx}`, {
-    // gelöscht: nur Bild und Name abgeblendet, das Schild bleibt kräftig (siehe CSS)
+    // deleted: only image and name dimmed, the badge stays strong (see CSS)
     cls: gone ? ' gone' : again ? ' new' : showStatus ? (done ? ' old' : ' new') : '',
     title: g.files.map((f) => `${f.name} · ${fmtBytes(f.size)}`).join('\n'),
     after: `
@@ -1811,8 +1811,8 @@ function thumbsRow(day, depth) {
   const box = document.createElement('div');
   box.className = 'thumbs';
   box.style.paddingLeft = `${depth * 24 + 8 + 20}px`;
-  // In gemischten Tagen markieren, was schon da ist; bei alten Tagen ist eh alles vorhanden.
-  // Gelöschte Kacheln sind immer markiert (eigene Klasse), die übrigen bleiben dann normal.
+  // In mixed days mark what's already there; on old days everything is present anyway.
+  // Deleted tiles are always marked (own class), the rest then stay normal.
   const mixed = day.fresh > 0 && day.fresh < day.files.length;
   for (const g of dayShots(day)) box.append(tile(g, mixed));
   return box;
@@ -1832,7 +1832,7 @@ function renderInner(node, depth, box) {
   }
 }
 
-// Oberste Ebene (meist die Kamera) als zuklappbarer Bereich: "E:\Fotos \ Fujifilm X-T2".
+// Top level (usually the camera) as a collapsible section: "E:\Fotos \ Fujifilm X-T2".
 function renderSection(root, top, box) {
   const isOpen = !collapsed.has(top.path);
   const head = document.createElement('div');
@@ -1851,22 +1851,22 @@ function updateSelbar() {
   $('#sel-hint').hidden = n > 0;
   $('#sel-actions').hidden = n === 0;
   if (!n) return;
-  $('#sel-count').textContent = plural(n, 'Tag', 'Tage'); // "ausgewählt" ergibt sich aus der Leiste
+  $('#sel-count').textContent = plural(n, 'Tag', 'Tage'); // "ausgewählt" follows from the bar
   $('#remove-event').disabled = ![...selected].some((d) => events[d]);
-  // Nur gelöschte Tage ausgewählt: Events und Überspringen ergeben keinen Sinn.
+  // Only deleted days selected: events and skipping make no sense.
   const onlyGone = [...selected].every(goneOnly);
-  $('#toggle-skip').disabled = onlyGone; // ausgegraut: gelöschte Fotos werden eh nicht importiert
+  $('#toggle-skip').disabled = onlyGone; // greyed out: deleted photos aren't imported anyway
   for (const id of ['#event-name', '#make-event', '#remove-event']) {
     $(id).disabled = onlyGone || (id === '#remove-event' && ![...selected].some((d) => events[d]));
     $(id).title = onlyGone ? t('Gelöschte Fotos erst erneut importieren, dann in ein Event packen') : '';
   }
   $('#toggle-skip').title = onlyGone ? t('Gelöschte Fotos werden ohnehin nicht importiert') : t('Diese Tage diesmal nicht importieren');
   $('#toggle-skip').textContent = [...selected].every((d) => skipped.has(d)) ? t('Wieder aufnehmen') : t('Überspringen');
-  // Zurückholen gibt es nur, wenn bei den ausgewählten Tagen etwas Gelöschtes dabei ist.
+  // Bringing back only exists if the selected days include something deleted.
   const goneDays = [...selected].filter(hasGone);
   $('#toggle-restore').hidden = goneDays.length === 0;
   $('#toggle-restore').textContent = goneDays.length && !goneDays.some(stillGone) ? t('Nicht erneut importieren') : t('Gelöschte erneut importieren');
-  // Gehören alle ausgewählten Tage schon zum selben Event, den Namen vorschlagen.
+  // If all selected days already belong to the same event, suggest its name.
   const names = new Set([...selected].map((d) => events[d] || ''));
   const input = $('#event-name');
   if (document.activeElement !== input) input.value = names.size === 1 ? [...names][0] : '';
@@ -1879,18 +1879,18 @@ $('#sel-actions').onsubmit = (e) => {
   assign([...selected], name).then(() => { if ($('#sel-error').hidden) selected.clear(); renderPlan(lastPlan); });
 };
 $('#remove-event').onclick = () => assign([...selected], '');
-// Überspringen schaltet um: Sind alle ausgewählten Tage schon übersprungen, kommen sie zurück.
+// Skip toggles: if all selected days are already skipped, they come back.
 $('#toggle-skip').onclick = () => {
   const back = [...selected].every((d) => skipped.has(d));
   for (const d of [...selected].filter((x) => !goneOnly(x))) if (back) skipped.delete(d); else skipped.add(d);
   selected.clear();
   applyEvents(() => {});
 };
-// "Erneut importieren" schaltet ebenso um – für alle ausgewählten Tage mit gelöschten Fotos.
-// Beim Zurücknehmen fliegen reine Gelöscht-Tage auch aus ihrem Event (sie werden ja nicht importiert).
+// "Erneut importieren" toggles likewise – for all selected days with deleted photos.
+// When undoing, days with only deleted items also drop out of their event (they aren't imported after all).
 $('#toggle-restore').onclick = async () => {
   const days = [...selected].filter(hasGone);
-  // Ist bei allen Tagen schon alles Gelöschte gewählt, nimmt der Klick es zurück (auch Einzelwahl).
+  // If everything deleted is already chosen on all days, the click undoes it (individual selection too).
   const back = !days.some(stillGone);
   for (const d of days) {
     if (!back) { restored.add(d); continue; }
@@ -1908,9 +1908,9 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Tastatur im Baum (wenn er den Fokus hat):
-// ↑/↓ = Tag wechseln, Shift+↑/↓ = Auswahl erweitern, Leertaste = Tag an/abwählen,
-// Strg+A = alle Tage, Enter = Eventname eingeben.
+// Keyboard in the tree (when it has focus):
+// ↑/↓ = change day, Shift+↑/↓ = extend selection, Space = toggle day,
+// Ctrl+A = all days, Enter = enter event name.
 let cursor = null;
 $('#tree').addEventListener('keydown', (e) => {
   if (e.target !== $('#tree') || !visibleDays.length) return;
@@ -1966,14 +1966,14 @@ function updateSummary(plan) {
   $('#start').disabled = nothing || !!unknown;
 }
 
-// Kameras auf der Karte, die noch nicht unter "Deine Kameras" stehen: Mit einem
-// Klick hinzufügen. Bis dahin importiert rawflow nichts (der Server prüft das auch).
+// Cameras on the card not yet listed under "Deine Kameras": add with one
+// click. Until then rawflow imports nothing (the server checks that too).
 let unknownKey = '';
 function renderUnknownCameras(plan) {
   const list = plan.unknownCameras || [];
   const box = $('#unknown-cams');
-  // renderPlan läuft bei jedem Klick im Baum – neu aufbauen nur, wenn sich etwas
-  // geändert hat, sonst gingen ein angepasster Ordnername und der Fokus verloren.
+  // renderPlan runs on every click in the tree – rebuild only if something
+  // changed, otherwise an edited folder name and the focus would be lost.
   const key = JSON.stringify(list);
   if (key === unknownKey) return;
   unknownKey = key;
@@ -1994,8 +1994,8 @@ async function addCardCamera(model, name) {
   try {
     name = name || model;
     config = await api('/api/config', { ...config, cameras: { ...config.cameras, [model]: name } });
-    // Nur die Zeile in den Einstellungen ergänzen – loadConfig würde dort
-    // ungespeicherte Eingaben verwerfen.
+    // Only add the line in the settings – loadConfig would discard
+    // unsaved input there.
     const clean = $('#save').disabled;
     const row = [...document.querySelectorAll('#cam-rows .cam-row')].find((r) => r.querySelector('.cam-model').value === model);
     if (row) row.querySelector('.cam-name').value = name; else cameraRow(model, name);
@@ -2004,9 +2004,9 @@ async function addCardCamera(model, name) {
   } catch (err) { showError('#sum-error', err.message); }
 }
 
-// renderNASLine zeigt über der Zusammenfassung, mit welchem NAS-Ordner
-// abgeglichen wird – oder warum das NAS beim Einlesen nicht erreichbar war. Der
-// Server merkt sich das bis zum nächsten Einlesen. NAS-Abgleich aus: keine Zeile.
+// renderNASLine shows above the summary which NAS folder
+// is synced with – or why the NAS wasn't reachable during the scan. The
+// server remembers that until the next scan. NAS sync off: no line.
 function renderNASLine(plan) {
   const line = $('#nas-line');
   line.hidden = !plan.nasError && !plan.nasDir;
@@ -2020,28 +2020,28 @@ function renderNASLine(plan) {
     $('#nas-line-more').textContent = onlyNAS
       ? tn(onlyNAS, '{0} Event-Ordner liegt nur auf dem NAS und steht als Ziel bereit.', '{0} Event-Ordner liegen nur auf dem NAS und stehen als Ziel bereit.')
       : t('Hierhin wird später synchronisiert.');
-    line.title = $('#nas-line-more').textContent; // falls die Zeile abgeschnitten ist
+    line.title = $('#nas-line-more').textContent; // in case the line is truncated
     return;
   }
   $('#nas-line-more').textContent = t('Import geht trotzdem, nur ohne Event-Ordner vom NAS.');
   // "NAS-Ordner nicht erreichbar: Q: ist nicht verbunden – Netzlaufwerk …":
-  // vorne der Grund (in Warnfarbe), hinter dem Gedankenstrich der Tipp (grau).
-  // Der Server schreibt in derselben Sprache – darum auch den Anfang übersetzen.
+  // the reason in front (in warning color), the tip after the dash (grey).
+  // The server writes in the same language – so translate the beginning too.
   const prefix = `${t('NAS-Ordner nicht erreichbar')}: `;
   const msg = plan.nasError.startsWith(prefix) ? plan.nasError.slice(prefix.length) : plan.nasError;
-  // Sichtbar bleibt nur der Grund; der Tipp dahinter steht im Tooltip.
+  // Only the reason stays visible; the tip after it is in the tooltip.
   const [why, ...tip] = msg.split(' – ');
   $('#nas-line-text').textContent = t('NAS nicht erreichbar: {0}', why.replace(/[.]$/, ''));
   $('#nas-line').title = tip.length ? tip.join(' – ').replace(/^./, (c) => c.toUpperCase()) : '';
 }
-// Neu einlesen = NAS neu lesen; nicht, solange schon eingelesen wird.
-$('#nas-retry').onclick = () => scanCard(true); // "Erneut prüfen": sofort sichtbar, dass es prüft
+// Rescan = re-read the NAS; not while a scan is already running.
+$('#nas-retry').onclick = () => scanCard(true); // "Erneut prüfen": visible right away that it's checking
 $('#settings').nasSync.addEventListener('change', (e) => {
   $('#settings').archiveDir.disabled = $('#settings').deletePreselect.disabled = !e.target.checked;
   updatePickButtons();
 });
-// "Wählen…": der Ordner-Dialog von Windows (nur Desktop-App). Der Pfad landet im
-// Feld wie getippt – gespeichert wird erst mit "Speichern".
+// "Wählen…": the Windows folder dialog (desktop app only). The path ends up in the
+// field as if typed – it's only saved with "Speichern".
 function updatePickButtons() {
   for (const b of document.querySelectorAll('.pick')) b.disabled = $('#settings')[b.dataset.field].disabled;
 }
@@ -2057,7 +2057,7 @@ for (const b of document.querySelectorAll('.pick')) {
       const { path } = await api('/api/pick-folder', { field: b.dataset.field, start: input.value.trim() });
       if (path) {
         input.value = path;
-        input.dispatchEvent(new Event('input', { bubbles: true })); // zählt als Änderung (markDirty)
+        input.dispatchEvent(new Event('input', { bubbles: true })); // counts as a change (markDirty)
       }
     } catch (err) {
       hint.textContent = err.message;
@@ -2073,7 +2073,7 @@ function renderPlan(plan) {
   renderNASLine(plan);
   renderUnknownCameras(plan);
   $('#preview').hidden = false;
-  // Nur Tage mit neuen Dateien lassen sich auswählen und verschieben.
+  // Only days with new files can be selected and moved.
   const dates = new Set((plan.items || []).filter((i) => i.status !== 'vorhanden').map((i) => i.date));
   for (const d of [...selected]) if (!dates.has(d)) selected.delete(d);
   visibleDays = [];
@@ -2088,15 +2088,15 @@ function renderPlan(plan) {
   updateSummary(plan);
 }
 
-// scanCard liest die Karte ein; immediate siehe showLoading.
-// keepChoices: übersprungene und wiederhergestellte Tage behalten (↻ – dieselbe Karte).
+// scanCard scans the card; for immediate see showLoading.
+// keepChoices: keep skipped and restored days (↻ – the same card).
 async function scanCard(immediate = false, keepChoices = false) {
   const btn = $('#scan');
   if (isBusy(btn)) return;
   setBusy(btn, true);
   const done = showLoading(() => {
     btn.disabled = true;
-    btn.classList.add('busy'); // zeigt "Lese Karte …" – gleich breit, siehe .swap
+    btn.classList.add('busy'); // shows "Lese Karte …" – same width, see .swap
     $('#scan-info').classList.remove('error');
     $('#scan-info').classList.add('loading');
     $('#scan-info').textContent = t('Metadaten werden gelesen, das kann bei vielen Dateien etwas dauern.');
@@ -2111,7 +2111,7 @@ async function scanCard(immediate = false, keepChoices = false) {
   try {
     const t0 = performance.now();
     const plan = await api('/api/scan', planBody({ source: $('#source').value.trim() }));
-    const ms = performance.now() - t0; // vor done(): die Mindestanzeigezeit zählt nicht zum Lesen
+    const ms = performance.now() - t0; // before done(): the minimum display time doesn't count toward reading
     await done();
     $('#scan-info').classList.remove('error');
     const took = ms < 1000 ? t('unter 1 s') : `${(ms / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} s`;
@@ -2140,14 +2140,14 @@ $('#scan').onclick = () => scanCard();
 
 // --- Import ---
 let timer;
-let skippedDays = 0; // für die Meldung am Ende
-let madeFolders = {}; // Eventname → Ordnername, der beim Import entsteht
-let samples = []; // [Zeit, Bytes] der letzten Sekunden – daraus die Restzeit
+let skippedDays = 0; // for the message at the end
+let madeFolders = {}; // event name → folder name created during import
+let samples = []; // [time, bytes] of the last few seconds – the remaining time comes from this
 
-// Restzeit aus dem Tempo der letzten 20 s: reagiert auf langsamere Karten oder
-// Platten, springt aber nicht bei jeder Datei.
-// remaining schätzt die Restzeit aus den Bytes der letzten Sekunden (samples
-// gehört dem Job: Import und Sync führen je eine eigene Liste).
+// Remaining time from the speed of the last 20 s: reacts to slower cards or
+// disks, but doesn't jump with every file.
+// remaining estimates the remaining time from the bytes of the last few seconds (samples
+// belongs to the job: import and sync each keep their own list).
 function remaining(p, samples) {
   const now = performance.now();
   samples.push([now, p.bytes]);
@@ -2160,7 +2160,7 @@ function remaining(p, samples) {
   return t('noch ca. {0} h {1} min', Math.floor(s / 3600), Math.round((s % 3600) / 60));
 }
 
-// progressLine: Fortschritt eines laufenden Imports oder Syncs.
+// progressLine: progress of a running import or sync.
 function progressLine(p, samples) {
   let text = p.freeing ? t('{0} / {1} Ordner', fmtNum(p.done), fmtNum(p.total)) : t('{0} / {1} Dateien', fmtNum(p.done), fmtNum(p.total));
   if (!p.deleting) text += ` · ${fmtBytes(p.bytes)} / ${fmtBytes(p.totalBytes)}`;
@@ -2168,7 +2168,7 @@ function progressLine(p, samples) {
   if (p.current) text += ` · ${p.current}`;
   return text;
 }
-// fmtDuration: Dauer eines Imports oder Syncs, z. B. "45 s", "4 min 12 s", "1 h 05 min".
+// fmtDuration: duration of an import or sync, e.g. "45 s", "4 min 12 s", "1 h 05 min".
 function fmtDuration(sec) {
   const s = Math.round(sec);
   if (s < 1) return t('unter 1 s');
@@ -2183,8 +2183,8 @@ $('#start').onclick = async () => {
   try {
     await api('/api/import', planBody());
     skippedDays = new Set(lastPlan.items.filter((i) => i.status === 'übersprungen').map((i) => i.date)).size;
-    // "Ausflug" wird gleich zum Ordner "2024-07-06 Ausflug". Übersprungene Tage mit
-    // demselben Namen sollen später dort hinein, nicht in einen zweiten Ordner.
+    // "Ausflug" becomes the folder "2024-07-06 Ausflug" right away. Skipped days with
+    // the same name should go in there later, not into a second folder.
     madeFolders = {};
     for (const it of lastPlan.items) {
       if (willCopy(it) && it.event) madeFolders[it.event] = it.folder.split(/[\\/]/).pop();
@@ -2220,7 +2220,7 @@ async function poll() {
     $('#cancel').textContent = t('Abbrechen');
     if (!p.cancelled) $('#bar').value = 1;
     const ok = p.copied;
-    if (ok) config.imported = true; // ab jetzt warnt die Oberfläche, bevor sich die Ordnerstruktur ändert
+    if (ok) config.imported = true; // from now on the UI warns before the folder structure changes
     const state = p.cancelled ? 'cancelled' : errors.length ? 'failed' : 'done';
     $('#progress').className = `panel job ${state}`;
     $('#progress-title').textContent = {
@@ -2238,12 +2238,12 @@ async function poll() {
   $('#errors').innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join('');
 }
 
-// Nach dem Umstellen der Sprache neu geladen: wieder in die Einstellungen.
+// Reloaded after switching the language: back to the settings.
 const reopen = sessionStorage.getItem('rawflow-tab');
 if (reopen) {
   sessionStorage.removeItem('rawflow-tab');
   document.querySelector(`nav button[data-tab="${reopen}"]`)?.click();
 }
 loadConfig().then(loadDrives);
-// Läuft noch ein Sync (Seite neu geladen), gleich wieder anzeigen.
+// If a sync is still running (page reloaded), show it again right away.
 api('/api/archive/sync/status').then((p) => { if (p.running) followSync(p.deleting ? 'delete' : p.freeing ? 'free' : 'sync'); }).catch(() => {});
