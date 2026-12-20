@@ -1,10 +1,10 @@
-// Package i18n übersetzt die Texte von rawflow ins Englische. Geschrieben wird
-// weiter auf Deutsch: Der deutsche Text ist zugleich der Schlüssel in der
-// englischen Tabelle (en.go). Fehlt dort ein Eintrag, bleibt es Deutsch – das
-// fängt TestCatalogComplete ab.
+// Package i18n translates rawflow's texts into English. The code is still
+// written in German: the German text doubles as the key in the
+// English table (en.go). If an entry is missing there, it stays German – that
+// is caught by TestCatalogComplete.
 //
-// Die Sprache gilt für den ganzen Prozess: rawflow hat genau einen Nutzer, und
-// der Server stellt sie bei jeder Anfrage aus Einstellung und Browser ein (Set).
+// The language applies to the whole process: rawflow has exactly one user, and
+// the server sets it on every request from the setting and the browser (Set).
 package i18n
 
 import (
@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 )
 
-// Die Sprachen der Oberfläche. Alles außer Deutsch ist Englisch.
+// The UI languages. Everything other than German is English.
 const (
 	German  = "de"
 	English = "en"
@@ -22,10 +22,10 @@ const (
 
 var english atomic.Bool
 
-// Set stellt die Sprache ein, in der T übersetzt.
+// Set sets the language T translates into.
 func Set(lang string) { english.Store(lang == English) }
 
-// Current ist die eingestellte Sprache.
+// Current is the selected language.
 func Current() string {
 	if english.Load() {
 		return English
@@ -33,9 +33,9 @@ func Current() string {
 	return German
 }
 
-// Resolve bestimmt die Sprache: die Einstellung ("de" oder "en"), bei "" (wie
-// das System) die erste Sprache aus dem Accept-Language-Header des Browsers,
-// ohne den die des Betriebssystems.
+// Resolve determines the language: the setting ("de" or "en"), for "" (follow
+// the system) the first language from the browser's Accept-Language header,
+// without it the operating system's.
 func Resolve(setting, acceptLanguage string) string {
 	switch setting {
 	case German, English:
@@ -43,7 +43,7 @@ func Resolve(setting, acceptLanguage string) string {
 	}
 	first, _, _ := strings.Cut(acceptLanguage, ",")
 	if first = strings.TrimSpace(first); first == "" || first == "*" {
-		// RAWFLOW_LANG legt die Systemsprache fest, z. B. für Tests, die deutsche Meldungen prüfen.
+		// RAWFLOW_LANG sets the system language, e.g. for tests that check German messages.
 		if first = os.Getenv("RAWFLOW_LANG"); first == "" {
 			first = systemLanguage()
 		}
@@ -51,7 +51,7 @@ func Resolve(setting, acceptLanguage string) string {
 	return of(first)
 }
 
-// of macht aus einem Sprach-Tag ("de-AT", "en_US.UTF-8", "fr") eine der beiden Sprachen.
+// of turns a language tag ("de-AT", "en_US.UTF-8", "fr") into one of the two languages.
 func of(tag string) string {
 	tag = strings.ToLower(tag)
 	if tag == "de" || strings.HasPrefix(tag, "de-") || strings.HasPrefix(tag, "de_") || strings.HasPrefix(tag, "de;") {
@@ -60,7 +60,7 @@ func of(tag string) string {
 	return English
 }
 
-// envLanguage: die Sprache aus den Umgebungsvariablen (Linux, macOS im Terminal).
+// envLanguage: the language from the environment variables (Linux, macOS in the terminal).
 func envLanguage() string {
 	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
 		if v := os.Getenv(k); v != "" && v != "C" && v != "POSIX" {
@@ -70,7 +70,7 @@ func envLanguage() string {
 	return ""
 }
 
-// T übersetzt einen deutschen Text in die eingestellte Sprache.
+// T translates a German text into the selected language.
 func T(de string) string {
 	if english.Load() {
 		if s, ok := en[de]; ok {
@@ -80,18 +80,18 @@ func T(de string) string {
 	return de
 }
 
-// Errorf ist fmt.Errorf mit übersetztem Format.
+// Errorf is fmt.Errorf with a translated format.
 func Errorf(format string, a ...any) error { return fmt.Errorf(T(format), a...) }
 
-// Sprintf ist fmt.Sprintf mit übersetztem Format.
+// Sprintf is fmt.Sprintf with a translated format.
 func Sprintf(format string, a ...any) string { return fmt.Sprintf(T(format), a...) }
 
-// Error ist ein fester Fehler (wie errors.New), dessen Text erst beim Ausgeben
-// übersetzt wird – Paketvariablen entstehen, bevor die Sprache feststeht.
-// errors.Is funktioniert wie gewohnt: Gleicher Text ist derselbe Fehler.
+// Error is a fixed error (like errors.New) whose text is only translated when
+// it is output – package variables are created before the language is known.
+// errors.Is works as usual: the same text is the same error.
 type Error string
 
 func (e Error) Error() string { return T(string(e)) }
 
-// Catalog liefert die englische Tabelle für die Oberfläche (app.js übersetzt damit).
+// Catalog returns the English table for the UI (app.js translates with it).
 func Catalog() map[string]string { return en }

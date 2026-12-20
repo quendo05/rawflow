@@ -10,11 +10,11 @@ import (
 	"testing"
 )
 
-// goKeys: alle Texte, die der Go-Code übersetzen lässt – i18n.T, Errorf,
-// Sprintf, Error und die Fehlermeldungen der Jobs (j.fail übersetzt selbst).
+// goKeys: all texts the Go code has translated – i18n.T, Errorf,
+// Sprintf, Error and the jobs' error messages (j.fail translates itself).
 var goCall = regexp.MustCompile(`(?:\bi18n\.(?:T|Errorf|Sprintf|Error)|\.fail)\(("(?:[^"\\]|\\.)*")`)
 
-// Texte, die als Variable übergeben werden (archive/check.go: noAnswer, tooSlow;
+// Texts passed as variables (archive/check.go: noAnswer, tooSlow;
 // web/server.go: pickTitles).
 var goConstKeys = []string{
 	"keine Antwort nach %s – ist das NAS eingeschaltet und mit dem Netzwerk verbunden?",
@@ -67,7 +67,7 @@ func isLetter(r rune) bool {
 	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || strings.ContainsRune("äöüÄÖÜß", r)
 }
 
-// TestCatalogComplete: Jeder Text, den der Go-Code übersetzen lässt, steht in der Tabelle.
+// TestCatalogComplete: every text the Go code has translated is in the table.
 func TestCatalogComplete(t *testing.T) {
 	for k, file := range goKeys(t) {
 		if _, ok := en[k]; !ok {
@@ -77,12 +77,12 @@ func TestCatalogComplete(t *testing.T) {
 }
 
 var (
-	goVerb = regexp.MustCompile(`%[-+#0-9.]*[a-zA-Z%]`) // ohne Leerzeichen-Flag: "{0} % belegt"
+	goVerb = regexp.MustCompile(`%[-+#0-9.]*[a-zA-Z%]`) // without the space flag: "{0} % belegt"
 	jsArg  = regexp.MustCompile(`\{\d\}`)
 )
 
-// TestCatalogPlaceholders: Die Übersetzung hat dieselben Platzhalter wie das Original
-// (%s, %w … in derselben Reihenfolge; {0}, {1} … in beliebiger).
+// TestCatalogPlaceholders: the translation has the same placeholders as the original
+// (%s, %w … in the same order; {0}, {1} … in any order).
 func TestCatalogPlaceholders(t *testing.T) {
 	for de, s := range en {
 		if a, b := strings.Join(goVerb.FindAllString(de, -1), " "), strings.Join(goVerb.FindAllString(s, -1), " "); a != b {
@@ -120,14 +120,14 @@ func TestResolve(t *testing.T) {
 		{"", "de", German},
 		{"", "en-GB,de;q=0.5", English},
 		{"", "fr-FR,fr;q=0.9", English},
-		{"", "deu", English}, // kein Sprach-Tag für Deutsch
+		{"", "deu", English}, // not a language tag for German
 		{"unbekannt", "de-AT", German},
 	} {
 		if got := Resolve(c.setting, c.accept); got != c.want {
 			t.Errorf("Resolve(%q, %q) = %q, erwartet %q", c.setting, c.accept, got, c.want)
 		}
 	}
-	// RAWFLOW_LANG ersetzt nur die Systemsprache: Einstellung und Browser gehen vor.
+	// RAWFLOW_LANG only replaces the system language: the setting and the browser take precedence.
 	for _, c := range []struct{ env, setting, accept, want string }{
 		{"en", "", "", English},
 		{"de", "", "", German},

@@ -1,17 +1,17 @@
 package i18n
 
-// Texte der Oberfläche (index.html und app.js). Zusammen mit en.go eine Tabelle.
+// UI texts (index.html and app.js). Together with en.go they form one table.
 func init() {
 	for de, s := range enUI {
 		if old, ok := en[de]; ok && old != s {
-			panic("i18n: zwei Übersetzungen für " + de) // fällt schon beim Testen auf
+			panic("i18n: zwei Übersetzungen für " + de) // shows up already when testing
 		}
 		en[de] = s
 	}
 }
 
 var enUI = map[string]string{
-	// --- Seite und Tabs ---
+	// --- Page and tabs ---
 	"Einstellungen":      "Settings",
 	"Abbrechen":          "Cancel",
 	"Speichern":          "Save",
@@ -43,7 +43,7 @@ var enUI = map[string]string{
 	"{0} einem vorhandenen Event zugeordnet.":                             "{0} assigned to an existing event.",
 	"Keine Fotos oder Videos auf der Karte gefunden.":                     "No photos or videos found on the card.",
 
-	// NAS-Zeile über der Vorschau
+	// NAS line above the preview
 	"NAS verbunden: {0}": "NAS connected: {0}",
 	"{0} Event-Ordner liegt nur auf dem NAS und steht als Ziel bereit.":   "{0} event folder is only on the NAS and ready as a target.",
 	"{0} Event-Ordner liegen nur auf dem NAS und stehen als Ziel bereit.": "{0} event folders are only on the NAS and ready as targets.",
@@ -51,13 +51,13 @@ var enUI = map[string]string{
 	"Import geht trotzdem, nur ohne Event-Ordner vom NAS.":                "You can still import, just without event folders from the NAS.",
 	"NAS nicht erreichbar: {0}":                                           "NAS not reachable: {0}",
 
-	// Neue Kamera
+	// New camera
 	"Neue Kamera erkannt:": "New camera detected:",
 	"Ordner":               "Folder",
 	"Hinzufügen":           "Add",
 	"Importiert wird erst, wenn die Kamera hinzugefügt ist. Ändern kannst du das später in den Einstellungen.": "Nothing is imported until the camera is added. You can change it later in the settings.",
 
-	// Zusammenfassung
+	// Summary
 	"Nichts zu importieren – alle neuen Tage sind übersprungen.":   "Nothing to import – all new days are skipped.",
 	"Nichts zu importieren – alles wurde schon einmal importiert.": "Nothing to import – everything was imported before.",
 	"Nichts zu importieren – alle Dateien sind schon vorhanden.":   "Nothing to import – all files already exist.",
@@ -69,7 +69,7 @@ var enUI = map[string]string{
 	"{0} übersprungen, bleiben auf der Karte":                      "{0} skipped, they stay on the card",
 	"erst die Kamera hinzufügen":                                   "add the camera first",
 
-	// Auswahlleiste und Baum
+	// Selection bar and tree
 	"Klick":                                "Click",
 	"Tag auswählen":                        "select a day",
 	"Strg":                                 "Ctrl",
@@ -124,7 +124,7 @@ var enUI = map[string]string{
 	"Datum geschätzt": "Date estimated",
 	"Kein Aufnahmedatum in der Datei – Dateidatum verwendet": "No capture date in the file – file date used",
 
-	// Fortschritt
+	// Progress
 	"Import läuft":                 "Importing",
 	"Import abgeschlossen":         "Import finished",
 	"Import mit {0} abgeschlossen": "Import finished with {0}",
@@ -152,7 +152,7 @@ var enUI = map[string]string{
 	"NAS erreichbar – rawflow darf dort schreiben.": "NAS reachable – rawflow may write there.",
 	"{0} und {1} weitere":                           "{0} and {1} more",
 
-	// Abgleich
+	// Sync
 	"Abgleich":           "Sync",
 	"Vorschau berechnen": "Calculate preview",
 	"Neu berechnen":      "Recalculate",
@@ -197,7 +197,7 @@ var enUI = map[string]string{
 	"aus {0}":              "from {0}",
 	"(direkt im Ordner)":   "(directly in the folder)",
 
-	// Fortschritt von Sync, Löschen, Platz schaffen
+	// Progress of sync, delete, free up space
 	"Sync läuft":                                          "Syncing",
 	"Löschen läuft":                                       "Deleting",
 	"Prüfen und lokal löschen läuft":                      "Checking and deleting locally",
@@ -227,7 +227,7 @@ var enUI = map[string]string{
 	"jede Kopie per SHA-256 geprüft":                      "every copy checked with SHA-256",
 	"„Neu berechnen“ zeigt, was jetzt noch fehlt.":        "“Recalculate” shows what is still missing.",
 
-	// Auf dem NAS löschen
+	// Delete on the NAS
 	"Auf dem NAS löschen": "Delete on the NAS",
 	"Vorgeschlagen wird nur, was der Sync aufs NAS gebracht hat und lokal fehlt – nie ganze Ordner, die lokal fehlen. Ohne Snapshot auf dem NAS ist Gelöschtes endgültig weg.": "Only what the sync brought to the NAS and is missing locally is suggested – never whole folders that are missing locally. Without a snapshot on the NAS, deleted files are gone for good.",
 	"Löschen":                       "Delete",
@@ -259,7 +259,7 @@ var enUI = map[string]string{
 	"Hast du Fotos nur woandershin verschoben, brich lieber ab.":                          "If you only moved photos elsewhere, better cancel.",
 	"Das sind viele: Prüf lieber nochmal, ob du lokal wirklich so viel aussortiert hast.": "That's a lot: better check again that you really sorted out that much locally.",
 
-	// Lokal Platz schaffen
+	// Free up local space
 	"Lokal Platz schaffen": "Free up local space",
 	"Vor dem Löschen liest rawflow jede Datei lokal und auf dem NAS und vergleicht beide per SHA-256 mit dem Stand beim Sync. Gelöscht wird endgültig, nicht in den Papierkorb. Neu importierte Fotos in einem freigegebenen Event verhalten sich danach ganz normal.": "Before deleting, rawflow reads every file locally and on the NAS and compares both with SHA-256 against the state at the sync. Deleting is final, not to the recycle bin. Photos newly imported into a freed event behave completely normally afterwards.",
 	"Lokal löschen":     "Delete locally",
@@ -275,7 +275,7 @@ var enUI = map[string]string{
 	"Lightroom zeigt ihn danach als fehlend, bis du ihn dort entfernst.":                                                      "Lightroom then shows it as missing until you remove it there.",
 	"Lightroom zeigt sie danach als fehlend, bis du sie dort entfernst.":                                                      "Lightroom then shows them as missing until you remove them there.",
 
-	// --- Einstellungen ---
+	// --- Settings ---
 	"Quelle und Ziel":            "Source and target",
 	"Standard-Quelle (SD-Karte)": "Default source (SD card)",
 	"Leer lassen, wenn die Karte automatisch erkannt werden soll.": "Leave empty to detect the card automatically.",
@@ -344,7 +344,7 @@ var enUI = map[string]string{
 	"Speichere …":                         "Saving …",
 	"Nicht gespeichert: {0}":              "Not saved: {0}",
 
-	// --- Einzahl|Mehrzahl für plural() ---
+	// --- Singular|plural for plural() ---
 	"Datei|Dateien":              "file|files",
 	"Foto|Fotos":                 "photo|photos",
 	"Video|Videos":               "video|videos",

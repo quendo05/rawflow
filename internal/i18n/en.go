@@ -1,13 +1,13 @@
 package i18n
 
-// en: deutscher Text → englischer Text. Platzhalter bleiben gleich: %s, %w …
-// in derselben Reihenfolge (Go), {0}, {1} … beliebig (app.js). "Einzahl|Mehrzahl"
-// sind Paare für plural() in app.js. Der Gedankenstrich " – " trennt in
-// manchen Meldungen Grund und Tipp (app.js zeigt den Tipp extra) – auch auf Englisch.
+// en: German text → English text. Placeholders stay the same: %s, %w …
+// in the same order (Go), {0}, {1} … in any order (app.js). "Singular|Plural"
+// are pairs for plural() in app.js. The dash " – " separates reason and tip
+// in some messages (app.js shows the tip separately) – in English too.
 var en = map[string]string{
-	// --- Meldungen vom Server ---
+	// --- Messages from the server ---
 
-	// Allgemein
+	// General
 	"Ungültige Anfrage: ":                       "Invalid request: ",
 	"Ungültige Einstellungen: ":                 "Invalid settings: ",
 	"Anfrage muss JSON sein":                    "Request must be JSON",
@@ -19,7 +19,7 @@ var en = map[string]string{
 	"Kein Ordner ausgewählt":                    "No folder selected",
 	"Abgebrochen.":                              "Cancelled.",
 
-	// Desktop-App
+	// Desktop app
 	"rawflow beenden?": "Quit rawflow?",
 	".\n\nTrotzdem schließen? Der Vorgang wird abgebrochen.": ".\n\nClose anyway? It will be cancelled.",
 	"das Fenster ist noch nicht bereit":                      "the window is not ready yet",
@@ -33,7 +33,7 @@ var en = map[string]string{
 	"Nein":                                                   "No",
 	"Fotos von der Karte importieren, aufs NAS sichern, lokal Platz schaffen.": "Import photos from the card, back them up to the NAS, free up local space.",
 
-	// Was gerade läuft
+	// What is running right now
 	"Es läuft bereits ein Import":           "An import is already running",
 	"Es läuft bereits ein Sync":             "A sync is already running",
 	"Auf dem NAS wird gerade gelöscht":      "Files are being deleted on the NAS",
@@ -57,7 +57,7 @@ var en = map[string]string{
 	"Kennungsdatei unbrauchbar":                                 "ID file unusable",
 	"Erkennt diesen Arbeitsordner wieder, auch nach dem Verschieben. Bitte nicht löschen.": "Recognises this work folder, even after moving it. Please do not delete.",
 
-	// NAS-Ordner prüfen
+	// Check the NAS folder
 	"kein NAS-Ordner eingestellt":                                                          "no NAS folder set",
 	"NAS-Ordner nicht erreichbar":                                                          "NAS folder not reachable",
 	"im NAS-Ordner darf rawflow nicht schreiben":                                           "rawflow is not allowed to write to the NAS folder",
@@ -80,7 +80,7 @@ var en = map[string]string{
 	"1 Sekunde":   "1 second",
 	"%d Sekunden": "%d seconds",
 
-	// Abgleich mit dem NAS
+	// Sync with the NAS
 	"im Arbeitsordner gibt es keine Fotoordner – stimmt der Arbeitsordner in den Einstellungen?": "there are no photo folders in the work folder – is the work folder in the settings right?",
 	"keine Antwort mehr": "no answer anymore",
 	"Arbeitsordner: seit %s keine Antwort mehr – ist die Platte noch angeschlossen?": "Work folder: no answer for %s – is the drive still connected?",
@@ -96,7 +96,7 @@ var en = map[string]string{
 	"%s aufräumen: %v":                                         "Cleaning up %s: %v",
 	"am Ziel liegt schon eine Datei – nicht verschoben":        "a file already exists at the target – not moved",
 
-	// Auf dem NAS löschen
+	// Delete on the NAS
 	"nicht leer":              "not empty",
 	"Import-Historie: %v":     "Import history: %v",
 	"%s: %v – bleibt":         "%s: %v – kept",
@@ -106,7 +106,7 @@ var en = map[string]string{
 	"Der Arbeitsordner hat keine Kennung – gelöscht wird nichts": "The work folder has no ID – nothing is deleted",
 	"%s lokal aufräumen: %v": "Cleaning up %s locally: %v",
 
-	// Lokal Platz schaffen
+	// Free up local space
 	"Das Sync-Protokoll ließ sich beim Start nicht lesen – lokal löscht rawflow erst nach einem Neustart wieder etwas.": "The sync log could not be read at startup – rawflow only deletes locally again after a restart.",
 	"%s ist eine Verknüpfung":                            "%s is a shortcut",
 	"%s ist keine normale Datei":                         "%s is not a regular file",

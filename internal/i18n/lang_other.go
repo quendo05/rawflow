@@ -2,5 +2,5 @@
 
 package i18n
 
-// systemLanguage: die Sprache aus den Umgebungsvariablen, z. B. "de_DE.UTF-8".
+// systemLanguage: the language from the environment variables, e.g. "de_DE.UTF-8".
 func systemLanguage() string { return envLanguage() }
