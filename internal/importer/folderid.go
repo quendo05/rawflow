@@ -13,19 +13,19 @@ import (
 	"github.com/quendo05/rawflow/internal/i18n"
 )
 
-// FolderIDFile ist die Kennungsdatei oben im Arbeitsordner. Sie macht den Ordner
-// wiedererkennbar, auch wenn er umzieht (anderes Laufwerk, anderer Pfad): Die
-// Import-Historie merkt sich zu jeder Datei, in welchen Arbeitsordner sie
-// importiert wurde. "Gelöscht" gilt dann nur dort – ein neuer, leerer
-// Arbeitsordner hat eine neue Kennung, und nichts darin gilt als gelöscht.
+// FolderIDFile is the ID file at the top of the working folder. It makes the folder
+// recognizable even when it moves (different drive, different path): the
+// import history remembers for each file which working folder it was
+// imported into. "Deleted" then only applies there – a new, empty
+// working folder has a new ID, and nothing in it counts as deleted.
 //
-// Fehlt die Datei (gelöscht), hält rawflow den Ordner für neu: Lokal gelöschte
-// Fotos tauchen beim Einlesen wieder als neu auf – sichtbar in der Vorschau,
-// nichts geht verloren. Auf die Karte schreibt rawflow weiterhin nie.
+// If the file is missing (deleted), rawflow treats the folder as new: locally deleted
+// photos show up as new again when scanning – visible in the preview,
+// nothing is lost. rawflow still never writes to the card.
 const FolderIDFile = ".rawflow"
 
-// folderIDData ist der Inhalt der Kennungsdatei. Note erklärt sie jedem, der
-// sie öffnet; Version erlaubt später andere Felder.
+// folderIDData is the content of the ID file. Note explains it to anyone who
+// opens it; Version allows other fields later.
 type folderIDData struct {
 	App     string `json:"app"`
 	Version int    `json:"version"`
@@ -33,8 +33,8 @@ type folderIDData struct {
 	Note    string `json:"hinweis"`
 }
 
-// ReadFolderID liest die Kennung des Arbeitsordners. Fehlt die Datei oder ist
-// sie unbrauchbar, ist sie leer – dann gilt in diesem Ordner nichts als gelöscht.
+// ReadFolderID reads the ID of the working folder. If the file is missing or
+// unusable, the ID is empty – then nothing counts as deleted in this folder.
 func ReadFolderID(workDir string) string {
 	id, _ := readFolderID(workDir)
 	return id
@@ -52,12 +52,12 @@ func readFolderID(workDir string) (string, error) {
 	return d.ID, nil
 }
 
-// EnsureFolderID liefert die Kennung des Arbeitsordners und legt sie beim ersten
-// Mal an (der Import legt den Ordner ohnehin an). Ist die Datei kaputt, wird sie
-// durch eine neue ersetzt – mit ihr war der Ordner sowieso nicht wiederzuerkennen.
+// EnsureFolderID returns the ID of the working folder and creates it the first
+// time (the import creates the folder anyway). If the file is broken, it is
+// replaced by a new one – with it the folder couldn't be recognized anyway.
 func EnsureFolderID(workDir string) (string, error) {
-	// Import und Einlesen können gleichzeitig hier landen – ohne Sperre legten
-	// beide eine eigene Kennung an, und die zweite überschriebe die erste.
+	// Import and scan can land here at the same time – without a lock both
+	// would create their own ID, and the second would overwrite the first.
 	folderIDMu.Lock()
 	defer folderIDMu.Unlock()
 	id, err := readFolderID(workDir)
@@ -65,13 +65,13 @@ func EnsureFolderID(workDir string) (string, error) {
 		return id, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errBadFolderID) {
-		return "", i18n.Errorf("Kennung des Arbeitsordners lesen: %w", err) // z. B. kein Zugriff: nicht überschreiben
+		return "", i18n.Errorf("Kennung des Arbeitsordners lesen: %w", err) // e.g. no access: don't overwrite
 	}
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return "", i18n.Errorf("Arbeitsordner anlegen: %w", err)
 	}
 	b := make([]byte, 16)
-	_, _ = rand.Read(b) // crypto/rand.Read liefert laut Doku nie einen Fehler
+	_, _ = rand.Read(b) // according to the docs, crypto/rand.Read never returns an error
 	d := folderIDData{
 		App: "rawflow", Version: 1, ID: hex.EncodeToString(b),
 		Note: i18n.T("Erkennt diesen Arbeitsordner wieder, auch nach dem Verschieben. Bitte nicht löschen."),
@@ -85,7 +85,7 @@ func EnsureFolderID(workDir string) (string, error) {
 	return d.ID, nil
 }
 
-// errBadFolderID: Die Kennungsdatei ist da, aber kaputt – EnsureFolderID ersetzt sie.
+// errBadFolderID: the ID file exists but is broken – EnsureFolderID replaces it.
 var errBadFolderID = i18n.Error("Kennungsdatei unbrauchbar")
 
 var folderIDMu sync.Mutex

@@ -12,9 +12,9 @@ import (
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
-// writeFile legt eine Datei mit Inhalt und Änderungsdatum an.
+// writeFile creates a file with content and modification date.
 func writeFile(t *testing.T, path, content string, mod time.Time) {
-	t.Helper() // Fehler werden der aufrufenden Zeile zugeordnet, nicht dieser
+	t.Helper() // errors are attributed to the calling line, not this one
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func runJob(t *testing.T, plan Plan) Progress {
 	return runJobWith(t, plan, nil, "")
 }
 
-// runJobWith importiert wie runJob, trägt dabei aber in die Historie h ein.
+// runJobWith imports like runJob, but records into the history h.
 func runJobWith(t *testing.T, plan Plan, h *History, card string) Progress {
 	t.Helper()
 	job := Start(plan, h, card)
@@ -39,8 +39,8 @@ func runJobWith(t *testing.T, plan Plan, h *History, card string) Progress {
 		time.Sleep(10 * time.Millisecond)
 	}
 	p := job.Snapshot()
-	// Die Dauer steht nach dem Ende fest und läuft nicht weiter (20 ms: länger als
-	// ein Uhr-Tick unter Windows, sonst sähe man das Weiterlaufen nicht).
+	// The duration is fixed after the end and doesn't keep running (20 ms: longer than
+	// a clock tick on Windows, otherwise the continued running wouldn't show).
 	time.Sleep(20 * time.Millisecond)
 	if p.Seconds < 0 || job.Snapshot().Seconds != p.Seconds {
 		t.Errorf("Dauer %v, danach %v – soll nach dem Ende stehen bleiben", p.Seconds, job.Snapshot().Seconds)
@@ -48,8 +48,8 @@ func runJobWith(t *testing.T, plan Plan, h *History, card string) Progress {
 	return p
 }
 
-// Importierte Fotos werden ordnerunabhängig erkannt und nie doppelt kopiert –
-// auch nicht nach Umstellen auf Tagesordner oder Zuordnen zu einem Event.
+// Imported photos are recognized regardless of folder and never copied twice –
+// not even after switching to day folders or assigning to an event.
 func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -57,7 +57,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 	day := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
 	month := filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07", "RAW")
 
-	// a.JPG wurde schon (monatlich) importiert, b.JPG ist neu vom selben Tag.
+	// a.JPG was already imported (monthly), b.JPG is new from the same day.
 	writeFile(t, filepath.Join(card, "a.JPG"), "aaa", day)
 	writeFile(t, filepath.Join(card, "b.JPG"), "bbb", day.Add(time.Hour))
 	writeFile(t, filepath.Join(month, "a.JPG"), "aaa", day)
@@ -73,7 +73,7 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 		if a.Status != StatusDuplicate || a.Verify || a.Dest != filepath.Join(month, "a.JPG") {
 			t.Errorf("events %v: a.JPG sollte im Monatsordner erkannt werden, got %+v", events, a)
 		}
-		want := filepath.Join(month, "b.JPG") // ohne Event: zum Rest des Tages
+		want := filepath.Join(month, "b.JPG") // without event: to the rest of the day
 		if events != nil {
 			want = filepath.Join(cfg.WorkDir, "Unbekannt", "2024", "2024-07-13 Japan", "RAW", "b.JPG")
 		}
@@ -85,15 +85,15 @@ func TestImportedFilesStayWhereTheyAre(t *testing.T) {
 		}
 	}
 
-	// Import fasst nur die neue Datei an.
+	// The import only touches the new file.
 	pr := runJob(t, BuildPlan(items, cfg, Options{}))
 	if pr.Total != 1 || pr.Copied != 1 || pr.Skipped != 1 || len(pr.Errors) > 0 {
 		t.Errorf("progress %+v", pr)
 	}
 }
 
-// Gleicher Name + gleiche Größe, aber anderes Datum (Zähler übergelaufen):
-// per Hash prüfen und als eigenes Foto mit Suffix kopieren.
+// Same name + same size, but different date (counter rolled over):
+// check via hash and copy as a separate photo with a suffix.
 func TestSameNameDifferentPhoto(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -108,7 +108,7 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 		t.Fatalf("sollte als unsicheres Duplikat markiert sein: %+v", it)
 	}
 	pr := runJob(t, p)
-	// Hash-Prüfung (3 Byte) + Kopie (3 Byte): Der Balken endet genau bei 100 %.
+	// Hash check (3 bytes) + copy (3 bytes): the bar ends exactly at 100 %.
 	if pr.Copied != 1 || pr.Skipped != 0 || len(pr.Errors) > 0 || pr.Bytes != 6 || pr.TotalBytes != 6 {
 		t.Errorf("progress %+v", pr)
 	}
@@ -116,7 +116,7 @@ func TestSameNameDifferentPhoto(t *testing.T) {
 		t.Errorf("neues Foto sollte als DSCF0001_1.JPG landen: %q, %v", b, err)
 	}
 
-	// Dieselbe Karte nochmal: Die Kopie mit _1 wird wiedererkannt, nichts wird kopiert.
+	// The same card again: the copy with _1 is recognized, nothing is copied.
 	p = BuildPlan(items, cfg, Options{})
 	if it := p.Items[0]; it.Status != StatusDuplicate || it.Verify || it.Dest != filepath.Join(month, "DSCF0001_1.JPG") {
 		t.Fatalf("DSCF0001_1.JPG nicht wiedererkannt: %+v", it)
@@ -130,7 +130,7 @@ func TestNameKeys(t *testing.T) {
 	cases := map[string][]string{
 		"DSCF0001.RAF":   {"dscf0001.raf"},
 		"DSCF0001_1.RAF": {"dscf0001_1.raf", "dscf0001.raf"},
-		"IMG_1234.CR3":   {"img_1234.cr3", "img.cr3"}, // harmloser Zweitname
+		"IMG_1234.CR3":   {"img_1234.cr3", "img.cr3"}, // harmless second name
 		"_1.JPG":         {"_1.jpg"},
 	}
 	for name, want := range cases {
@@ -140,8 +140,8 @@ func TestNameKeys(t *testing.T) {
 	}
 }
 
-// In Lightroom bearbeitete Fotos (andere Größe, neues Datum) werden über die
-// EXIF-Aufnahmezeit erkannt; gleicher Name mit anderer Aufnahmezeit ist ein anderes Foto.
+// Photos edited in Lightroom (different size, new date) are recognized by the
+// EXIF capture time; the same name with a different capture time is a different photo.
 func TestEditedPhotoRecognised(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -157,7 +157,7 @@ func TestEditedPhotoRecognised(t *testing.T) {
 		reads++
 		taken := shot
 		if path == other {
-			taken = shot.AddDate(-1, 0, 0) // Zähler übergelaufen: anderes Foto
+			taken = shot.AddDate(-1, 0, 0) // counter rolled over: different photo
 		}
 		return meta.Info{Model: "X-T2", Taken: taken}, nil
 	}}
@@ -166,7 +166,7 @@ func TestEditedPhotoRecognised(t *testing.T) {
 		{Name: "DSCF0006.JPG", Size: 3, Model: "X-T2", Date: "2024-07-13", Taken: shot.Add(time.Second), ModTime: shot},
 	}
 	h := &History{}
-	h.Add(mustFolderID(t, cfg.WorkDir), "", time.Now(), items[0]) // stand schon in der Historie – darf trotzdem nicht "gelöscht" sein
+	h.Add(mustFolderID(t, cfg.WorkDir), "", time.Now(), items[0]) // was already in the history – must still not be "deleted"
 	for range 2 {
 		p := BuildPlan(items, cfg, Options{History: h, Meta: mc})
 		if a := p.Items[0]; a.Status != StatusDuplicate || a.Verify || !a.Edited || a.Dest != edited {
@@ -181,8 +181,8 @@ func TestEditedPhotoRecognised(t *testing.T) {
 	}
 }
 
-// Übersprungene Tage werden nicht kopiert, und das Event heißt nach dem
-// ersten Tag, der wirklich importiert wird.
+// Skipped days are not copied, and the event is named after the
+// first day that is actually imported.
 func TestSkipDays(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -206,7 +206,7 @@ func TestSkipDays(t *testing.T) {
 	if p.New != 1 || p.Skipped != 2 || p.Bytes != 3 {
 		t.Errorf("new %d, skipped %d, bytes %d", p.New, p.Skipped, p.Bytes)
 	}
-	// Der Monatsordner von c.JPG entsteht nicht, also auch kein Export-Ordner darin.
+	// The month folder of c.JPG isn't created, so no export folder in it either.
 	if len(p.ExportDirs) != 1 || filepath.Dir(p.ExportDirs[0]) != event {
 		t.Errorf("export dirs %v", p.ExportDirs)
 	}
@@ -219,15 +219,15 @@ func TestSkipDays(t *testing.T) {
 		t.Errorf("übersprungene Datei wurde trotzdem kopiert: %v", err)
 	}
 
-	// Alle Tage des Events übersprungen: Der Ordner braucht trotzdem einen Namen.
-	cfg.WorkDir = t.TempDir() // frisch, sonst ist b.JPG vom Import oben schon da
+	// All days of the event skipped: the folder still needs a name.
+	cfg.WorkDir = t.TempDir() // fresh, otherwise b.JPG from the import above is already there
 	p = BuildPlan(items, cfg, Options{Events: events, Skip: map[string]bool{"2024-07-13": true, "2024-07-14": true}})
 	if got := filepath.Base(p.Items[1].Folder); got != "2024-07-13 Urlaub" {
 		t.Errorf("alles übersprungen: Ordner %q", got)
 	}
 }
 
-// Ein bloß gleicher Name (Zähler übergelaufen) zieht den Tag nicht in den alten Ordner.
+// A merely identical name (counter rolled over) doesn't pull the day into the old folder.
 func TestUnsureMatchKeepsDayFolder(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -247,15 +247,15 @@ func TestUnsureMatchKeepsDayFolder(t *testing.T) {
 	}
 }
 
-// Wird eine Kamera entfernt oder ihr Ordnername geändert, bleiben ihre schon
-// importierten Fotos "vorhanden" – und neue landen dort, wo der Tag schon liegt.
-// Der Vorschlag für die Kamera ist der Ordner, in dem ihre Fotos liegen.
+// If a camera is removed or its folder name changed, its already
+// imported photos stay "present" – and new ones land where the day already lies.
+// The suggestion for the camera is the folder its photos are in.
 func TestRenamedCameraStaysRecognised(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
 	shot := time.Date(2024, 7, 13, 18, 22, 1, 0, time.Local)
-	// "Fuji" statt "Fujifilm X-T2" aus der Liste: So zeigt der Test, dass der
-	// Vorschlag aus dem vorhandenen Ordner kommt.
+	// "Fuji" instead of "Fujifilm X-T2" from the list: this way the test shows that the
+	// suggestion comes from the existing folder.
 	old := filepath.Join(cfg.WorkDir, "Fuji", "2024", "2024-07", "RAW", "DSCF0001.RAF")
 	writeFile(t, old, "abc", shot)
 	items := []Item{
@@ -265,7 +265,7 @@ func TestRenamedCameraStaysRecognised(t *testing.T) {
 	h := &History{}
 	h.Add(mustFolderID(t, cfg.WorkDir), "", time.Now(), items[0])
 
-	cfg.Cameras = map[string]string{} // Kamera entfernt
+	cfg.Cameras = map[string]string{} // camera removed
 	p := BuildPlan(items, cfg, Options{History: h})
 	if a := p.Items[0]; a.Status != StatusDuplicate || a.Dest != old {
 		t.Fatalf("ohne Kamera: %+v, erwartet vorhanden in %s", a, old)
@@ -277,7 +277,7 @@ func TestRenamedCameraStaysRecognised(t *testing.T) {
 		t.Errorf("Ordner unter fremdem Kameranamen sind keine Ziele: %+v", p.Existing)
 	}
 
-	cfg.Cameras = map[string]string{"X-T2": "Fuji X-T2"} // umbenannt
+	cfg.Cameras = map[string]string{"X-T2": "Fuji X-T2"} // renamed
 	p = BuildPlan(items, cfg, Options{History: h})
 	if a := p.Items[0]; a.Status != StatusDuplicate {
 		t.Fatalf("umbenannt: %+v", a)
@@ -287,9 +287,9 @@ func TestRenamedCameraStaysRecognised(t *testing.T) {
 	}
 }
 
-// Zwei Kameras, gleiche Dateinamen (zwei Fujis zählen beide DSCFxxxx): Das Foto
-// der zweiten Kamera ist neu, selbst bei gleicher Aufnahmesekunde. Es landet im
-// eigenen Kameraordner – im selben Event wie die erste Kamera an diesem Tag.
+// Two cameras, same file names (two Fujis both count DSCFxxxx): the photo
+// of the second camera is new, even with the same capture second. It lands in
+// its own camera folder – in the same event as the first camera on that day.
 func TestSameNameTwoCameras(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -297,7 +297,7 @@ func TestSameNameTwoCameras(t *testing.T) {
 	shot := time.Date(2024, 7, 13, 18, 22, 1, 0, time.Local)
 	japan := filepath.Join(cfg.WorkDir, "Fujifilm X-T2", "2024", "2024-07-13 Japan", "RAW")
 	writeFile(t, filepath.Join(japan, "DSCF0001.JPG"), "x-t2", shot)
-	writeFile(t, filepath.Join(japan, "DSCF0002.RAF"), "x-t2 raw", shot) // sicher importiert (Größe + Zeit)
+	writeFile(t, filepath.Join(japan, "DSCF0002.RAF"), "x-t2 raw", shot) // definitely imported (size + time)
 	mc := &MetaCache{readFile: func(string) (meta.Info, error) { return meta.Info{Model: "X-T2", Taken: shot}, nil }}
 	items := []Item{
 		{Name: "DSCF0001.JPG", Size: 5, Model: "X-T3", Date: "2024-07-13", Taken: shot, ModTime: shot},
@@ -313,8 +313,8 @@ func TestSameNameTwoCameras(t *testing.T) {
 	}
 }
 
-// Event-Ordner vom NAS: Gibt es sie lokal auch, wächst nur der Zeitraum; sonst
-// kommen sie als "nur auf dem NAS" dazu.
+// Event folders from the NAS: if they also exist locally, only the time span grows;
+// otherwise they're added as "only on the NAS".
 func TestMergeEvents(t *testing.T) {
 	local := []ExistingEvent{{Folder: `X\2024\2024-07-13 Japan`, Event: "2024-07-13 Japan", First: "2024-07-14", Last: "2024-07-14", Files: 2}}
 	nas := []ExistingEvent{
@@ -334,8 +334,8 @@ func TestMergeEvents(t *testing.T) {
 	}
 }
 
-// Ein Tag, der in ein Event fällt, das nur auf dem NAS liegt, wird ihm
-// vorgeschlagen – und landet lokal unter genau dem Pfad, den es auf dem NAS hat.
+// A day that falls into an event that exists only on the NAS is suggested for
+// it – and lands locally under exactly the path it has on the NAS.
 func TestNASEventSuggested(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -344,7 +344,7 @@ func TestNASEventSuggested(t *testing.T) {
 	japan := filepath.Join("Fujifilm X-T2", "2024", "2024-07-13 Japan")
 	writeFile(t, filepath.Join(nasDir, japan, "RAW", "DSCF0100.RAF"), "a", time.Date(2024, 7, 13, 9, 0, 0, 0, time.Local))
 	writeFile(t, filepath.Join(nasDir, japan, "RAW", "DSCF0200.RAF"), "b", time.Date(2024, 7, 16, 9, 0, 0, 0, time.Local))
-	writeFile(t, filepath.Join(nasDir, "Fujifilm X-T2", "2024", "2024-07", "RAW", "DSCF0001.RAF"), "c", shot) // Monatsordner: kein Event
+	writeFile(t, filepath.Join(nasDir, "Fujifilm X-T2", "2024", "2024-07", "RAW", "DSCF0001.RAF"), "c", shot) // month folder: no event
 
 	items := []Item{{Name: "DSCF0150.RAF", Size: 5, Model: "X-T2", Date: "2024-07-14", Taken: shot, ModTime: shot}}
 	nas := ScanEvents(nasDir, Parents(items, cfg), cfg.ExportFolder)
@@ -365,8 +365,8 @@ func TestNASEventSuggested(t *testing.T) {
 	}
 }
 
-// Tage nur mit lokal gelöschten Fotos bekommen keinen NAS-Ordner vorgeschlagen,
-// einen lokalen aber schon (dort stimmt "gelöscht").
+// Days with only locally deleted photos don't get a NAS folder suggested,
+// but a local one they do (there "deleted" is correct).
 func TestSuggestSkipsDeletedOnlyForNAS(t *testing.T) {
 	parent := filepath.Join("Fujifilm X-T2", "2026")
 	items := []Item{

@@ -2,5 +2,5 @@
 
 package importer
 
-// hide: Unter macOS und Linux ist eine Datei mit Punkt am Anfang schon versteckt.
+// hide: on macOS and Linux a file starting with a dot is already hidden.
 func hide(string) {}

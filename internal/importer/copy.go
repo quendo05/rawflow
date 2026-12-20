@@ -14,33 +14,33 @@ import (
 	"github.com/quendo05/rawflow/internal/i18n"
 )
 
-// Progress ist der Zustand eines laufenden Imports, den die UI abfragt.
+// Progress is the state of a running import, polled by the UI.
 type Progress struct {
 	Running    bool     `json:"running"`
 	Total      int      `json:"total"`
-	Done       int      `json:"done"`    // bearbeitete Dateien (von Total)
-	Copied     int      `json:"copied"`  // erfolgreich kopiert und geprüft
-	Skipped    int      `json:"skipped"` // schon vorhanden, nicht angefasst
+	Done       int      `json:"done"`    // processed files (out of Total)
+	Copied     int      `json:"copied"`  // copied and verified successfully
+	Skipped    int      `json:"skipped"` // already present, left untouched
 	Bytes      int64    `json:"bytes"`
 	TotalBytes int64    `json:"totalBytes"`
 	Current    string   `json:"current"`
 	Errors     []string `json:"errors"`
 	Finished   bool     `json:"finished"`
 	Cancelled  bool     `json:"cancelled"`
-	Seconds    float64  `json:"seconds"` // Laufzeit bisher, nach dem Ende die Dauer
+	Seconds    float64  `json:"seconds"` // runtime so far; after the end, the duration
 }
 
-// Job führt einen Import im Hintergrund aus. Der Mutex schützt Progress,
-// weil die Kopier-Goroutine schreibt, während HTTP-Handler lesen.
+// Job runs an import in the background. The mutex protects Progress,
+// because the copy goroutine writes while HTTP handlers read.
 type Job struct {
 	mu     sync.Mutex
 	p      Progress
 	cancel context.CancelFunc
-	start  time.Time // für Progress.Seconds
-	end    time.Time // null, solange der Import läuft
+	start  time.Time // for Progress.Seconds
+	end    time.Time // zero while the import is running
 }
 
-// Snapshot liefert eine Kopie des Fortschritts (thread-safe).
+// Snapshot returns a copy of the progress (thread-safe).
 func (j *Job) Snapshot() Progress {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -50,27 +50,27 @@ func (j *Job) Snapshot() Progress {
 	return p
 }
 
-// Cancel bricht den Import nach der aktuellen Datei ab.
+// Cancel aborts the import after the current file.
 func (j *Job) Cancel() {
 	if j.cancel != nil {
 		j.cancel()
 	}
 }
 
-// Start startet den Import in einer eigenen Goroutine und kehrt sofort zurück.
-// "go f()" startet f nebenläufig – das ist Gos leichtgewichtige Thread-Variante.
-// Jede erfolgreich kopierte Datei kommt in die Historie h (nil = keine), card ist
-// die Karte, von der importiert wird.
+// Start starts the import in its own goroutine and returns immediately.
+// "go f()" runs f concurrently – that is Go's lightweight thread variant.
+// Every successfully copied file goes into the history h (nil = none); card is
+// the card being imported from.
 func Start(plan Plan, h *History, card string) *Job {
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &Job{cancel: cancel, start: time.Now()}
-	// Schon importierte Dateien zählen gar nicht erst mit – sie werden nicht angefasst.
-	// Nur die, bei denen bloß Name + Größe passen, prüft der Import per Hash nach;
-	// ihr Lesen zählt für den Fortschritt wie eine Kopie.
+	// Already imported files are not counted at all – they are not touched.
+	// Only those where merely name + size match are checked by the import via hash;
+	// reading them counts toward progress like a copy.
 	total, skipped, totalBytes := 0, 0, plan.Bytes
 	for _, it := range plan.Items {
 		if !it.Status.copied() {
-			continue // übersprungen oder gelöscht: zählt weder als kopiert noch als vorhanden
+			continue // skipped or deleted: counts neither as copied nor as present
 		}
 		switch {
 		case it.Status == StatusDuplicate && !it.Verify:
@@ -87,7 +87,7 @@ func Start(plan Plan, h *History, card string) *Job {
 	return j
 }
 
-// Elapsed ist die Laufzeit eines Jobs in Sekunden: bis jetzt, oder bis end, wenn er fertig ist.
+// Elapsed is a job's runtime in seconds: until now, or until end if it has finished.
 func Elapsed(start, end time.Time) float64 {
 	if end.IsZero() {
 		end = time.Now()
@@ -103,16 +103,16 @@ func (j *Job) update(f func(p *Progress)) {
 
 func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 	defer j.update(func(p *Progress) { p.Running = false; p.Finished = true; p.Current = ""; j.end = time.Now() })
-	// Die Historie am Ende speichern – auch nach Abbruch. defer läuft in umgekehrter
-	// Reihenfolge, also vor dem "Finished" oben: Die UI sieht erst danach "fertig".
+	// Save the history at the end – even after a cancel. defer runs in reverse
+	// order, so before the "Finished" above: the UI only sees "done" afterwards.
 	defer func() {
 		if err := h.Save(); err != nil {
 			j.update(func(p *Progress) { p.Errors = append(p.Errors, i18n.Sprintf("Import-Historie: %v", err)) })
 		}
 	}()
-	// Kennung des Arbeitsordners: Die Historie merkt sich, wohin importiert wurde.
-	// Beim ersten Import legt EnsureFolderID sie an (und den Ordner dazu). Klappt
-	// das nicht (Platte weg), lieber gar nicht erst anfangen.
+	// ID of the working folder: the history remembers where files were imported to.
+	// On the first import EnsureFolderID creates it (and the folder too). If that
+	// fails (drive gone), better not to start at all.
 	var workDir string
 	if h != nil && j.Snapshot().Total > 0 {
 		id, err := EnsureFolderID(plan.Root)
@@ -126,7 +126,7 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 		if !it.Status.copied() || (it.Status == StatusDuplicate && !it.Verify) {
 			continue
 		}
-		// select mit default: prüft nicht-blockierend, ob abgebrochen wurde.
+		// select with default: checks without blocking whether it was cancelled.
 		select {
 		case <-ctx.Done():
 			j.update(func(p *Progress) { p.Cancelled = true })
@@ -137,16 +137,16 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 
 		countBytes := func(n int64) { j.update(func(p *Progress) { p.Bytes += n }) }
 		if it.Status == StatusDuplicate {
-			// Name + Größe passen, das Datum nicht – per Hash klären.
+			// Name + size match, the date doesn't – settle it via hash.
 			same, err := sameContent(it.Src, it.Dest, countBytes)
 			if err == nil && same {
 				h.Add(workDir, card, time.Now(), it)
 				j.update(func(p *Progress) { p.Done++; p.Skipped++ })
 				continue
 			}
-			// anderes Foto mit zufällig gleichem Namen (z. B. Zähler übergelaufen)
-			it.Dest = uniqueName(it.Fallback, nil)                  // eine nil-Map zu lesen ist erlaubt und liefert false
-			j.update(func(p *Progress) { p.TotalBytes += it.Size }) // wird nun doch kopiert
+			// different photo that happens to have the same name (e.g. counter rolled over)
+			it.Dest = uniqueName(it.Fallback, nil)                  // reading a nil map is allowed and returns false
+			j.update(func(p *Progress) { p.TotalBytes += it.Size }) // will be copied after all
 		}
 
 		_, err := CopyVerified(Local, it.Src, it.Dest, false, countBytes)
@@ -162,7 +162,7 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 			}
 		})
 	}
-	// Leere Export-Ordner für Lightroom anlegen (MkdirAll ist ok, wenn es sie schon gibt).
+	// Create empty export folders for Lightroom (MkdirAll is fine if they already exist).
 	for _, d := range plan.ExportDirs {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			j.update(func(p *Progress) { p.Errors = append(p.Errors, fmt.Sprintf("%s: %v", d, err)) })
@@ -170,17 +170,17 @@ func (j *Job) run(ctx context.Context, plan Plan, h *History, card string) {
 	}
 }
 
-// errChecksum: Die Kopie auf der Platte weicht vom Original ab. Der Text steht so
-// in der Oberfläche, deshalb (gegen die Go-Konvention) deutsch und großgeschrieben.
+// errChecksum: the copy on disk differs from the original. The text is shown
+// as-is in the UI, hence German and capitalized (against Go convention).
 var errChecksum = i18n.Error("Prüfsumme stimmt nicht – Kopie verworfen")
 
-// errExists: Am Ziel liegt schon eine Datei. Sie wird nie überschrieben.
+// errExists: a file already exists at the destination. It is never overwritten.
 var errExists = i18n.Error("Ziel existiert schon – nichts überschrieben")
 
-// Dest ist, wohin CopyVerified schreibt. Ein *os.Root erfüllt es (die Methoden
-// MkdirAll, Rename und Chtimes hat es ab Go 1.25): Dann sind alle Pfade relativ
-// zum Root, und das Betriebssystem lässt nichts aus ihm heraus – auch nicht über
-// Verknüpfungen. So schreibt der NAS-Sync. Der Import schreibt über Local.
+// Dest is where CopyVerified writes. An *os.Root satisfies it (it has the methods
+// MkdirAll, Rename and Chtimes as of Go 1.25): then all paths are relative
+// to the root, and the operating system lets nothing escape it – not even via
+// links. This is how the NAS sync writes. The import writes via Local.
 type Dest interface {
 	MkdirAll(name string, perm os.FileMode) error
 	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)
@@ -191,10 +191,10 @@ type Dest interface {
 	Chtimes(name string, atime, mtime time.Time) error
 }
 
-// Der Compiler prüft hier, dass *os.Root wirklich ein Dest ist.
+// The compiler checks here that *os.Root really is a Dest.
 var _ Dest = (*os.Root)(nil)
 
-// Local schreibt direkt ins Dateisystem, mit absoluten Pfaden.
+// Local writes directly to the file system, using absolute paths.
 var Local Dest = localDest{}
 
 type localDest struct{}
@@ -211,16 +211,16 @@ func (localDest) Chtimes(name string, atime, mtime time.Time) error {
 	return os.Chtimes(name, atime, mtime)
 }
 
-// CopyVerified kopiert src nach dst (in d) und prüft danach per SHA-256, dass die
-// Kopie auf der Platte identisch ist. Ablauf:
-//  1. Quelle lesen, gleichzeitig hashen (io.TeeReader) und in dst.part schreiben
-//  2. dst.part auf die Platte zwingen (Sync) und schließen
-//  3. dst.part komplett neu einlesen und hashen
-//  4. nur wenn beide Hashes gleich sind: umbenennen in dst
+// CopyVerified copies src to dst (in d) and then verifies via SHA-256 that the
+// copy on disk is identical. Steps:
+//  1. Read the source, hashing it at the same time (io.TeeReader), and write it to dst.part
+//  2. Force dst.part to disk (Sync) and close it
+//  3. Re-read dst.part completely and hash it
+//  4. Only if both hashes match: rename to dst
 //
-// Ohne replace wird eine vorhandene Datei nie ersetzt (errExists); mit replace
-// ersetzt die geprüfte Kopie sie – erst ganz am Ende, die alte bleibt bis dahin heil.
-// Zurück kommt die SHA-256 der Kopie (fürs Sync-Protokoll).
+// Without replace an existing file is never replaced (errExists); with replace
+// the verified copy replaces it – only at the very end, the old one stays intact until then.
+// Returns the SHA-256 of the copy (for the sync log).
 func CopyVerified(d Dest, src, dst string, replace bool, onBytes func(int64)) ([]byte, error) {
 	if err := d.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, err
@@ -241,7 +241,7 @@ func CopyVerified(d Dest, src, dst string, replace bool, onBytes func(int64)) ([
 		return nil, err
 	}
 	h := sha256.New()
-	// TeeReader: alles, was aus "in" gelesen wird, landet zusätzlich im Hasher.
+	// TeeReader: everything read from "in" also goes into the hasher.
 	_, err = io.Copy(out, io.TeeReader(in, &countingWriter{w: h, on: onBytes}))
 	if err == nil {
 		err = out.Sync()
@@ -264,9 +264,9 @@ func CopyVerified(d Dest, src, dst string, replace bool, onBytes func(int64)) ([
 		d.Remove(tmp)
 		return nil, errChecksum
 	}
-	// Ohne replace nie eine vorhandene Datei ersetzen – Rename täte das unter
-	// Windows still, etwa mit einem in Lightroom bearbeiteten Foto. yagni: Zwischen
-	// Prüfung und Rename bleibt ein kleines Zeitfenster; bei einem Import egal.
+	// Without replace never replace an existing file – on Windows Rename would do
+	// that silently, e.g. with a photo edited in Lightroom. yagni: between the
+	// check and Rename there is a small time window; irrelevant for an import.
 	if _, err := d.Lstat(dst); err == nil && !replace {
 		d.Remove(tmp)
 		return nil, errExists
@@ -275,13 +275,13 @@ func CopyVerified(d Dest, src, dst string, replace bool, onBytes func(int64)) ([
 		d.Remove(tmp)
 		return nil, err
 	}
-	// Änderungsdatum übernehmen, damit Lightroom & Co. das Original-Datum sehen
-	// und der NAS-Abgleich die Kopie als gleich erkennt.
+	// Keep the modification date so that Lightroom & co. see the original date
+	// and the NAS comparison recognizes the copy as identical.
 	_ = d.Chtimes(dst, time.Now(), st.ModTime())
 	return srcSum, nil
 }
 
-// HashFile liefert die SHA-256 einer Datei in d; onBytes (darf nil sein) meldet den Lesefortschritt.
+// HashFile returns the SHA-256 of a file in d; onBytes (may be nil) reports read progress.
 func HashFile(d Dest, path string, onBytes func(int64)) ([]byte, error) {
 	f, err := d.Open(path)
 	if err != nil {
@@ -295,7 +295,7 @@ func HashFile(d Dest, path string, onBytes func(int64)) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
-// sameContent vergleicht zwei Dateien per Hash; onBytes zählt das Lesen von a.
+// sameContent compares two files by hash; onBytes counts the reading of a.
 func sameContent(a, b string, onBytes func(int64)) (bool, error) {
 	ha, err := HashFile(Local, a, onBytes)
 	if err != nil {
@@ -308,8 +308,8 @@ func sameContent(a, b string, onBytes func(int64)) (bool, error) {
 	return bytes.Equal(ha, hb), nil
 }
 
-// countingWriter leitet an w weiter und meldet die Byte-Anzahl (für den Fortschrittsbalken).
-// Ein Beispiel für Gos Interfaces: alles mit einer Write-Methode ist ein io.Writer.
+// countingWriter forwards to w and reports the byte count (for the progress bar).
+// An example of Go's interfaces: anything with a Write method is an io.Writer.
 type countingWriter struct {
 	w  io.Writer
 	on func(int64)

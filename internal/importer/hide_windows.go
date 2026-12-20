@@ -2,8 +2,8 @@ package importer
 
 import "syscall"
 
-// hide markiert die Datei unter Windows als versteckt – wie desktop.ini. Klappt
-// es nicht, ist das kein Fehler: Die Datei funktioniert auch sichtbar.
+// hide marks the file as hidden on Windows – like desktop.ini. If that
+// fails, it's not an error: the file works when visible too.
 func hide(path string) {
 	p, err := syscall.UTF16PtrFromString(path)
 	if err != nil {

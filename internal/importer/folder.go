@@ -9,8 +9,8 @@ import (
 	"github.com/quendo05/rawflow/internal/config"
 )
 
-// parentFolder liefert die Ebenen über dem Event-/Monatsordner, z. B.
-// "Fujifilm X-T2\2024" – für den Tag date ("2024-07-13").
+// parentFolder returns the levels above the event/month folder, e.g.
+// "Fujifilm X-T2\2024" – for the day date ("2024-07-13").
 func parentFolder(cfg config.Config, camera, date string) string {
 	camera = sanitize(camera)
 	year := yearOf(date)
@@ -26,8 +26,8 @@ func parentFolder(cfg config.Config, camera, date string) string {
 	}
 }
 
-// Parents liefert die Elternordner (z. B. "Fujifilm X-T2\2024"), in die
-// diese Items importiert würden – dort liegen ihre möglichen Event-Ordner.
+// Parents returns the parent folders (e.g. "Fujifilm X-T2\2024") into which
+// these items would be imported – that's where their possible event folders are.
 func Parents(items []Item, cfg config.Config) []string {
 	var out []string
 	for _, it := range items {
@@ -43,10 +43,10 @@ func Parents(items []Item, cfg config.Config) []string {
 	return out
 }
 
-// parentsOf: die Elternordner, in denen ein Event für den Tag date liegen kann.
-// Bei Jahr\Monat auch der Vormonat: Ein Event, das am 30. Juli begann, liegt im
-// Juli-Ordner – auch für Fotos vom 2. August soll es als Ziel erscheinen. Nur
-// im selben Jahr: Ein Event endet nie im nächsten Jahr (siehe ValidateEvents).
+// parentsOf: the parent folders in which an event for the day date can lie.
+// For Year\Month also the previous month: an event that began on July 30 lies in the
+// July folder – it should appear as a destination for photos from August 2 too. Only
+// within the same year: an event never ends in the next year (see ValidateEvents).
 func parentsOf(cfg config.Config, camera, date string) []string {
 	out := []string{parentFolder(cfg, camera, date)}
 	if cfg.Layout == config.LayoutYearMonth {
@@ -57,11 +57,11 @@ func parentsOf(cfg config.Config, camera, date string) []string {
 	return out
 }
 
-// folderFor entscheidet den Event-/Monatsordner eines Items (relativ zum Arbeitsordner).
+// folderFor decides the event/month folder of an item (relative to the working folder).
 //
-//	ohne Event:             "2024-07" (oder "2024-07-13" bei Tagesordnern)
-//	bestehender Ordner:     "2024-07-13 Japan" – unverändert übernommen
-//	neues Event:            Starttag + Name, z. B. "2024-07-13 Japan"
+//	without event:          "2024-07" (or "2024-07-13" for day folders)
+//	existing folder:        "2024-07-13 Japan" – taken over unchanged
+//	new event:              start day + name, e.g. "2024-07-13 Japan"
 func folderFor(it Item, event string, starts map[string]string, cfg config.Config) string {
 	var day, name string
 	switch {
@@ -95,8 +95,8 @@ func monthOf(date string) string {
 	return date[:7]
 }
 
-// eventOf liefert den Event-Schlüssel eines Ordners ("…\2024-07-13 Japan" → "2024-07-13 Japan"),
-// leer bei Monats-/Tagesordnern.
+// eventOf returns the event key of a folder ("…\2024-07-13 Japan" → "2024-07-13 Japan"),
+// empty for month/day folders.
 func eventOf(folder string) string {
 	if base := filepath.Base(folder); isEventFolderName(base) {
 		return base
@@ -104,12 +104,12 @@ func eventOf(folder string) string {
 	return ""
 }
 
-// CameraFolder ist der Ordnername, unter dem Fotos eines Kameramodells landen.
+// CameraFolder is the folder name under which photos of a camera model end up.
 func CameraFolder(cfg config.Config, model string) string {
 	return sanitize(cfg.CameraName(model))
 }
 
-// subDir hängt einen Unterordner an (RAW, Video, Export). Leerer Name = kein Unterordner.
+// subDir appends a subfolder (RAW, Video, Export). Empty name = no subfolder.
 func subDir(dir, name string) string {
 	if s := sanitize(name); s != "" {
 		return filepath.Join(dir, s)
@@ -117,8 +117,8 @@ func subDir(dir, name string) string {
 	return dir
 }
 
-// sanitize entfernt Zeichen, die in Windows-Dateinamen verboten sind (auch \ und /,
-// damit ein Eventname keine Unterordner erzeugt), und räumt Leerzeichen am Rand auf.
+// sanitize removes characters that are forbidden in Windows file names (including \ and /,
+// so an event name doesn't create subfolders), and trims whitespace at the edges.
 func sanitize(s string) string {
 	s = strings.Map(func(c rune) rune {
 		if strings.ContainsRune(`<>:"|?*\/`, c) || c < 32 {
@@ -126,6 +126,6 @@ func sanitize(s string) string {
 		}
 		return c
 	}, s)
-	s = strings.Join(strings.Fields(s), " ") // Mehrfach-Leerzeichen zusammenfassen
+	s = strings.Join(strings.Fields(s), " ") // collapse multiple spaces
 	return strings.Trim(s, " -_.")
 }

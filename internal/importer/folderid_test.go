@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// mustFolderID legt die Kennung des Arbeitsordners an (Testhelfer).
+// mustFolderID creates the ID of the working folder (test helper).
 func mustFolderID(t *testing.T, workDir string) string {
 	t.Helper()
 	id, err := EnsureFolderID(workDir)
@@ -19,7 +19,7 @@ func mustFolderID(t *testing.T, workDir string) string {
 }
 
 func TestFolderID(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "Fotos") // gibt es noch nicht
+	dir := filepath.Join(t.TempDir(), "Fotos") // doesn't exist yet
 	if id := ReadFolderID(dir); id != "" {
 		t.Fatalf("ohne Datei: %q", id)
 	}
@@ -28,7 +28,7 @@ func TestFolderID(t *testing.T) {
 		t.Fatalf("Kennung nicht stabil: %q / %q", id, ReadFolderID(dir))
 	}
 
-	// Ordner verschoben: Die Kennung zieht mit.
+	// Folder moved: the ID moves with it.
 	moved := filepath.Join(t.TempDir(), "woanders")
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
@@ -37,8 +37,8 @@ func TestFolderID(t *testing.T) {
 		t.Error("Kennung nach dem Verschieben verloren")
 	}
 
-	// Kaputte, versteckte Datei: wird durch eine neue ersetzt (Rename ersetzt auch
-	// unter Windows eine versteckte Datei).
+	// Broken, hidden file: is replaced by a new one (Rename replaces a hidden
+	// file on Windows too).
 	path := filepath.Join(moved, FolderIDFile)
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -55,9 +55,9 @@ func TestFolderID(t *testing.T) {
 	}
 }
 
-// Der Kern: Ein neuer, leerer Arbeitsordner kennt die gelöschten Fotos des alten
-// nicht – dort wird alles normal importiert. Im alten bleibt Gelöschtes gelöscht,
-// auch nachdem er verschoben wurde.
+// The core: a new, empty working folder doesn't know the deleted photos of the old
+// one – everything is imported normally there. In the old one deleted stays deleted,
+// even after it was moved.
 func TestDeletedOnlyInSameWorkDir(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = filepath.Join(t.TempDir(), "alt")
@@ -74,14 +74,14 @@ func TestDeletedOnlyInSameWorkDir(t *testing.T) {
 	if ReadFolderID(cfg.WorkDir) == "" || h.Len() != 1 {
 		t.Fatalf("Import hat keine Kennung angelegt oder nichts eingetragen: %d", h.Len())
 	}
-	if err := os.Remove(p.Items[0].Dest); err != nil { // Ausschuss gelöscht
+	if err := os.Remove(p.Items[0].Dest); err != nil { // reject deleted
 		t.Fatal(err)
 	}
 	if p := BuildPlan(items, cfg, Options{History: h}); p.Items[0].Status != StatusDeleted {
 		t.Errorf("im alten Ordner: %s, erwartet gelöscht", p.Items[0].Status)
 	}
 
-	// Verschoben (anderes Laufwerk): bleibt gelöscht.
+	// Moved (different drive): stays deleted.
 	moved := filepath.Join(t.TempDir(), "neu-laufwerk")
 	if err := os.Rename(cfg.WorkDir, moved); err != nil {
 		t.Fatal(err)
@@ -91,20 +91,20 @@ func TestDeletedOnlyInSameWorkDir(t *testing.T) {
 		t.Errorf("nach Verschieben: %s, erwartet gelöscht", p.Items[0].Status)
 	}
 
-	// Neuer, leerer Ordner: neu.
+	// New, empty folder: new.
 	cfg.WorkDir = filepath.Join(t.TempDir(), "leer")
 	if p := BuildPlan(items, cfg, Options{History: h}); p.Items[0].Status != StatusNew {
 		t.Errorf("im neuen Ordner: %s, erwartet neu", p.Items[0].Status)
 	}
 }
 
-// Mehrere gleichzeitige Aufrufe (Import + Einlesen) bekommen dieselbe Kennung.
+// Several concurrent calls (import + scan) get the same ID.
 func TestFolderIDConcurrent(t *testing.T) {
 	dir := t.TempDir()
 	ids := make(chan string, 8)
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1) // WaitGroup.Go erst ab Go 1.25, das Modul erlaubt noch 1.24
+		wg.Add(1) // WaitGroup.Go only as of Go 1.25, the module still allows 1.24
 		go func() { defer wg.Done(); id, _ := EnsureFolderID(dir); ids <- id }()
 	}
 	wg.Wait()
@@ -117,12 +117,12 @@ func TestFolderIDConcurrent(t *testing.T) {
 	}
 }
 
-// Lässt sich die Kennung nicht anlegen (Platte weg), fängt der Import gar nicht erst an.
+// If the ID can't be created (drive gone), the import doesn't even start.
 func TestImportNeedsFolderID(t *testing.T) {
 	cfg := testConfig()
 	blocker := filepath.Join(t.TempDir(), "datei")
 	writeFile(t, blocker, "x", time.Now())
-	cfg.WorkDir = filepath.Join(blocker, "Fotos") // unter einer Datei: nicht anlegbar
+	cfg.WorkDir = filepath.Join(blocker, "Fotos") // under a file: can't be created
 	card := t.TempDir()
 	writeFile(t, filepath.Join(card, "a.JPG"), "aaa", time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local))
 	items, _, err := Scan(card, cfg)
@@ -138,7 +138,7 @@ func TestImportNeedsFolderID(t *testing.T) {
 func TestAdoptLegacy(t *testing.T) {
 	it := Item{Name: "a.JPG", Size: 3, ModTime: time.Date(2024, 7, 13, 12, 0, 0, 0, time.UTC)}
 	h, _ := LoadHistory(filepath.Join(t.TempDir(), HistoryFile))
-	h.Add("", "K1", time.Now(), it) // Eintrag von vor der Kennung
+	h.Add("", "K1", time.Now(), it) // entry from before the ID
 
 	empty := t.TempDir()
 	if n, err := h.AdoptLegacy(empty); n != 0 || err != nil || ReadFolderID(empty) != "" {
@@ -157,8 +157,8 @@ func TestAdoptLegacy(t *testing.T) {
 		t.Errorf("zweiter Lauf hat nochmal %d übernommen", n)
 	}
 
-	// Ordner mit Kennung (von dieser Version angelegt, z. B. nach Umstellen auf
-	// einen neuen Ordner): übernimmt keine alten Einträge.
+	// Folder with an ID (created by this version, e.g. after switching to
+	// a new folder): adopts no old entries.
 	other := Item{Name: "b.JPG", Size: 3, ModTime: it.ModTime}
 	h.Add("", "K1", time.Now(), other)
 	fresh := t.TempDir()
@@ -169,13 +169,13 @@ func TestAdoptLegacy(t *testing.T) {
 	if n, _ := h.AdoptLegacy(fresh); n != 0 || h.Has(other, freshID) {
 		t.Errorf("Ordner mit Kennung hat %d alte Einträge übernommen", n)
 	}
-	// Add ordnet den alten Eintrag zu, sobald die Datei dort gefunden wird – ohne Duplikat.
+	// Add assigns the old entry as soon as the file is found there – without a duplicate.
 	before := h.Len()
 	h.Add(freshID, "K1", time.Now(), other)
 	if !h.Has(other, freshID) || h.Len() != before {
 		t.Errorf("alter Eintrag nicht übernommen: has=%v, %d → %d Einträge", h.Has(other, freshID), before, h.Len())
 	}
-	// Gespeichert: nach dem Neuladen noch zugeordnet.
+	// Saved: still assigned after reloading.
 	h2, err := LoadHistory(h.path)
 	if err != nil || !h2.Has(it, id) {
 		t.Errorf("nach Neuladen nicht zugeordnet: %v", err)

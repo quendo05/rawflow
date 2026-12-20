@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// Der ganze Ablauf: importieren → Ausschuss lokal löschen → neu einlesen.
-// Das gelöschte Foto gilt nicht als neu, außer man holt seinen Tag zurück.
+// The whole flow: import → delete rejects locally → scan again.
+// The deleted photo doesn't count as new, unless you restore its day.
 func TestHistoryDeleted(t *testing.T) {
 	cfg := testConfig()
 	cfg.WorkDir = t.TempDir()
@@ -22,7 +22,7 @@ func TestHistoryDeleted(t *testing.T) {
 		t.Fatalf("scan: %v, %d items", err, len(items))
 	}
 
-	h, err := LoadHistory(path) // Datei fehlt noch → leere Historie, kein Fehler
+	h, err := LoadHistory(path) // file doesn't exist yet → empty history, no error
 	if err != nil || h.Len() != 0 {
 		t.Fatalf("leere Historie: %v, %d", err, h.Len())
 	}
@@ -31,13 +31,13 @@ func TestHistoryDeleted(t *testing.T) {
 		t.Fatalf("import: %+v", pr)
 	}
 
-	// Neu laden: Der Import hat die Historie gespeichert.
+	// Reload: the import saved the history.
 	h, err = LoadHistory(path)
 	if err != nil || h.Len() != 2 {
 		t.Fatalf("nach Import: %v, %d Einträge", err, h.Len())
 	}
 
-	// b.JPG als Ausschuss lokal löschen.
+	// Delete b.JPG locally as a reject.
 	if err := os.Remove(p.Items[1].Dest); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestHistoryDeleted(t *testing.T) {
 	if p.New != 0 || p.Deleted != 1 || p.Bytes != 0 || len(p.ExportDirs) != 0 {
 		t.Errorf("new %d, deleted %d, bytes %d, export %v", p.New, p.Deleted, p.Bytes, p.ExportDirs)
 	}
-	// Der Import darf die gelöschte Datei nicht wieder anlegen.
+	// The import must not recreate the deleted file.
 	if pr := runJob(t, p); pr.Total != 0 || pr.Copied != 0 {
 		t.Errorf("Import nach Löschen: %+v", pr)
 	}
@@ -56,26 +56,26 @@ func TestHistoryDeleted(t *testing.T) {
 		t.Errorf("gelöschte Datei wurde wieder angelegt: %v", err)
 	}
 
-	// Ausdrücklich zurückholen.
+	// Restore explicitly.
 	p = BuildPlan(items, cfg, Options{History: h, Restore: map[string]bool{"2024-07-13": true}})
 	if b := p.Items[1]; b.Status != StatusNew || !b.Reimport || p.New != 1 || p.Deleted != 0 {
 		t.Errorf("restore: b=%s, new %d, deleted %d", b.Status, p.New, p.Deleted)
 	}
 
-	// Einzeln zurückholen: nur genau diese Datei.
+	// Restore individually: only exactly this file.
 	p = BuildPlan(items, cfg, Options{History: h, RestoreFiles: map[string]bool{items[1].Src: true}})
 	if b := p.Items[1]; b.Status != StatusNew || !b.Reimport || p.New != 1 {
 		t.Errorf("restore file: b=%s reimport=%v, new %d", b.Status, b.Reimport, p.New)
 	}
 
-	// Ohne Historie (nil) ist b.JPG einfach neu.
+	// Without a history (nil) b.JPG is simply new.
 	if p = BuildPlan(items, cfg, Options{}); p.Items[1].Status != StatusNew {
 		t.Errorf("ohne Historie: %s", p.Items[1].Status)
 	}
 }
 
-// Sync räumt pro Karte auf: Was von dieser Karte verschwunden ist, fliegt sofort
-// raus, Einträge anderer Karten erst nach ~6 Monaten ohne Kontakt.
+// Sync cleans up per card: whatever disappeared from this card is dropped immediately,
+// entries of other cards only after ~6 months without contact.
 func TestHistorySync(t *testing.T) {
 	now := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
 	item := func(name string, mod time.Time) Item { return Item{Name: name, Size: 100, ModTime: mod} }
@@ -86,9 +86,9 @@ func TestHistorySync(t *testing.T) {
 
 	h, _ := LoadHistory("")
 	h.Add("w", "A", now.AddDate(0, 0, -1), a, b)
-	h.Add("w", "B", now.AddDate(0, -2, 0), other)                                               // andere Karte, vor 2 Monaten gesehen
-	h.Add("w", "ALT", now.AddDate(0, -7, 0), old)                                               // formatierte Karte, 7 Monate her
-	h.Sync("A", []Item{{Name: a.Name, Size: a.Size, ModTime: a.ModTime.Add(time.Second)}}, now) // b in der Kamera gelöscht
+	h.Add("w", "B", now.AddDate(0, -2, 0), other)                                               // other card, seen 2 months ago
+	h.Add("w", "ALT", now.AddDate(0, -7, 0), old)                                               // formatted card, 7 months ago
+	h.Sync("A", []Item{{Name: a.Name, Size: a.Size, ModTime: a.ModTime.Add(time.Second)}}, now) // b deleted in the camera
 
 	if !h.Has(a, "w") || h.Has(b, "w") {
 		t.Errorf("Karte A: a=%v (soll bleiben), b=%v (soll weg)", h.Has(a, "w"), h.Has(b, "w"))
@@ -99,13 +99,13 @@ func TestHistorySync(t *testing.T) {
 	if h.Has(old, "w") {
 		t.Error("7 Monate alter Eintrag wurde nicht aufgeräumt")
 	}
-	// a wurde gerade gesehen: Die 6 Monate laufen neu.
+	// a was just seen: the 6 months start again.
 	h.Sync("C", nil, now.AddDate(0, 5, 0))
 	if !h.Has(a, "w") || h.Has(other, "w") {
 		t.Errorf("nach 5 Monaten: a=%v (soll bleiben), other=%v (7 Monate ungesehen, soll weg)", h.Has(a, "w"), h.Has(other, "w"))
 	}
 
-	// Ohne Karten-ID (macOS) wird nichts pro Karte gelöscht.
+	// Without a card ID (macOS) nothing is deleted per card.
 	h.Add("w", "", now, b)
 	h.Sync("", nil, now)
 	if !h.Has(b, "w") {
@@ -113,7 +113,7 @@ func TestHistorySync(t *testing.T) {
 	}
 }
 
-// Eine leere History{} (Nullwert) muss benutzbar sein, ohne LoadHistory.
+// An empty History{} (zero value) must be usable without LoadHistory.
 func TestHistoryZero(t *testing.T) {
 	var h History
 	it := Item{Name: "a.JPG", Size: 1, ModTime: time.Now()}
@@ -126,7 +126,7 @@ func TestHistoryZero(t *testing.T) {
 	}
 }
 
-// Eine kaputte Datei wird beiseitegelegt statt überschrieben.
+// A broken file is moved aside instead of overwritten.
 func TestHistoryBroken(t *testing.T) {
 	path := filepath.Join(t.TempDir(), HistoryFile)
 	if err := os.WriteFile(path, []byte("{kaputt"), 0o644); err != nil {

@@ -15,36 +15,36 @@ import (
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
-// ExistingEvent ist ein Event-Ordner, der im Arbeitsordner schon existiert –
-// z. B. von einem früheren Import. Die UI zeigt ihn im Baum als Ziel an,
-// damit man neue Tage nachträglich in ein bestehendes Event legen kann.
+// ExistingEvent is an event folder that already exists in the working folder –
+// e.g. from an earlier import. The UI shows it in the tree as a destination,
+// so new days can later be added to an existing event.
 type ExistingEvent struct {
-	Folder string `json:"folder"` // relativ zum Arbeitsordner
-	// Event ist der volle Ordnername ("2024-07-13 Japan - Tokyo"). Er dient in
-	// der events-Map als Schlüssel: Tage mit diesem Wert landen genau in diesem Ordner.
+	Folder string `json:"folder"` // relative to the working folder
+	// Event is the full folder name ("2024-07-13 Japan - Tokyo"). It serves as the
+	// key in the events map: days with this value end up in exactly this folder.
 	Event string `json:"event"`
-	First string `json:"first"` // ältestes Foto im Ordner (YYYY-MM-DD), leer wenn leer
-	Last  string `json:"last"`  // neuestes Foto im Ordner
-	Files int    `json:"files"` // Anzahl Fotos/Videos im Ordner
-	// NAS: Der Ordner liegt nur auf dem NAS, nicht im Arbeitsordner. Ein Import
-	// legt ihn lokal unter demselben Pfad an – so passt er später beim Sync.
+	First string `json:"first"` // oldest photo in the folder (YYYY-MM-DD), empty if the folder is empty
+	Last  string `json:"last"`  // newest photo in the folder
+	Files int    `json:"files"` // number of photos/videos in the folder
+	// NAS: the folder exists only on the NAS, not in the working folder. An import
+	// creates it locally under the same path – so it matches later during sync.
 	NAS bool `json:"nas,omitempty"`
 }
 
-// ScanEvents liest die Event-Ordner unter den Elternordnern in root – etwa dem
-// NAS-Ordner, der wie der Arbeitsordner aufgebaut ist. Gelesen werden nur
-// Ordner- und Dateinamen, Größen und Datum, keine Fotos. Fehlende Ordner zählen
-// als leer; ob root überhaupt erreichbar ist, prüft der Aufrufer.
+// ScanEvents reads the event folders under the parent folders in root – such as
+// the NAS folder, which is structured like the working folder. Only folder and
+// file names, sizes and dates are read, no photos. Missing folders count
+// as empty; whether root is reachable at all is up to the caller.
 //
-// Nur Event-Ordner werden gelesen, Monatsordner ("2024-07") nicht: Übers Netz
-// kostet jede Datei eine Anfrage, und Monatsordner sind keine Ziele im Baum.
+// Only event folders are read, month folders ("2024-07") are not: over the
+// network each file costs a request, and month folders are not destinations in the tree.
 func ScanEvents(root string, parents []string, exportFolder string) []ExistingEvent {
 	var out []ExistingEvent
-	discard := map[string][]knownFile{} // indexFolder füllt ihn; vom NAS brauchen wir nur den Zeitraum
+	discard := map[string][]knownFile{} // indexFolder fills it; from the NAS we only need the time span
 	for _, parent := range parents {
 		entries, err := os.ReadDir(filepath.Join(root, parent))
 		if err != nil {
-			continue // Ordner gibt es (noch) nicht
+			continue // folder doesn't exist (yet)
 		}
 		for _, e := range entries {
 			if !e.IsDir() || !isEventFolderName(e.Name()) {
@@ -60,9 +60,9 @@ func ScanEvents(root string, parents []string, exportFolder string) []ExistingEv
 	return out
 }
 
-// mergeEvents nimmt Event-Ordner vom NAS zu den lokalen dazu. Gibt es einen
-// Ordner auf beiden Seiten, bleibt er ein Eintrag, nur sein Zeitraum wächst:
-// Lokal liegt manchmal nur ein Teil (der Rest schon freigegeben).
+// mergeEvents adds event folders from the NAS to the local ones. If a folder
+// exists on both sides, it stays a single entry, only its time span grows:
+// locally sometimes only part of it remains (the rest already freed up).
 func mergeEvents(local, nas []ExistingEvent) []ExistingEvent {
 	out := slices.Clone(local)
 	for _, n := range nas {
@@ -84,37 +84,37 @@ func mergeEvents(local, nas []ExistingEvent) []ExistingEvent {
 	return out
 }
 
-// Event-Ordner beginnen immer mit dem Starttag: "2024-07-13 Japan - Tokyo".
-// Auch ältere Ordner mit Zeitraum ("2024-07-13 bis 07-15 Italien") passen.
+// Event folders always start with the start day: "2024-07-13 Japan - Tokyo".
+// Older folders with a date range ("2024-07-13 bis 07-15 Italien") match too.
 var reEventFolder = regexp.MustCompile(`^(\d{4})-\d{2}-\d{2} \S`)
 
-// isEventFolderName meldet, ob ein Name schon wie ein fertiger Event-Ordner aussieht.
-// So ein Name wird unverändert übernommen, statt noch ein Datum davorzusetzen.
+// isEventFolderName reports whether a name already looks like a finished event folder.
+// Such a name is taken over unchanged instead of prefixing another date.
 func isEventFolderName(name string) bool {
 	return reEventFolder.MatchString(name)
 }
 
-// knownFile ist eine Datei, die schon im Arbeitsordner liegt.
+// knownFile is a file that already lies in the working folder.
 type knownFile struct {
-	path    string // absoluter Pfad
-	folder  string // Event-/Monatsordner relativ zum Arbeitsordner
+	path    string // absolute path
+	folder  string // event/month folder relative to the working folder
 	size    int64
-	modTime time.Time // rawflow setzt es beim Kopieren auf das Original
+	modTime time.Time // rawflow sets it to the original's when copying
 }
 
-// fileKey: Dateiname (ohne Groß/Klein) + Größe – der Schlüssel der Import-Historie.
+// fileKey: file name (case-insensitive) + size – the key of the import history.
 func fileKey(name string, size int64) string {
 	return strings.ToLower(name) + "|" + strconv.FormatInt(size, 10)
 }
 
-// reCopySuffix: "_1", "_2", … – so heißen Kopien, die rawflow bei einem
-// Namenskonflikt anlegt (uniqueName).
+// reCopySuffix: "_1", "_2", … – the names of copies rawflow creates on a
+// name conflict (uniqueName).
 var reCopySuffix = regexp.MustCompile(`.+(_\d+)$`)
 
-// nameKeys liefert die Namen, unter denen eine Datei im Index steht: ihr eigener
-// und – bei "DSCF0001_1.RAF" – zusätzlich der Name auf der Karte ("dscf0001.raf").
-// Ein falscher Zweitname ("IMG_1234.CR3" → "img.cr3") schadet nicht: Ob es
-// wirklich dasselbe Foto ist, entscheidet findImported.
+// nameKeys returns the names under which a file is indexed: its own
+// and – for "DSCF0001_1.RAF" – additionally the name on the card ("dscf0001.raf").
+// A wrong second name ("IMG_1234.CR3" → "img.cr3") does no harm: whether it
+// really is the same photo is decided by findImported.
 func nameKeys(name string) []string {
 	name = strings.ToLower(name)
 	ext := filepath.Ext(name)
@@ -125,26 +125,26 @@ func nameKeys(name string) []string {
 	return []string{name}
 }
 
-// workDirIndex ist das, was rawflow über den Arbeitsordner weiß.
+// workDirIndex is what rawflow knows about the working folder.
 type workDirIndex struct {
 	events []ExistingEvent
-	files  map[string][]knownFile // Dateiname (klein) → Fundstellen, siehe nameKeys
+	files  map[string][]knownFile // file name (lowercase) → locations, see nameKeys
 }
 
-// scanWorkDir liest die Ordner unter den angegebenen Elternordnern
-// (z. B. "Fujifilm X-T2\2024"): welche Event-Ordner es gibt und welche Dateien
-// schon importiert sind. Gelesen werden nur Namen, Größen und Datum, keine
-// Inhalte – deshalb ist das auch bei tausenden Fotos schnell.
+// scanWorkDir reads the folders under the given parent folders
+// (e.g. "Fujifilm X-T2\2024"): which event folders exist and which files
+// are already imported. Only names, sizes and dates are read, no
+// contents – that's why this is fast even with thousands of photos.
 //
-// parents sind die Ordner, in die diese Karte importiert: Ihre Event-Ordner
-// werden Ziele im Baum. others werden nur nach schon importierten Dateien
-// durchsucht – etwa der Ordner einer Kamera, die inzwischen anders heißt.
+// parents are the folders this card imports into: their event folders
+// become destinations in the tree. others are only searched for already
+// imported files – such as the folder of a camera that has since been renamed.
 func scanWorkDir(workDir string, parents, others []string, exportFolder string) workDirIndex {
 	idx := workDirIndex{files: map[string][]knownFile{}}
 	for _, parent := range slices.Concat(parents, others) {
 		entries, err := os.ReadDir(filepath.Join(workDir, parent))
 		if err != nil {
-			continue // Ordner gibt es noch nicht – nichts zu erkennen
+			continue // folder doesn't exist yet – nothing to recognize
 		}
 		for _, e := range entries {
 			if !e.IsDir() {
@@ -161,10 +161,10 @@ func scanWorkDir(workDir string, parents, others []string, exportFolder string) 
 	return idx
 }
 
-// allParents liefert alle Elternordner der angegebenen Jahre, egal unter welchem
-// Kameranamen: "*\2024" bzw. "2024\*". So bleibt ein schon importiertes Foto
-// "vorhanden", auch wenn seine Kamera umbenannt oder entfernt wurde. Ordner, die
-// in parents schon vorkommen, fehlen (Windows: ohne Groß-/Kleinschreibung).
+// allParents returns all parent folders of the given years, regardless of the
+// camera name: "*\2024" or "2024\*". This way an already imported photo stays
+// "present" even if its camera was renamed or removed. Folders that
+// already appear in parents are left out (Windows: case-insensitive).
 func allParents(cfg config.Config, years, parents []string) []string {
 	var r []string
 	add := func(p string) {
@@ -174,7 +174,7 @@ func allParents(cfg config.Config, years, parents []string) []string {
 	}
 	dirs := func(dir string) []string {
 		var names []string
-		entries, _ := os.ReadDir(dir) // fehlt der Ordner, gibt es dort auch nichts wiederzuerkennen
+		entries, _ := os.ReadDir(dir) // if the folder is missing, there's nothing to recognize there either
 		for _, e := range entries {
 			if e.IsDir() {
 				names = append(names, e.Name())
@@ -184,7 +184,7 @@ func allParents(cfg config.Config, years, parents []string) []string {
 	}
 	switch cfg.Layout {
 	case config.LayoutYear:
-		// keine Kameraebene – parents enthält schon alle Jahre
+		// no camera level – parents already contains all years
 	case config.LayoutYearMonth:
 		for _, y := range years {
 			for _, m := range dirs(filepath.Join(cfg.WorkDir, y)) {
@@ -208,8 +208,8 @@ func allParents(cfg config.Config, years, parents []string) []string {
 	return r
 }
 
-// cameraFolderOf liefert den Kameraordner aus einem Ordner wie
-// "Fujifilm X-T2\2024\2024-07" (leer beim Layout ohne Kameraebene).
+// cameraFolderOf returns the camera folder from a folder like
+// "Fujifilm X-T2\2024\2024-07" (empty for the layout without a camera level).
 func cameraFolderOf(folder string, cfg config.Config) string {
 	parts := strings.Split(folder, string(filepath.Separator))
 	switch {
@@ -225,11 +225,11 @@ func cameraFolderOf(folder string, cfg config.Config) string {
 	}
 }
 
-// indexFolder nimmt alle Fotos/Videos eines Event-/Monatsordners in den Index
-// auf und liefert ältestes und neuestes Datum. Der Export-Ordner zählt nicht
-// mit – Exporte entstehen erst später und sind keine Originale von der Karte.
-// Der Zeitraum kommt aus RAWs und Videos: In JPGs schreibt Lightroom, dann wäre
-// ihr Datum der Tag der Bearbeitung. Nur ohne RAWs und Videos zählen die JPGs.
+// indexFolder adds all photos/videos of an event/month folder to the index
+// and returns the oldest and newest date. The export folder doesn't
+// count – exports are created later and are not originals from the card.
+// The time span comes from RAWs and videos: Lightroom writes into JPGs, so their
+// date would be the day of editing. Only without RAWs and videos do the JPGs count.
 func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile) (first, last string, n int) {
 	var originals, all span
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -240,7 +240,7 @@ func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile)
 			if path == dir {
 				return nil
 			}
-			// nur eine Ebene tief (RAW\, Video\) und nie in den Export-Ordner
+			// only one level deep (RAW\, Video\) and never into the export folder
 			rel, _ := filepath.Rel(dir, path)
 			if strings.ContainsRune(rel, filepath.Separator) || (exportFolder != "" && strings.EqualFold(d.Name(), exportFolder)) {
 				return filepath.SkipDir
@@ -276,7 +276,7 @@ func indexFolder(dir, folder, exportFolder string, files map[string][]knownFile)
 	return s.lo.Format("2006-01-02"), s.hi.Format("2006-01-02"), n
 }
 
-// span ist ein Zeitraum von lo bis hi; der Nullwert ist leer.
+// span is a time range from lo to hi; the zero value is empty.
 type span struct{ lo, hi time.Time }
 
 func (s *span) add(t time.Time) {
@@ -288,30 +288,30 @@ func (s *span) add(t time.Time) {
 	}
 }
 
-// sameTime vergleicht Änderungszeiten auf 2 s genau: FAT/exFAT-Karten speichern
-// nur gerade Sekunden, die Kopie auf NTFS ist genauer.
+// sameTime compares modification times to within 2 s: FAT/exFAT cards store
+// only even seconds, the copy on NTFS is more precise.
 func sameTime(a, b time.Time) bool { return a.Sub(b).Abs() < 2*time.Second }
 
-// match ist das Ergebnis von findImported.
+// match is the result of findImported.
 type match struct {
 	kf     knownFile
-	ok     bool // schon importiert (oder zumindest gleicher Name + gleiche Größe)
-	sure   bool // sicher dasselbe Foto; sonst prüft der Import per Hash nach
-	edited bool // dasselbe Foto, aber seit dem Import verändert (z. B. Lightroom)
+	ok     bool // already imported (or at least same name + same size)
+	sure   bool // definitely the same photo; otherwise the import checks via hash
+	edited bool // same photo, but modified since the import (e.g. Lightroom)
 }
 
-// findImported sucht eine Datei von der Karte im Arbeitsordner. Kandidaten sind
-// alle Dateien mit demselben Namen, dann entscheidet in dieser Reihenfolge:
+// findImported looks for a file from the card in the working folder. Candidates are
+// all files with the same name, then the following decides, in this order:
 //
-//  1. Größe und Änderungsdatum gleich (siehe sameTime): dasselbe Foto.
-//  2. Aufnahmezeit (EXIF, auf die Sekunde) und Kamera gleich: dasselbe Foto,
-//     nur bearbeitet – Lightroom schreibt Metadaten in JPGs, dann ändern sich
-//     Größe und Datum. Andere Aufnahmezeit: ein anderes Foto, denn nach DSCF9999
-//     fängt die Kamera wieder bei DSCF0001 an.
-//  3. Ohne EXIF (z. B. HEIF, MTS) bleibt nur gleiche Größe: Der Import prüft per Hash.
-//     Ein bearbeitetes Foto ohne EXIF wird nicht erkannt – das nehmen wir hin.
+//  1. Same size and modification date (see sameTime): the same photo.
+//  2. Same capture time (EXIF, to the second) and camera: the same photo,
+//     just edited – Lightroom writes metadata into JPGs, which changes
+//     size and date. Different capture time: a different photo, because after DSCF9999
+//     the camera starts again at DSCF0001.
+//  3. Without EXIF (e.g. HEIF, MTS) only the same size remains: the import checks via hash.
+//     An edited photo without EXIF is not recognized – we accept that.
 //
-// Die EXIF-Köpfe werden nur gelesen, wenn Schritt 1 nichts findet (mc cacht sie).
+// The EXIF headers are only read if step 1 finds nothing (mc caches them).
 func findImported(it Item, files map[string][]knownFile, mc *MetaCache) match {
 	cands := files[strings.ToLower(it.Name)]
 	for _, c := range cands {
@@ -324,7 +324,7 @@ func findImported(it Item, files map[string][]knownFile, mc *MetaCache) match {
 		for _, c := range cands {
 			m, ok := mc.read(c)
 			if !ok {
-				decided = false // ohne EXIF entscheidet Schritt 3
+				decided = false // without EXIF, step 3 decides
 				continue
 			}
 			if m.Taken.Equal(it.Taken) && sameModel(m.Model, it.Model) {
@@ -332,7 +332,7 @@ func findImported(it Item, files map[string][]knownFile, mc *MetaCache) match {
 			}
 		}
 		if decided {
-			return match{} // alle Kandidaten sind andere Fotos
+			return match{} // all candidates are different photos
 		}
 	}
 	for _, c := range cands {
@@ -343,17 +343,17 @@ func findImported(it Item, files map[string][]knownFile, mc *MetaCache) match {
 	return match{}
 }
 
-// sameModel: Videos haben oft kein Modell (Scan ergänzt es vom selben Tag) – dann zählt es nicht.
+// sameModel: videos often have no model (Scan fills it in from the same day) – then it doesn't count.
 func sameModel(a, b string) bool { return a == "" || b == "" || a == b }
 
-// suggestEvents schlägt für Tage ohne Event ein bestehendes Event vor, wenn
-// der Tag im Zeitraum dieses Events liegt (erstes bis letztes Foto) – z. B.
-// weil die Karte noch nicht formatiert war oder ein Tag vergessen wurde.
-// Tage, die schon (teilweise) importiert sind, haben ihren Ordner bereits (home).
+// suggestEvents suggests an existing event for days without an event if
+// the day lies within that event's time span (first to last photo) – e.g.
+// because the card wasn't formatted yet or a day was forgotten.
+// Days that are already (partially) imported already have their folder (home).
 //
-// Ein Ordner, der nur auf dem NAS liegt, kommt nur für Tage mit neuen Fotos
-// (newDays) in Frage: Stünden dort bloß lokal gelöschte Fotos, sähe es aus, als
-// wären sie auf dem NAS gelöscht worden – sie bleiben im Monatsordner.
+// A folder that exists only on the NAS is only considered for days with new photos
+// (newDays): if only locally deleted photos ended up there, it would look as if
+// they had been deleted on the NAS – they stay in the month folder.
 func suggestEvents(items []Item, parentOf map[string][]string, existing []ExistingEvent, events map[string]string, home, newDays map[string]bool) map[string]string {
 	out := map[string]string{}
 	for _, it := range items {
@@ -364,7 +364,7 @@ func suggestEvents(items []Item, parentOf map[string][]string, existing []Existi
 			if ex.First == "" || it.Date < ex.First || it.Date > ex.Last || (ex.NAS && !newDays[it.Date]) {
 				continue
 			}
-			// nur Events im passenden Elternordner (gleiche Kamera/gleiches Jahr)
+			// only events in the matching parent folder (same camera/same year)
 			if slices.Contains(parentOf[it.Date], filepath.Dir(ex.Folder)) {
 				out[it.Date] = ex.Event
 				break
@@ -374,16 +374,16 @@ func suggestEvents(items []Item, parentOf map[string][]string, existing []Existi
 	return out
 }
 
-// MetaCache merkt sich Aufnahmezeit und Kamera von Dateien im Arbeitsordner.
-// BuildPlan läuft bei jedem Ziehen in der Oberfläche neu; ohne Cache würden die
-// Dateiköpfe jedes Mal neu gelesen (später auch übers Netzwerk vom NAS).
-// Ein Eintrag gilt, solange Größe und Änderungsdatum gleich bleiben. Gelesen wird
-// nur bei Namensgleichheit (findImported), der Cache bleibt also klein.
-// Der Nullwert ist benutzbar, nil liest ohne Cache.
+// MetaCache remembers capture time and camera of files in the working folder.
+// BuildPlan runs again on every drag in the UI; without a cache the
+// file headers would be re-read every time (later also over the network from the NAS).
+// An entry is valid as long as size and modification date stay the same. Reading
+// only happens on a name match (findImported), so the cache stays small.
+// The zero value is usable; nil reads without a cache.
 type MetaCache struct {
 	mu sync.Mutex
 	m  map[string]cachedMeta
-	// readFile liest die Metadaten; nil = meta.Read. Tests setzen es.
+	// readFile reads the metadata; nil = meta.Read. Tests set it.
 	readFile func(path string) (meta.Info, error)
 }
 
@@ -394,8 +394,8 @@ type cachedMeta struct {
 	ok   bool
 }
 
-// read liefert die Metadaten von f; ok ist false, wenn die Datei keine
-// Aufnahmezeit enthält (oder nicht lesbar ist).
+// read returns the metadata of f; ok is false if the file contains no
+// capture time (or is not readable).
 func (c *MetaCache) read(f knownFile) (meta.Info, bool) {
 	readFile := meta.Read
 	if c != nil && c.readFile != nil {

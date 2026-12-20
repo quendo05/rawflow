@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// Ende-zu-Ende: Karte scannen, importieren, dann erneut planen → alles "vorhanden".
+// End to end: scan the card, import, then plan again → everything "present".
 func TestImportAndDuplicates(t *testing.T) {
 	card := filepath.Join(t.TempDir(), "DCIM", "100_FUJI")
 	os.MkdirAll(card, 0o755)
-	f := filepath.Join(card, "DSCF0001.MOV") // ohne Metadaten → Dateidatum
+	f := filepath.Join(card, "DSCF0001.MOV") // without metadata → file date
 	os.WriteFile(f, []byte("fake video data"), 0o644)
 	day := time.Date(2024, 7, 13, 12, 0, 0, 0, time.Local)
 	os.Chtimes(f, day, day)
@@ -46,7 +46,7 @@ func TestImportAndDuplicates(t *testing.T) {
 	}
 }
 
-// Eine Datei am Ziel wird nie ersetzt – auch wenn ein Plan es verlangen würde.
+// A file at the destination is never replaced – even if a plan would demand it.
 func TestCopyNeverOverwrites(t *testing.T) {
 	dir := t.TempDir()
 	src, dst := filepath.Join(dir, "karte.JPG"), filepath.Join(dir, "bearbeitet.JPG")
@@ -68,8 +68,8 @@ func TestCopyNeverOverwrites(t *testing.T) {
 	}
 }
 
-// Über ein os.Root (so schreibt der NAS-Sync): kopieren, mit replace ersetzen,
-// und nichts kommt aus dem Root heraus.
+// Via an os.Root (this is how the NAS sync writes): copy, replace with replace,
+// and nothing gets out of the root.
 func TestCopyVerifiedRoot(t *testing.T) {
 	base := t.TempDir()
 	nas := filepath.Join(base, "nas")
@@ -108,7 +108,7 @@ func TestCopyVerifiedRoot(t *testing.T) {
 		t.Errorf(".part liegt noch: %v", err)
 	}
 
-	// Ausbruch über ".." wird vom Root verweigert, außerhalb entsteht nichts.
+	// Escaping via ".." is refused by the root, nothing is created outside.
 	if _, err := CopyVerified(root, src, filepath.Join("..", "draussen.RAF"), false, nil); err == nil {
 		t.Error("Schreiben außerhalb des Roots wurde erlaubt")
 	}

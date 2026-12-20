@@ -1,9 +1,9 @@
-// Package importer scannt eine Quelle (SD-Karte), plant die Zielpfade und
-// kopiert die Dateien mit Prüfsummen-Verifikation.
+// Package importer scans a source (SD card), plans the destination paths and
+// copies the files with checksum verification.
 //
-// Der Ablauf ist bewusst zweistufig: Scan+Plan ist rein lesend und liefert
-// die Vorschau für die UI; erst Start schreibt etwas. So kann der Nutzer
-// vorher sehen, was wohin geht.
+// The process is deliberately two-stage: Scan+Plan is read-only and provides
+// the preview for the UI; only Start writes anything. This way the user can
+// see beforehand what goes where.
 package importer
 
 import (
@@ -21,22 +21,22 @@ import (
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
-// Status einer geplanten Datei.
+// Status of a planned file.
 type Status string
 
 const (
 	StatusNew       Status = "neu"
-	StatusDuplicate Status = "vorhanden"    // gleicher Name + gleiche Größe am Ziel
-	StatusConflict  Status = "konflikt"     // gleicher Name, andere Größe → bekommt Suffix
-	StatusSkipped   Status = "übersprungen" // Tag bewusst ausgelassen, bleibt nur auf der Karte
-	// StatusDeleted: schon einmal importiert, inzwischen lokal gelöscht (Ausschuss).
-	// Wird nur auf ausdrücklichen Wunsch (Options.Restore) nochmal importiert.
+	StatusDuplicate Status = "vorhanden"    // same name + same size at the destination
+	StatusConflict  Status = "konflikt"     // same name, different size → gets a suffix
+	StatusSkipped   Status = "übersprungen" // day deliberately left out, stays only on the card
+	// StatusDeleted: imported before, deleted locally since then (rejects).
+	// Only imported again on explicit request (Options.Restore).
 	StatusDeleted Status = "gelöscht"
 )
 
-// copied meldet, ob der Import eine Datei mit diesem Status anfasst. Eine Liste
-// dessen, was angefasst wird – so wird ein neuer Status nie aus Versehen kopiert.
-// Vorhandene prüft der Import nur nach, wenn bloß Name + Größe passen (Item.Verify).
+// copied reports whether the import touches a file with this status. A list
+// of what is touched – so a new status is never copied by accident.
+// Existing files are only re-checked by the import if merely name + size match (Item.Verify).
 func (s Status) copied() bool {
 	switch s {
 	case StatusNew, StatusConflict, StatusDuplicate:
@@ -45,7 +45,7 @@ func (s Status) copied() bool {
 	return false
 }
 
-// Item ist eine Datei auf der Karte samt geplantem Ziel.
+// Item is a file on the card together with its planned destination.
 type Item struct {
 	Src          string    `json:"src"`
 	Name         string    `json:"name"`
@@ -53,41 +53,41 @@ type Item struct {
 	Kind         meta.Kind `json:"kind"`
 	Model        string    `json:"model"`
 	Camera       string    `json:"camera"`
-	Date         string    `json:"date"` // YYYY-MM-DD, Gruppierungsschlüssel
+	Date         string    `json:"date"` // YYYY-MM-DD, grouping key
 	DateFromFile bool      `json:"dateFromFile"`
-	Orientation  int       `json:"orientation,omitempty"` // EXIF-Drehung für die Vorschau
+	Orientation  int       `json:"orientation,omitempty"` // EXIF rotation for the preview
 	Dest         string    `json:"dest"`
 	Status       Status    `json:"status"`
-	// Folder ist der Event-/Monatsordner relativ zum Arbeitsordner, also der
-	// Ordner über RAW/Video/Export (z. B. "Fujifilm X-T2\2024\2024-07-13 Italien").
-	// Die UI baut daraus den Explorer-Baum.
+	// Folder is the event/month folder relative to the working folder, i.e. the
+	// folder above RAW/Video/Export (e.g. "Fujifilm X-T2\2024\2024-07-13 Italien").
+	// The UI builds the explorer tree from it.
 	Folder       string `json:"folder"`
-	FolderExists bool   `json:"folderExists"` // Ordner gibt es schon am Ziel
+	FolderExists bool   `json:"folderExists"` // folder already exists at the destination
 	Event        string `json:"event"`
-	// Reimport: laut Historie schon einmal importiert und lokal gelöscht, wird
-	// aber auf Wunsch (Options.Restore/RestoreFiles) nochmal kopiert.
+	// Reimport: according to the history imported before and deleted locally, but
+	// copied again on request (Options.Restore/RestoreFiles).
 	Reimport bool `json:"reimport,omitempty"`
 
-	// Edited: schon importiert, aber seitdem verändert (z. B. in Lightroom). Bleibt unangetastet.
+	// Edited: already imported, but modified since then (e.g. in Lightroom). Left untouched.
 	Edited bool `json:"edited,omitempty"`
 
-	ModTime  time.Time `json:"-"` // Änderungsdatum auf der Karte, zum Wiedererkennen
-	Taken    time.Time `json:"-"` // Aufnahmezeit (EXIF), zum Wiedererkennen bearbeiteter Fotos
-	Verify   bool      `json:"-"` // Duplikat nur über Name + Größe erkannt → Import prüft per Hash
-	Fallback string    `json:"-"` // Ziel, falls die Hash-Prüfung einen Unterschied findet
+	ModTime  time.Time `json:"-"` // modification date on the card, for recognition
+	Taken    time.Time `json:"-"` // capture time (EXIF), for recognizing edited photos
+	Verify   bool      `json:"-"` // duplicate recognized only by name + size → import checks via hash
+	Fallback string    `json:"-"` // destination in case the hash check finds a difference
 }
 
-// ValidateEvents prüft, dass kein Event über eine Jahresgrenze geht –
-// sonst wäre unklar, in welchen Jahresordner es gehört.
+// ValidateEvents checks that no event crosses a year boundary –
+// otherwise it would be unclear which year folder it belongs in.
 func ValidateEvents(items []Item, events map[string]string) error {
-	years := map[string]string{} // Event → Jahr
+	years := map[string]string{} // event → year
 	for _, it := range items {
 		name := strings.TrimSpace(events[it.Date])
 		if name == "" || len(it.Date) < 4 {
 			continue
 		}
 		y := it.Date[:4]
-		// Ein bestehender Event-Ordner gehört fest in sein Jahr.
+		// An existing event folder belongs firmly to its year.
 		if isEventFolderName(name) && name[:4] != y {
 			return i18n.Errorf("Der %s passt nicht in %q – das Event liegt in %s", fmtDate(it.Date), name, name[:4])
 		}
@@ -99,7 +99,7 @@ func ValidateEvents(items []Item, events map[string]string) error {
 	return nil
 }
 
-// fmtDate: "2024-07-13" → "13.07.2024" für Fehlermeldungen.
+// fmtDate: "2024-07-13" → "13.07.2024" for error messages.
 func fmtDate(d string) string {
 	if len(d) != 10 || i18n.Current() == i18n.English {
 		return d
@@ -107,56 +107,56 @@ func fmtDate(d string) string {
 	return d[8:10] + "." + d[5:7] + "." + d[:4]
 }
 
-// Plan ist das Ergebnis von Scan + Zielberechnung.
+// Plan is the result of scan + destination computation.
 type Plan struct {
 	Items []Item `json:"items"`
 	New   int    `json:"new"`
 	Dupes int    `json:"dupes"`
-	Bytes int64  `json:"bytes"` // Bytes, die tatsächlich kopiert werden
-	// Skipped: neue Dateien auf übersprungenen Tagen – sie werden nicht kopiert.
+	Bytes int64  `json:"bytes"` // bytes actually copied
+	// Skipped: new files on skipped days – they are not copied.
 	Skipped int `json:"skipped"`
-	// Deleted: früher importierte, lokal gelöschte Dateien – werden nicht kopiert.
+	// Deleted: previously imported, locally deleted files – not copied.
 	Deleted int    `json:"deleted"`
-	Root    string `json:"root"` // Arbeitsordner (Wurzel des Baums)
-	// ExportDirs werden nach dem Import leer angelegt (falls in den Einstellungen aktiviert).
+	Root    string `json:"root"` // working folder (root of the tree)
+	// ExportDirs are created empty after the import (if enabled in the settings).
 	ExportDirs []string `json:"exportDirs"`
-	// Existing sind die Event-Ordner, die im Arbeitsordner schon liegen (Ziele im Baum).
+	// Existing are the event folders already in the working folder (destinations in the tree).
 	Existing []ExistingEvent `json:"existing"`
-	// Suggest: Datum → bestehendes Event, in dessen Zeitraum ein Tag ohne Event fällt.
+	// Suggest: date → existing event whose time span contains a day without an event.
 	Suggest map[string]string `json:"suggest"`
-	// ScanID setzt der Server: gehört zu den Vorschaubild-Adressen (/api/thumb?scan=…).
+	// ScanID is set by the server: part of the thumbnail URLs (/api/thumb?scan=…).
 	ScanID int `json:"scanId"`
-	// Unreadable setzt er nach dem Scan: so viele Dateien/Ordner der Karte waren nicht lesbar.
+	// Unreadable is set by it after the scan: how many files/folders on the card were unreadable.
 	Unreadable int `json:"unreadable,omitempty"`
-	// UnknownCameras: Modelle mit neuen Dateien, die nicht in den Einstellungen
-	// stehen. Solange es welche gibt, wird nicht importiert – erst hinzufügen.
+	// UnknownCameras: models with new files that aren't in the settings.
+	// As long as there are any, nothing is imported – add them first.
 	UnknownCameras []UnknownCamera `json:"unknownCameras,omitempty"`
-	// NASError setzt der Server, wenn der NAS-Ordner nicht lesbar war: Dann fehlen
-	// dessen Event-Ordner als Ziele.
+	// NASError is set by the server if the NAS folder wasn't readable: then its
+	// event folders are missing as destinations.
 	NASError string `json:"nasError,omitempty"`
-	// NASDir setzt der Server, wenn er die Event-Ordner im NAS-Ordner lesen konnte:
-	// Die Oberfläche zeigt dann schwarz auf weiß, mit welchem Ordner abgeglichen wird.
+	// NASDir is set by the server if it could read the event folders in the NAS folder:
+	// the UI then shows in black and white which folder is being compared against.
 	NASDir string `json:"nasDir,omitempty"`
 }
 
-// UnknownCamera ist ein Kameramodell auf der Karte, das der Nutzer noch nicht hinzugefügt hat.
+// UnknownCamera is a camera model on the card that the user hasn't added yet.
 type UnknownCamera struct {
-	Model string `json:"model"` // EXIF-Modell
-	Name  string `json:"name"`  // Vorschlag für den Ordnernamen
-	Files int    `json:"files"` // neue Dateien dieses Modells
+	Model string `json:"model"` // EXIF model
+	Name  string `json:"name"`  // suggestion for the folder name
+	Files int    `json:"files"` // new files of this model
 }
 
-// Scan liest alle unterstützten Dateien unter source samt Metadaten.
-// Das ist der langsame Teil (jede Datei wird geöffnet), daher getrennt von BuildPlan.
-// Unlesbare Ordner und Dateien bremsen den Scan nicht, werden aber in unreadable
-// gezählt: Dann ist das Bild der Karte unvollständig (siehe History.Sync).
+// Scan reads all supported files under source along with their metadata.
+// This is the slow part (every file is opened), hence separate from BuildPlan.
+// Unreadable folders and files don't stop the scan, but are counted in unreadable:
+// then the picture of the card is incomplete (see History.Sync).
 func Scan(source string, cfg config.Config) (items []Item, unreadable int, err error) {
-	// filepath.WalkDir ruft die übergebene Funktion für jeden Eintrag auf.
-	// Funktionen sind in Go "first-class": man kann sie als Wert übergeben.
+	// filepath.WalkDir calls the given function for every entry.
+	// Functions are "first-class" in Go: you can pass them as values.
 	err = filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			unreadable++
-			return nil // unlesbare Ordner überspringen statt abzubrechen
+			return nil // skip unreadable folders instead of aborting
 		}
 		if d.IsDir() {
 			n := d.Name()
@@ -198,8 +198,8 @@ func Scan(source string, cfg config.Config) (items []Item, unreadable int, err e
 	return items, unreadable, err
 }
 
-// fillMissingModels: Videos haben oft kein lesbares Kameramodell. Wir nehmen
-// das häufigste Modell vom selben Tag, sonst das häufigste der ganzen Karte.
+// fillMissingModels: videos often have no readable camera model. We take
+// the most common model from the same day, otherwise the most common on the whole card.
 func fillMissingModels(items []Item) {
 	byDay := map[string]map[string]int{}
 	all := map[string]int{}
@@ -213,7 +213,7 @@ func fillMissingModels(items []Item) {
 		byDay[it.Date][it.Model]++
 		all[it.Model]++
 	}
-	for i := range items { // per Index, damit wir das Original ändern, nicht eine Kopie
+	for i := range items { // by index, so we change the original, not a copy
 		if items[i].Model == "" {
 			if m := mostCommon(byDay[items[i].Date]); m != "" {
 				items[i].Model = m
@@ -234,12 +234,12 @@ func mostCommon(m map[string]int) string {
 	return best
 }
 
-// eventStarts ermittelt für jeden Eventnamen den ersten Tag auf der Karte.
-// Nur der Starttag kommt in den Ordnernamen: Er bleibt richtig, auch wenn
-// später noch Fotos dazukommen, und der Ordner muss nie umbenannt werden.
-// Übersprungene Tage zählen nicht – sonst trüge der Ordner ein Datum, an dem
-// er gar keine Fotos hat. Nur wenn alle Tage eines Events übersprungen sind,
-// zählen sie doch (damit der Ordner in der Vorschau trotzdem einen Namen hat).
+// eventStarts determines the first day on the card for each event name.
+// Only the start day goes into the folder name: it stays correct even if
+// more photos are added later, and the folder never has to be renamed.
+// Skipped days don't count – otherwise the folder would carry a date on which
+// it has no photos at all. Only if all days of an event are skipped
+// do they count after all (so the folder still has a name in the preview).
 func eventStarts(items []Item, events map[string]string, skip map[string]bool) map[string]string {
 	r := earliest(items, events, skip)
 	for name, d := range earliest(items, events, nil) {
@@ -250,7 +250,7 @@ func eventStarts(items []Item, events map[string]string, skip map[string]bool) m
 	return r
 }
 
-// earliest: erster Tag je Eventname, ohne die Tage in skip.
+// earliest: first day per event name, excluding the days in skip.
 func earliest(items []Item, events map[string]string, skip map[string]bool) map[string]string {
 	r := map[string]string{}
 	for _, it := range items {
@@ -258,7 +258,7 @@ func earliest(items []Item, events map[string]string, skip map[string]bool) map[
 		if name == "" || skip[it.Date] {
 			continue
 		}
-		// Datumsstrings im Format YYYY-MM-DD lassen sich direkt als Text vergleichen.
+		// Date strings in YYYY-MM-DD format can be compared directly as text.
 		if cur, ok := r[name]; !ok || it.Date < cur {
 			r[name] = it.Date
 		}
@@ -266,44 +266,44 @@ func earliest(items []Item, events map[string]string, skip map[string]bool) map[
 	return r
 }
 
-// Options sind die Wünsche aus der Oberfläche für einen Plan. Ein Struct statt
-// immer mehr Einzelparametern: Neue Felder brechen keine bestehenden Aufrufe,
-// und der Nullwert (Options{}) bedeutet "alles normal".
+// Options are the UI's wishes for a plan. A struct instead of
+// ever more individual parameters: new fields don't break existing calls,
+// and the zero value (Options{}) means "everything normal".
 type Options struct {
-	Events  map[string]string // Datum → Eventname
-	Skip    map[string]bool   // Tage, die diesmal nicht importiert werden
-	Restore map[string]bool   // Tage, deren gelöschte Fotos trotzdem importiert werden
-	// RestoreFiles: einzelne gelöschte Dateien (Pfad auf der Karte), die trotzdem kommen.
+	Events  map[string]string // date → event name
+	Skip    map[string]bool   // days not imported this time
+	Restore map[string]bool   // days whose deleted photos are imported anyway
+	// RestoreFiles: individual deleted files (path on the card) that are imported anyway.
 	RestoreFiles map[string]bool
-	History      *History   // nil = keine Historie, nichts gilt als gelöscht
-	Meta         *MetaCache // nil = Dateiköpfe im Arbeitsordner ohne Cache lesen
-	// NASEvents: Event-Ordner im NAS-Ordner (siehe ScanEvents). Sie werden Ziele
-	// im Baum und Vorschläge wie lokale; nil = kein NAS.
+	History      *History   // nil = no history, nothing counts as deleted
+	Meta         *MetaCache // nil = read file headers in the working folder without a cache
+	// NASEvents: event folders in the NAS folder (see ScanEvents). They become
+	// destinations in the tree and suggestions like local ones; nil = no NAS.
 	NASEvents []ExistingEvent
 }
 
-// BuildPlan berechnet für jedes Item den Zielpfad.
+// BuildPlan computes the destination path for each item.
 //
-//   - Schon importierte Fotos werden über den Namen wiedererkannt (Details in
-//     findImported), egal in welchem Ordner sie liegen – auch nach dem Bearbeiten.
-//     Sie bleiben, wo sie sind: kein zweites Kopieren, kein Verschieben (das würde
-//     Lightroom-Kataloge kaputt machen).
-//   - Neue Fotos eines Tages, der schon teilweise importiert ist, kommen in
-//     denselben Ordner wie die alten – außer der Tag bekommt ein Event.
-//   - Mehrere Tage mit gleichem Eventnamen landen in einem gemeinsamen Ordner.
-//     Ein Name, der schon wie ein Ordner aussieht ("2024-07-13 Japan"), zeigt
-//     auf einen bestehenden Event-Ordner.
-//   - Früher importierte, lokal gelöschte Fotos (laut Historie) werden nicht
-//     nochmal kopiert – außer ihr Tag steht in Restore oder die Datei in RestoreFiles.
-//   - Neue Dateien auf übersprungenen Tagen bekommen ihren Ordner wie sonst auch
-//     (damit die Vorschau gleich bleibt), werden aber nicht kopiert.
+//   - Already imported photos are recognized by name (details in
+//     findImported), regardless of which folder they're in – even after editing.
+//     They stay where they are: no second copy, no moving (that would
+//     break Lightroom catalogs).
+//   - New photos of a day that is already partially imported go into
+//     the same folder as the old ones – unless the day gets an event.
+//   - Several days with the same event name end up in a shared folder.
+//     A name that already looks like a folder ("2024-07-13 Japan") points
+//     to an existing event folder.
+//   - Previously imported, locally deleted photos (per the history) are not
+//     copied again – unless their day is in Restore or the file in RestoreFiles.
+//   - New files on skipped days get their folder as usual
+//     (so the preview stays the same), but are not copied.
 func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	events, skip := opt.Events, opt.Skip
 	p := Plan{Items: make([]Item, len(items)), Root: cfg.WorkDir}
 
-	// 1. Kamera und Elternordner jedes Items, damit wir wissen, welche Teile
-	//    des Arbeitsordners wir lesen müssen.
-	parentOf := map[string][]string{} // Datum → Elternordner, in denen dieser Tag landen würde
+	// 1. Camera and parent folders of each item, so we know which parts
+	//    of the working folder we need to read.
+	parentOf := map[string][]string{} // date → parent folders where this day would end up
 	var parents, years []string
 	for i, it := range items {
 		it.Camera = cfg.CameraName(it.Model)
@@ -323,19 +323,19 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		p.Items[i] = it
 	}
 	idx := scanWorkDir(cfg.WorkDir, parents, allParents(cfg, years, parents), cfg.ExportFolder)
-	folderID := ReadFolderID(cfg.WorkDir) // leer = neuer Ordner, nichts darin gilt als gelöscht
+	folderID := ReadFolderID(cfg.WorkDir) // empty = new folder, nothing in it counts as deleted
 	p.Existing = mergeEvents(idx.events, opt.NASEvents)
 
-	// 2. Was ist schon importiert? Daraus ergibt sich pro Tag ein fester Ordner.
+	// 2. What is already imported? This yields a fixed folder per day.
 	found := make([]match, len(items))
-	// Pro Tag und Kamera: Zwei Kameras am selben Tag liegen in getrennten Kameraordnern.
+	// Per day and camera: two cameras on the same day lie in separate camera folders.
 	dayCam := func(it Item) string { return it.Date + "|" + it.Model }
-	votes := map[string]map[string]int{} // Tag+Kamera → Ordner → Anzahl importierter Fotos
+	votes := map[string]map[string]int{} // day+camera → folder → number of imported photos
 	for i, it := range p.Items {
 		m := findImported(it, idx.files, opt.Meta)
 		found[i] = m
-		// Nur sichere Treffer bestimmen den Ordner des Tages: Ein bloß gleicher Name
-		// (Zähler übergelaufen) zöge sonst neue Fotos in einen alten Ordner.
+		// Only sure matches determine the day's folder: a merely identical name
+		// (counter rolled over) would otherwise pull new photos into an old folder.
 		if m.sure {
 			if votes[dayCam(it)] == nil {
 				votes[dayCam(it)] = map[string]int{}
@@ -343,24 +343,24 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 			votes[dayCam(it)][m.kf.folder]++
 		}
 	}
-	home := map[string]string{}     // Tag+Kamera → Ordner, in dem er schon liegt
-	homeDays := map[string]bool{}   // Tage, die schon (teilweise) importiert sind – für suggestEvents
-	dayEvent := map[string]string{} // Datum → Event-Ordner, in dem eine andere Kamera den Tag schon hat
+	home := map[string]string{}     // day+camera → folder it already lies in
+	homeDays := map[string]bool{}   // days already (partially) imported – for suggestEvents
+	dayEvent := map[string]string{} // date → event folder in which another camera already has the day
 	for k, v := range votes {
 		home[k] = mostCommon(v)
 		day := k[:strings.IndexByte(k, '|')]
 		homeDays[day] = true
-		// Bei mehreren Events am selben Tag (selten) entscheidet der Name – sonst
-		// hinge das Ergebnis von der Reihenfolge der Map ab.
+		// With several events on the same day (rare) the name decides – otherwise
+		// the result would depend on the map's order.
 		if ev := eventOf(home[k]); ev != "" && (dayEvent[day] == "" || ev < dayEvent[day]) {
 			dayEvent[day] = ev
 		}
 	}
 
-	// 3. Ziel für jedes Item.
+	// 3. Destination for each item.
 	starts := eventStarts(items, events, skip)
-	taken := map[string]bool{}        // innerhalb dieses Imports vergebene Zielpfade
-	folderExists := map[string]bool{} // Cache, damit nicht jede Datei ein os.Stat auslöst
+	taken := map[string]bool{}        // destination paths assigned within this import
+	folderExists := map[string]bool{} // cache so not every file triggers an os.Stat
 	exportDirs := map[string]bool{}
 	for i, it := range p.Items {
 		event := strings.TrimSpace(events[it.Date])
@@ -371,8 +371,8 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 			it.Folder = home[dayCam(it)]
 			event = eventOf(it.Folder)
 		case dayEvent[it.Date] != "":
-			// Eine andere Kamera hat den Tag schon in einem Event: dasselbe Event,
-			// aber im eigenen Kameraordner (beim Layout "Jahr" ist das derselbe Ordner).
+			// Another camera already has the day in an event: same event,
+			// but in its own camera folder (with the "Year" layout that's the same folder).
 			event = dayEvent[it.Date]
 			it.Folder = folderFor(it, event, starts, cfg)
 		default:
@@ -386,12 +386,12 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		dest := filepath.Join(dir, it.Name)
 
 		if m := found[i]; m.ok {
-			// Schon importiert: bleibt, wo es liegt.
+			// Already imported: stays where it is.
 			it.Status = StatusDuplicate
 			it.Folder, it.Event, it.FolderExists = m.kf.folder, eventOf(m.kf.folder), true
 			it.Dest, it.Edited = m.kf.path, m.edited
 			if !m.sure {
-				// Nur Name + Größe passen – der Import prüft per Hash und kopiert sonst hierhin.
+				// Only name + size match – the import checks via hash and otherwise copies here.
 				it.Verify, it.Fallback = true, dest
 			}
 			p.Dupes++
@@ -427,7 +427,7 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 		}
 		it.Status = StatusNew
 		if _, err := os.Stat(dest); err == nil || taken[dest] {
-			// gleicher Name, anderer Inhalt – oder zwei gleichnamige Dateien auf der Karte
+			// same name, different content – or two files with the same name on the card
 			it.Status = StatusConflict
 			dest = uniqueName(dest, taken)
 		}
@@ -439,9 +439,9 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	}
 	p.ExportDirs = slices.Sorted(maps.Keys(exportDirs))
 	p.UnknownCameras = unknownCameras(p.Items, cfg)
-	newDays := map[string]bool{} // Tage, an denen (vielleicht) etwas kopiert wird
+	newDays := map[string]bool{} // days on which something may be copied
 	for _, it := range p.Items {
-		// Verify: nur Name + Größe gleich – ist der Inhalt anders, wird kopiert.
+		// Verify: only name + size equal – if the content differs, it is copied.
 		if it.Status == StatusNew || it.Status == StatusConflict || it.Status == StatusDuplicate && it.Verify {
 			newDays[it.Date] = true
 		}
@@ -450,13 +450,13 @@ func BuildPlan(items []Item, cfg config.Config, opt Options) Plan {
 	return p
 }
 
-// unknownCameras sammelt die Modelle mit neuen Dateien, die nicht in den
-// Einstellungen stehen. Als Ordnername schlägt es vor, wo die Kamera schon
-// Fotos hat, sonst den Namen aus der eingebauten Liste. Dateien ganz ohne Modell (kein EXIF auf der ganzen
-// Karte) blockieren nicht – für sie gibt es nichts hinzuzufügen.
+// unknownCameras collects the models with new files that are not in the
+// settings. As folder name it suggests where the camera already has
+// photos, otherwise the name from the built-in list. Files without any model (no EXIF on the whole
+// card) don't block – there's nothing to add for them.
 func unknownCameras(items []Item, cfg config.Config) []UnknownCamera {
 	count := map[string]int{}
-	where := map[string]map[string]int{} // Modell → Kameraordner, in dem seine Fotos schon liegen
+	where := map[string]map[string]int{} // model → camera folder in which its photos already lie
 	for _, it := range items {
 		if it.Status == StatusDuplicate && !it.Verify && it.Model != "" {
 			if f := cameraFolderOf(it.Folder, cfg); f != "" {
@@ -466,8 +466,8 @@ func unknownCameras(items []Item, cfg config.Config) []UnknownCamera {
 				where[it.Model][f]++
 			}
 		}
-		// Vorhandene zählen nur, wenn der Import sie nachprüft (Verify) – findet er
-		// dabei einen Unterschied, kopiert er doch.
+		// Existing files only count if the import re-checks them (Verify) – if it finds
+		// a difference, it copies after all.
 		mayCopy := it.Status.copied() && (it.Status != StatusDuplicate || it.Verify)
 		if mayCopy && it.Model != "" && !cfg.HasCamera(it.Model) {
 			count[it.Model]++
@@ -477,14 +477,14 @@ func unknownCameras(items []Item, cfg config.Config) []UnknownCamera {
 	for _, m := range slices.Sorted(maps.Keys(count)) {
 		name := config.SuggestName(m)
 		if f := mostCommon(where[m]); f != "" {
-			name = f // Ordner, in dem die Fotos dieser Kamera schon liegen – dann bleibt alles beisammen
+			name = f // folder in which this camera's photos already lie – then everything stays together
 		}
 		r = append(r, UnknownCamera{Model: m, Name: name, Files: count[m]})
 	}
 	return r
 }
 
-// uniqueName hängt _1, _2, … an, bis der Name weder existiert noch vergeben ist.
+// uniqueName appends _1, _2, … until the name neither exists nor is taken.
 func uniqueName(dest string, taken map[string]bool) string {
 	ext := filepath.Ext(dest)
 	base := strings.TrimSuffix(dest, ext)

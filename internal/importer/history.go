@@ -13,45 +13,45 @@ import (
 	"github.com/quendo05/rawflow/internal/i18n"
 )
 
-// HistoryFile ist der Dateiname der Import-Historie. Sie liegt immer neben der
-// Config und ist wie diese per .gitignore aus dem Repo ausgeschlossen.
+// HistoryFile is the file name of the import history. It always lies next to the
+// config and, like it, is excluded from the repo via .gitignore.
 const HistoryFile = "rawflow.history.json"
 
-// historyMaxAge: Ein Eintrag, der so lange auf keiner eingelesenen Karte mehr
-// gesehen wurde, fliegt raus – z. B. weil die Karte formatiert wurde und
-// rawflow ihre neue Seriennummer nicht mit der alten verbinden kann.
-const historyMaxAge = 183 * 24 * time.Hour // ~6 Monate
+// historyMaxAge: an entry that hasn't been seen on any scanned card for this long
+// is dropped – e.g. because the card was formatted and
+// rawflow can't link its new serial number to the old one.
+const historyMaxAge = 183 * 24 * time.Hour // ~6 months
 
-// HistoryEntry ist eine Datei, die rawflow schon einmal importiert hat.
-// Gespeichert wird nur das Nötigste zum Wiedererkennen – keine Pfade oder Eventnamen.
+// HistoryEntry is a file that rawflow has imported before.
+// Only the bare minimum for recognition is stored – no paths or event names.
 type HistoryEntry struct {
 	Name string    `json:"name"`
 	Size int64     `json:"size"`
-	Time time.Time `json:"time"` // Änderungsdatum auf der Karte
-	// Card: Seriennummer + Pfad der Quelle, von der die Datei zuletzt kam (leer = unbekannt).
+	Time time.Time `json:"time"` // modification date on the card
+	// Card: serial number + path of the source the file last came from (empty = unknown).
 	Card string    `json:"card,omitempty"`
-	Seen time.Time `json:"seen"` // zuletzt auf einer eingelesenen Karte gesehen
-	// WorkDir: Kennung des Arbeitsordners (FolderIDFile), in den die Datei kam.
-	// Leer bei Einträgen von vor dieser Kennung – siehe AdoptLegacy.
+	Seen time.Time `json:"seen"` // last seen on a scanned card
+	// WorkDir: ID of the working folder (FolderIDFile) the file went into.
+	// Empty for entries from before this ID existed – see AdoptLegacy.
 	WorkDir string `json:"workDir,omitempty"`
 }
 
-// History merkt sich alle importierten Dateien. Damit erkennt rawflow Fotos, die
-// lokal gelöscht wurden (Ausschuss), aber noch auf der Karte liegen – sie würden
-// sonst beim nächsten Einlesen wieder als neu gelten.
+// History remembers all imported files. With it rawflow recognizes photos that
+// were deleted locally (rejects) but are still on the card – otherwise they would
+// count as new again on the next scan.
 //
-// Der Mutex schützt die Liste, weil der Import (Goroutine) einträgt, während
-// HTTP-Handler lesen.
+// The mutex protects the list because the import (goroutine) adds entries while
+// HTTP handlers read.
 type History struct {
 	mu      sync.Mutex
-	saveMu  sync.Mutex // nur ein Save zur Zeit, sonst schreiben zwei in dieselbe Temp-Datei
+	saveMu  sync.Mutex // only one Save at a time, otherwise two write to the same temp file
 	path    string
-	entries map[string][]HistoryEntry // fileKey → Einträge (Name + Größe können mehrfach vorkommen)
+	entries map[string][]HistoryEntry // fileKey → entries (name + size can occur multiple times)
 }
 
-// LoadHistory liest die Historie. Fehlt die Datei, startet sie leer. Ist sie
-// kaputt, wird sie zur Seite gelegt (*.kaputt) statt überschrieben, und es gibt
-// einen Fehler zum Anzeigen – rawflow läuft trotzdem mit leerer Historie weiter.
+// LoadHistory reads the history. If the file is missing, it starts empty. If it
+// is broken, it is moved aside (*.kaputt) instead of overwritten, and there is
+// an error to display – rawflow keeps running with an empty history anyway.
 func LoadHistory(path string) (*History, error) {
 	h := &History{path: path, entries: map[string][]HistoryEntry{}}
 	data, err := os.ReadFile(path)
@@ -59,8 +59,8 @@ func LoadHistory(path string) (*History, error) {
 		return h, nil
 	}
 	if err != nil {
-		// Nicht lesbar (z. B. gesperrt): nicht speichern, sonst überschriebe die
-		// leere Historie die echte.
+		// Not readable (e.g. locked): don't save, otherwise the empty history
+		// would overwrite the real one.
 		h.path = ""
 		return h, i18n.Errorf("Import-Historie lesen: %w", err)
 	}
@@ -77,9 +77,9 @@ func LoadHistory(path string) (*History, error) {
 	return h, nil
 }
 
-// find liefert den Index des passenden Eintrags oder -1.
-// Passt, wenn Name + Größe gleich sind, die Zeit stimmt (sameTime) und die
-// Datei in den Arbeitsordner workDir importiert wurde.
+// find returns the index of the matching entry or -1.
+// Matches if name + size are equal, the time matches (sameTime) and the
+// file was imported into the working folder workDir.
 func (h *History) find(k string, t time.Time, workDir string) int {
 	for i, e := range h.entries[k] {
 		if sameTime(e.Time, t) && e.WorkDir == workDir {
@@ -89,9 +89,9 @@ func (h *History) find(k string, t time.Time, workDir string) int {
 	return -1
 }
 
-// Has meldet, ob die Datei schon einmal in den Arbeitsordner mit der Kennung
-// workDir importiert wurde. Ohne Kennung (neuer Ordner) gilt nichts als
-// importiert. Eine nil-History ist leer.
+// Has reports whether the file was ever imported into the working folder with
+// the ID workDir. Without an ID (new folder) nothing counts as
+// imported. A nil History is empty.
 func (h *History) Has(it Item, workDir string) bool {
 	if h == nil || workDir == "" {
 		return false
@@ -101,22 +101,22 @@ func (h *History) Has(it Item, workDir string) bool {
 	return h.find(fileKey(it.Name, it.Size), it.ModTime, workDir) >= 0
 }
 
-// AdoptLegacy ordnet Einträge ohne Arbeitsordner-Kennung (von vor ihrer
-// Einführung) dem Arbeitsordner workDir zu und legt dessen Kennung dafür an.
-// Einmalig nach dem Update: Die alten Imports gingen in den damals eingestellten
-// Ordner. Nur wenn dort schon etwas liegt und er noch keine Kennung hat – fehlt
-// die Platte, ist der Ordner leer (also wohl nicht der alte) oder hat er schon
-// eine Kennung (also von dieser Version neu angelegt), werden die alten Einträge
-// nicht übernommen. Sie zählen dann nirgends (Gelöschtes käme höchstens wieder
-// als neu – die sichere Richtung), bis Add sie einzeln einem Ordner zuordnet, in
-// dem die Datei gefunden wird, oder sie verfallen (Sync).
-// Liefert, wie viele Einträge zugeordnet wurden.
+// AdoptLegacy assigns entries without a working folder ID (from before it was
+// introduced) to the working folder workDir and creates its ID for that.
+// One-time after the update: the old imports went into the folder configured
+// at the time. Only if something is already there and it has no ID yet – if
+// the drive is missing, the folder is empty (so probably not the old one) or it
+// already has an ID (so newly created by this version), the old entries are
+// not adopted. They then count nowhere (deleted files would at most come back
+// as new – the safe direction) until Add assigns them one by one to a folder in
+// which the file is found, or they expire (Sync).
+// Returns how many entries were assigned.
 func (h *History) AdoptLegacy(workDir string) (int, error) {
 	if h == nil || workDir == "" {
 		return 0, nil
 	}
-	// Ohne alte Einträge nichts tun – sonst bekäme jeder Ordner beim Start
-	// ungefragt eine Kennung.
+	// Without old entries do nothing – otherwise every folder would get an ID
+	// unasked at startup.
 	if h.adopt("") == 0 {
 		return 0, nil
 	}
@@ -134,8 +134,8 @@ func (h *History) AdoptLegacy(workDir string) (int, error) {
 	return h.adopt(id), h.Save()
 }
 
-// adopt trägt id bei allen Einträgen ohne Kennung ein und liefert, wie viele es
-// waren. Mit id "" zählt es nur.
+// adopt sets id on all entries without an ID and returns how many there
+// were. With id "" it only counts.
 func (h *History) adopt(id string) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -151,23 +151,23 @@ func (h *History) adopt(id string) int {
 	return n
 }
 
-// Add trägt Dateien ein (oder frischt sie auf), die gerade auf der Karte card
-// liegen und im Arbeitsordner mit der Kennung workDir sind.
+// Add records files (or refreshes them) that are currently on the card card
+// and in the working folder with the ID workDir.
 func (h *History) Add(workDir, card string, now time.Time, items ...Item) {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.entries == nil { // auch eine leere History{} ist benutzbar
+	if h.entries == nil { // an empty History{} is usable too
 		h.entries = map[string][]HistoryEntry{}
 	}
 	for _, it := range items {
 		k := fileKey(it.Name, it.Size)
 		i := h.find(k, it.ModTime, workDir)
 		if i < 0 && workDir != "" {
-			// Alter Eintrag ohne Kennung: Die Datei liegt nachweislich in diesem
-			// Ordner, also gehört er hierher – statt einen zweiten anzulegen.
+			// Old entry without an ID: the file demonstrably lies in this
+			// folder, so it belongs here – instead of creating a second one.
 			if i = h.find(k, it.ModTime, ""); i >= 0 {
 				h.entries[k][i].WorkDir = workDir
 			}
@@ -180,14 +180,14 @@ func (h *History) Add(workDir, card string, now time.Time, items ...Item) {
 	}
 }
 
-// Sync gleicht die Historie mit dem Inhalt der eingelesenen Karte ab:
-//   - Einträge, die auf der Karte liegen, gelten als gesehen (die 6 Monate starten neu).
-//   - Einträge von genau dieser Karte, die nicht mehr drauf sind, fliegen sofort raus:
-//     Die Fotos wurden in der Kamera gelöscht, es gibt nichts mehr zu verhindern.
-//     Einträge anderer Karten bleiben unberührt.
-//   - Einträge, die seit historyMaxAge nirgends gesehen wurden, fliegen auch raus.
+// Sync reconciles the history with the contents of the scanned card:
+//   - Entries that are on the card count as seen (the 6 months restart).
+//   - Entries from exactly this card that are no longer on it are dropped immediately:
+//     the photos were deleted in the camera, there's nothing left to prevent.
+//     Entries from other cards stay untouched.
+//   - Entries not seen anywhere for historyMaxAge are dropped too.
 //
-// Ist card leer (unbekannte Karte, z. B. unter macOS), entfällt die zweite Regel.
+// If card is empty (unknown card, e.g. on macOS), the second rule doesn't apply.
 func (h *History) Sync(card string, onCard []Item, now time.Time) {
 	if h == nil {
 		return
@@ -203,13 +203,13 @@ func (h *History) Sync(card string, onCard []Item, now time.Time) {
 		return slices.ContainsFunc(present[k], func(t time.Time) bool { return sameTime(e.Time, t) })
 	}
 	for k, list := range h.entries {
-		kept := list[:0] // filtert an Ort und Stelle, ohne neue Liste
+		kept := list[:0] // filters in place, without a new list
 		for _, e := range list {
 			switch {
 			case onThisCard(k, e):
 				e.Card, e.Seen = card, now
 			case card != "" && e.Card == card, now.Sub(e.Seen) > historyMaxAge:
-				continue // von dieser Karte verschwunden oder zu lange nicht gesehen
+				continue // gone from this card or not seen for too long
 			}
 			kept = append(kept, e)
 		}
@@ -221,7 +221,7 @@ func (h *History) Sync(card string, onCard []Item, now time.Time) {
 	}
 }
 
-// Len liefert die Anzahl der Einträge.
+// Len returns the number of entries.
 func (h *History) Len() int {
 	if h == nil {
 		return 0
@@ -235,7 +235,7 @@ func (h *History) Len() int {
 	return n
 }
 
-// Save schreibt die Historie sicher (WriteFileAtomic).
+// Save writes the history safely (WriteFileAtomic).
 func (h *History) Save() error {
 	if h == nil || h.path == "" {
 		return nil
@@ -248,7 +248,7 @@ func (h *History) Save() error {
 		list = append(list, l...)
 	}
 	h.mu.Unlock()
-	// Sortiert speichern, damit die Datei stabil bleibt und sich gut vergleichen lässt.
+	// Save sorted so the file stays stable and is easy to compare.
 	slices.SortFunc(list, func(a, b HistoryEntry) int {
 		if c := a.Time.Compare(b.Time); c != 0 {
 			return c
@@ -265,8 +265,8 @@ func (h *History) Save() error {
 	return WriteFileAtomic(h.path, data)
 }
 
-// WriteFileAtomic schreibt erst in eine Temp-Datei und benennt sie dann um.
-// Bricht das Schreiben mittendrin ab, bleibt die alte Datei heil.
+// WriteFileAtomic writes to a temp file first and then renames it.
+// If writing is aborted midway, the old file stays intact.
 func WriteFileAtomic(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
