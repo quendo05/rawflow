@@ -47,7 +47,7 @@ func cardID(src string) string {
 	}
 	// Some cameras (e.g. the Fujifilm X-T2) write no serial number at all when
 	// formatting: every card then has 0000-0000. That doesn't tell cards apart –
-	// rawflow would delete card B's entries when importing card A.
+	// rawflow would delete card B's entries when scanning card A.
 	// So rather "unknown": then the history is cleaned up by age only.
 	if serial == 0 {
 		return ""

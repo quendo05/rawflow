@@ -45,7 +45,7 @@ func TestRequests(t *testing.T) {
 		{name: "localhost per Name", method: "GET", url: "/api/config", host: "localhost:8080", code: 200},
 		{name: "IPv6-Loopback", method: "GET", url: "/api/config", host: "[::1]:8080", code: 200},
 
-		// Protection against foreign websites
+		// Protection against other websites
 		{name: "fremder Host (DNS-Rebinding)", method: "GET", url: "/api/config", host: "boese.example:8080", code: 403},
 		{name: "fremde Seite", method: "POST", url: "/api/import", body: "{}", origin: "https://boese.example", code: 403},
 		{name: "Sandbox-Seite", method: "POST", url: "/api/import", body: "{}", origin: "null", code: 403},

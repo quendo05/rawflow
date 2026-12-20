@@ -165,7 +165,7 @@ func New(cfg *config.Store, hist *importer.History, proto *archive.Protocol, opt
 	mux.HandleFunc("GET /{$}", s.getIndex)
 	sub, _ := fs.Sub(staticFS, "static")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
-	s.handler = guard(s.withLang(mux), opts.AllowHost) // language only after the check: foreign requests don't switch anything
+	s.handler = guard(s.withLang(mux), opts.AllowHost) // language only after the check: requests from other sites don't switch anything
 	return s
 }
 
@@ -240,7 +240,7 @@ func (s *Server) CancelAll() {
 	}
 }
 
-// guard protects the local server from foreign websites open in the same browser.
+// guard protects the local server from other websites open in the same browser.
 // Without it, any page could send requests to 127.0.0.1 via a form or fetch –
 // for example to change settings or start an import. Three rules:
 //
@@ -309,7 +309,7 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 }
 
 // readJSON reads the request body into v. An empty body is allowed (v then stays
-// empty), broken JSON is not: this is the boundary where foreign data comes in.
+// empty), broken JSON is not: this is the boundary where untrusted data comes in.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, i18n.T("Ungültige Anfrage: ")+err.Error())
