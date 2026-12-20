@@ -11,7 +11,7 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// put legt eine winzige Datei mit Inhalt an (keine echten Fotos in Tests).
+// put creates a tiny file with content (no real photos in tests).
 func put(t *testing.T, path, content string, mod time.Time) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -45,8 +45,8 @@ func runSync(t *testing.T, cfg config.Config, proto *Protocol, folders ...string
 		time.Sleep(10 * time.Millisecond)
 	}
 	st := j.Status()
-	// Die Dauer steht nach dem Ende fest und läuft nicht weiter (20 ms: länger als
-	// ein Uhr-Tick unter Windows, sonst sähe man das Weiterlaufen nicht).
+	// The duration is fixed after the end and doesn't keep running (20 ms: longer than
+	// a clock tick on Windows, otherwise you wouldn't see it keep running).
 	time.Sleep(20 * time.Millisecond)
 	if st.Seconds < 0 || j.Status().Seconds != st.Seconds {
 		t.Errorf("Dauer %v, danach %v – soll nach dem Ende stehen bleiben", st.Seconds, j.Status().Seconds)
@@ -63,16 +63,16 @@ func TestSync(t *testing.T) {
 	herbst := filepath.Join("Fuji", "2024", "2024-10-03 Herbst")
 	raw := func(folder, name string) string { return filepath.Join(folder, "RAW", name) }
 
-	put(t, filepath.Join(work, raw(japan, "A.RAF")), "aaa", t0)                           // neu
-	put(t, filepath.Join(work, raw(japan, "B.RAF")), "bbb", t0)                           // liegt gleich auf dem NAS
+	put(t, filepath.Join(work, raw(japan, "A.RAF")), "aaa", t0)                           // new
+	put(t, filepath.Join(work, raw(japan, "B.RAF")), "bbb", t0)                           // identical on the NAS
 	put(t, filepath.Join(nas, raw(japan, "B.RAF")), "bbb", t0)                            //
-	put(t, filepath.Join(work, raw(japan, "C.RAF")), "neu bearbeitet", t0.Add(time.Hour)) // lokal bearbeitet
+	put(t, filepath.Join(work, raw(japan, "C.RAF")), "neu bearbeitet", t0.Add(time.Hour)) // edited locally
 	put(t, filepath.Join(nas, raw(japan, "C.RAF")), "alt", t0)                            //
-	put(t, filepath.Join(work, raw(herbst, "D.RAF")), "ddd", t0)                          // Ordner nicht angehakt
-	put(t, filepath.Join(nas, raw(japan, "B.RAF.part")), "hal", t0)                       // Rest eines Abbruchs
-	put(t, filepath.Join(nas, raw(japan, "Fremd.RAF.part")), "hal", t0)                   // nicht von uns
-	put(t, filepath.Join(nas, raw(herbst, "Y.RAF.part")), "hal", t0)                      // Rest im nicht angehakten Ordner
-	put(t, filepath.Join(nas, "Papa", "2023", "Urlaub", "P.JPG"), "papa", t0)             // fremd
+	put(t, filepath.Join(work, raw(herbst, "D.RAF")), "ddd", t0)                          // folder not checked
+	put(t, filepath.Join(nas, raw(japan, "B.RAF.part")), "hal", t0)                       // leftover from an abort
+	put(t, filepath.Join(nas, raw(japan, "Fremd.RAF.part")), "hal", t0)                   // not ours
+	put(t, filepath.Join(nas, raw(herbst, "Y.RAF.part")), "hal", t0)                      // leftover in the unchecked folder
+	put(t, filepath.Join(nas, "Papa", "2023", "Urlaub", "P.JPG"), "papa", t0)             // foreign
 
 	st := runSync(t, cfg, proto, japan)
 	if len(st.Errors) > 0 || st.Copied != 1 || st.Replaced != 1 || st.Skipped != 1 || st.Moved != 0 || st.Done != st.Total || st.Cancelled {
@@ -111,12 +111,12 @@ func TestSync(t *testing.T) {
 		t.Fatalf("Protokoll: %+v", files)
 	}
 
-	// Gleich nochmal: nichts mehr zu tun.
+	// Right away again: nothing left to do.
 	if st := runSync(t, cfg, proto, japan); st.Total != 0 || len(st.Errors) > 0 {
 		t.Errorf("zweiter Sync hat noch etwas zu tun: %+v", st)
 	}
 
-	// Lokal umbenannt: Auf dem NAS wird verschoben statt neu kopiert.
+	// Renamed locally: on the NAS it's moved instead of copied anew.
 	renamed := filepath.Join("Fuji", "2024", "2024-07-13 Japan Reise")
 	if err := os.Rename(filepath.Join(work, japan), filepath.Join(work, renamed)); err != nil {
 		t.Fatal(err)
@@ -137,8 +137,8 @@ func TestSync(t *testing.T) {
 	}
 }
 
-// Verschieben nur, wenn der Inhalt zu dem passt, was damals aufs NAS kam; und
-// "doppelt" nur bei gleichem Inhalt – sonst wird kopiert.
+// Move only if the content matches what went to the NAS back then; and
+// "duplicate" only with identical content – otherwise it's copied.
 func TestSyncChecksContent(t *testing.T) {
 	work, nas := t.TempDir(), t.TempDir()
 	cfg := config.Default()
@@ -150,7 +150,7 @@ func TestSyncChecksContent(t *testing.T) {
 	if st := runSync(t, cfg, proto, a); st.Copied != 1 {
 		t.Fatalf("Vorbereitung: %+v", st)
 	}
-	// Gleiche Größe und Zeit, anderer Inhalt – und in einen anderen Ordner verschoben.
+	// Same size and time, different content – and moved into another folder.
 	if err := os.MkdirAll(filepath.Join(work, b, "RAW"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -165,18 +165,18 @@ func TestSyncChecksContent(t *testing.T) {
 	if read(t, filepath.Join(nas, a, "RAW", "M.RAF")) != "111" || read(t, filepath.Join(nas, b, "RAW", "M.RAF")) != "222" {
 		t.Error("altes NAS-Foto verschoben oder neues falsch kopiert")
 	}
-	// Die alte NAS-Datei liegt noch da – also bleibt sie auch im Protokoll.
+	// The old NAS file is still there – so it also stays in the log.
 	if _, ok := proto.Files(importer.ReadFolderID(work), nas)[strings.ToLower(filepath.Join(a, "RAW", "M.RAF"))]; !ok {
 		t.Error("nicht verschobene NAS-Datei aus dem Protokoll gestrichen")
 	}
 
-	// Doppelt: liegt (nicht vom Sync) schon woanders auf dem NAS.
+	// Duplicate: already elsewhere on the NAS (not from the sync).
 	c := filepath.Join("Fuji", "2024", "2024-07-15 C")
 	d := filepath.Join("Fuji", "2024", "2024-07-16 D")
 	put(t, filepath.Join(nas, "Fuji", "2024", "Archiv", "RAW", "S.RAF"), "sss", t0)
 	put(t, filepath.Join(work, c, "RAW", "S.RAF"), "sss", t0)
 	put(t, filepath.Join(nas, "Fuji", "2024", "Archiv", "RAW", "T.RAF"), "ttt", t0)
-	put(t, filepath.Join(work, d, "RAW", "T.RAF"), "TTT", t0) // gleich groß, anderer Inhalt
+	put(t, filepath.Join(work, d, "RAW", "T.RAF"), "TTT", t0) // same size, different content
 	st = runSync(t, cfg, proto, c, d)
 	if st.Skipped != 1 || st.Copied != 1 || len(st.Errors) > 0 {
 		t.Fatalf("doppelt: %+v", st)
@@ -189,7 +189,7 @@ func TestSyncChecksContent(t *testing.T) {
 	}
 }
 
-// Ist das NAS nicht da, bricht der Sync vor dem ersten Schreiben ab.
+// If the NAS isn't there, the sync aborts before the first write.
 func TestSyncUnreachable(t *testing.T) {
 	work := t.TempDir()
 	cfg := config.Default()

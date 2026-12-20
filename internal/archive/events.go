@@ -11,11 +11,11 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// EventsTimeout begrenzt das Lesen der Event-Ordner. Es sind nur Verzeichnis-
-// listen, aber pro Ordner eine Anfrage übers Netz – das darf etwas dauern.
+// EventsTimeout limits reading the event folders. They're only directory
+// listings, but one network request per folder – that may take a while.
 const EventsTimeout = 20 * time.Second
 
-// reachable prüft in CheckTimeout, ob der NAS-Ordner da und ein Ordner ist.
+// reachable checks within CheckTimeout whether the NAS folder exists and is a folder.
 func reachable(ctx context.Context, dir string) error {
 	_, err := withTimeout(ctx, CheckTimeout, noAnswer, func() (struct{}, error) {
 		st, err := os.Stat(dir)
@@ -30,10 +30,10 @@ func reachable(ctx context.Context, dir string) error {
 	return err
 }
 
-// Events liest die Event-Ordner unter parents (z. B. "Fujifilm X-T2\2024") im
-// NAS-Ordner, damit der Import sie als Ziel anbieten kann. Es wird nur gelesen.
-// Erst prüft Events in CheckTimeout, ob der Ordner überhaupt da ist: Ist das NAS
-// aus, soll das Einlesen der Karte nicht 20 Sekunden hängen.
+// Events reads the event folders under parents (e.g. "Fujifilm X-T2\2024") in the
+// NAS folder so the import can offer them as targets. It only reads.
+// First Events checks within CheckTimeout whether the folder exists at all: if the NAS
+// is off, reading the card shouldn't hang for 20 seconds.
 func Events(ctx context.Context, cfg config.Config, parents []string) ([]importer.ExistingEvent, error) {
 	if cfg.ArchiveDir == "" {
 		return nil, ErrNotSet

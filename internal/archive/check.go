@@ -1,9 +1,9 @@
-// Package archive gleicht den Arbeitsordner mit dem NAS-Ordner ab.
+// Package archive reconciles the working folder with the NAS folder.
 //
-// Schreibt, verschiebt oder löscht rawflow auf dem NAS, dann nur über ein
-// *os.Root, das am NAS-Ordner geöffnet ist: Windows selbst verhindert dann,
-// dass ein Pfad mit ".." oder eine Verknüpfung aus dem Ordner hinausführt –
-// etwa in den Ordner eines anderen Familienmitglieds daneben.
+// Whenever rawflow writes, moves or deletes on the NAS, it does so only through
+// an *os.Root opened at the NAS folder: Windows itself then prevents a path
+// with ".." or a link from leading out of the folder –
+// for instance into the folder of another family member next to it.
 package archive
 
 import (
@@ -22,11 +22,11 @@ import (
 	"github.com/quendo05/rawflow/internal/i18n"
 )
 
-// CheckTimeout begrenzt, wie lange Check auf das NAS wartet. Ein ausgeschaltetes
-// NAS lässt Windows sonst 20–60 Sekunden hängen.
+// CheckTimeout limits how long Check waits for the NAS. Otherwise a switched-off
+// NAS leaves Windows hanging for 20–60 seconds.
 const CheckTimeout = 3 * time.Second
 
-// Fehler, nach denen die Oberfläche unterscheidet.
+// Errors the UI distinguishes between.
 var (
 	ErrNotSet      = i18n.Error("kein NAS-Ordner eingestellt")
 	ErrUnreachable = i18n.Error("NAS-Ordner nicht erreichbar")
@@ -34,10 +34,10 @@ var (
 	ErrOverlap     = i18n.Error("NAS-Ordner und Arbeitsordner dürfen nicht ineinander liegen")
 )
 
-// ValidatePaths prüft ohne Zugriff aufs Laufwerk, ob der NAS-Ordner als
-// Einstellung taugt: absolut und nicht im Arbeitsordner oder umgekehrt.
-// Leer ist erlaubt (kein NAS). Die Pfade sollten mit filepath.Clean bereinigt
-// sein, sonst führt etwa "\\nas\fotos\ich\..\papa" in einen anderen Ordner, als er aussieht.
+// ValidatePaths checks, without touching the drive, whether the NAS folder is
+// usable as a setting: absolute and not inside the working folder or vice versa.
+// Empty is allowed (no NAS). The paths should be cleaned with filepath.Clean,
+// otherwise e.g. "\\nas\fotos\ich\..\papa" leads to a different folder than it appears to.
 func ValidatePaths(archiveDir, workDir string) error {
 	if archiveDir == "" {
 		return nil
@@ -46,7 +46,7 @@ func ValidatePaths(archiveDir, workDir string) error {
 		return i18n.Errorf("NAS-Ordner muss ein vollständiger Pfad sein, z. B. Z:\\Fotos oder \\\\nas\\fotos: %q", archiveDir)
 	}
 	if workDir != "" && !filepath.IsAbs(workDir) {
-		// Mit relativem Arbeitsordner ließe sich keine Überlappung erkennen.
+		// With a relative working folder, overlap could not be detected.
 		return i18n.Errorf("Arbeitsordner muss ein vollständiger Pfad sein: %q", workDir)
 	}
 	if workDir != "" && (within(archiveDir, workDir) || within(workDir, archiveDir)) {
@@ -55,21 +55,21 @@ func ValidatePaths(archiveDir, workDir string) error {
 	return nil
 }
 
-// within meldet, ob path gleich dir ist oder darin liegt. filepath.Rel
-// vergleicht unter Windows ohne Groß-/Kleinschreibung, wie das Dateisystem.
+// within reports whether path equals dir or lies inside it. On Windows,
+// filepath.Rel compares case-insensitively, like the file system.
 func within(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
-	return err == nil && filepath.IsLocal(rel) // "." (gleicher Ordner) zählt auch als lokal
+	return err == nil && filepath.IsLocal(rel) // "." (same folder) also counts as local
 }
 
-// Check prüft, ob rawflow den NAS-Ordner benutzen kann: eingestellt, erreichbar,
-// ein Ordner und beschreibbar. Zum Schreibtest legt Check eine leere Datei an und
-// löscht sie sofort wieder. Spätestens nach CheckTimeout kommt ErrUnreachable.
+// Check checks whether rawflow can use the NAS folder: configured, reachable,
+// a folder and writable. For the write test, Check creates an empty file and
+// deletes it right away. After CheckTimeout at the latest, ErrUnreachable is returned.
 //
-// Geprüft wird cfg.ArchiveDir gegen Arbeitsordner, Layout und Kameras aus cfg.
-// foreign listet, was oben im NAS-Ordner liegt und nicht nach rawflow aussieht
-// (siehe ExpectedTop und withoutCameraFolders) – ein Hinweis, dass versehentlich die ganze Freigabe
-// gewählt wurde. Das ist kein Fehler: Der Sync fasst nur an, was er selbst kopiert hat.
+// cfg.ArchiveDir is checked against the working folder, layout and cameras from cfg.
+// foreign lists what sits at the top of the NAS folder and doesn't look like rawflow's
+// (see ExpectedTop and withoutCameraFolders) – a hint that the whole share was selected
+// by mistake. This is not an error: the sync only touches what it copied itself.
 func Check(ctx context.Context, cfg config.Config) (foreign []string, err error) {
 	if cfg.ArchiveDir == "" {
 		return nil, ErrNotSet
@@ -78,8 +78,8 @@ func Check(ctx context.Context, cfg config.Config) (foreign []string, err error)
 	if err := ValidatePaths(dir, cfg.WorkDir); err != nil {
 		return nil, err
 	}
-	// Auch der Arbeitsordner wird erst in der Goroutine gelesen: Eine schlafende
-	// USB-Platte soll genauso unter den Timeout fallen wie das NAS.
+	// The working folder is also read only inside the goroutine: a sleeping
+	// USB drive should fall under the timeout just like the NAS.
 	return check(ctx, dir, func(dir string) ([]string, error) {
 		return probe(dir, ExpectedTop(cfg), func(root *os.Root, foreign []string) []string {
 			return withoutCameraFolders(cfg, root, foreign)
@@ -87,23 +87,23 @@ func Check(ctx context.Context, cfg config.Config) (foreign []string, err error)
 	})
 }
 
-// check ist Check mit austauschbarer Prüfung, damit der Test den Timeout ohne echtes NAS auslösen kann.
+// check is Check with a replaceable probe, so the test can trigger the timeout without a real NAS.
 func check(ctx context.Context, archiveDir string, run func(string) ([]string, error)) ([]string, error) {
 	return withTimeout(ctx, CheckTimeout, noAnswer, func() ([]string, error) { return run(archiveDir) })
 }
 
-// Meldungen für withTimeout; %s ist die Wartezeit.
+// Messages for withTimeout; %s is the wait time.
 const (
 	noAnswer = "keine Antwort nach %s – ist das NAS eingeschaltet und mit dem Netzwerk verbunden?"
 	tooSlow  = "Event-Ordner nach %s noch nicht gelesen – das NAS antwortet, aber sehr langsam"
 )
 
-// withTimeout führt f aus, wartet aber höchstens d. Dateizugriffe lassen sich
-// nicht abbrechen; darum läuft f in einer eigenen Goroutine, und nach dem
-// Timeout warten wir nicht weiter. yagni: Hängt Windows wirklich, endet die
-// Goroutine erst, wenn Windows aufgibt – der Puffer im Kanal sorgt dafür, dass
-// sie dann nicht für immer blockiert.
-// onTimeout sagt, was dann vermutlich los ist.
+// withTimeout runs f but waits at most d. File accesses can't be
+// cancelled; that's why f runs in its own goroutine, and after the
+// timeout we stop waiting. yagni: if Windows really hangs, the goroutine
+// only ends once Windows gives up – the channel buffer ensures that
+// it doesn't block forever then.
+// onTimeout says what is probably wrong in that case.
 func withTimeout[T any](ctx context.Context, d time.Duration, onTimeout string, f func() (T, error)) (T, error) {
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
@@ -128,9 +128,9 @@ func withTimeout[T any](ctx context.Context, d time.Duration, onTimeout string, 
 	}
 }
 
-// probe macht die eigentlichen Zugriffe für Check. drop sortiert aus den fremden
-// Namen noch aus, was sich erst am Inhalt erkennen lässt – über root, damit kein
-// Zugriff den NAS-Ordner verlässt.
+// probe does the actual accesses for Check. drop additionally removes from the
+// foreign names what can only be recognized by content – via root, so that no
+// access leaves the NAS folder.
 func probe(dir string, known func(string) bool, drop func(root *os.Root, foreign []string) []string) ([]string, error) {
 	st, err := os.Stat(dir)
 	if err != nil {
@@ -150,7 +150,7 @@ func probe(dir string, known func(string) bool, drop func(root *os.Root, foreign
 		return nil, i18n.Errorf("%w (%s) – bist du am NAS mit dem richtigen Benutzer angemeldet?", ErrNotWritable, dir)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotWritable, err) // z. B. Datenträger voll – die Ursache zählt
+		return nil, fmt.Errorf("%w: %w", ErrNotWritable, err) // e.g. disk full – the cause matters
 	}
 	f.Close()
 	if err := root.Remove(name); err != nil {
@@ -163,10 +163,10 @@ func probe(dir string, known func(string) bool, drop func(root *os.Root, foreign
 	return drop(root, foreign), nil
 }
 
-// explainStatErr übersetzt einen Fehler beim Öffnen des NAS-Ordners in einen
-// Hinweis, was zu tun ist. Ist schon das Laufwerk oder die Freigabe weg (NAS aus,
-// Netzlaufwerk getrennt – Windows meldet das mit ganz verschiedenen Codes), liegt
-// es an der Verbindung; sonst am Pfad. stat ist austauschbar für den Test.
+// explainStatErr turns an error opening the NAS folder into a hint
+// about what to do. If the drive or share itself is gone (NAS off,
+// network drive disconnected – Windows reports this with very different codes),
+// it's the connection; otherwise the path. stat is replaceable for the test.
 func explainStatErr(dir string, err error, stat func(string) error) error {
 	if vol := filepath.VolumeName(dir); vol != "" {
 		if stat(vol+string(filepath.Separator)) != nil {
@@ -174,14 +174,14 @@ func explainStatErr(dir string, err error, stat func(string) error) error {
 		}
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		// Die rohe Windows-Meldung ("GetFileAttributesEx …") hilft hier niemandem.
+		// The raw Windows message ("GetFileAttributesEx …") helps nobody here.
 		return i18n.Errorf("%w: den Ordner %s gibt es nicht – stimmt der Pfad in den Einstellungen?", ErrUnreachable, dir)
 	}
 	return fmt.Errorf("%w: %w", ErrUnreachable, err)
 }
 
-// foreignEntries listet die Namen oben im NAS-Ordner, die known nicht kennt.
-// Systemdateien wie desktop.ini oder versteckte Ordner (.zfs, $RECYCLE.BIN) zählen nicht.
+// foreignEntries lists the names at the top of the NAS folder that known doesn't recognize.
+// System files like desktop.ini or hidden folders (.zfs, $RECYCLE.BIN) don't count.
 func foreignEntries(root *os.Root, known func(string) bool) ([]string, error) {
 	d, err := root.Open(".")
 	if err != nil {
@@ -201,7 +201,7 @@ func foreignEntries(root *os.Root, known func(string) bool) ([]string, error) {
 	return foreign, nil
 }
 
-// isSystemName: Einträge, die Windows, das NAS oder der Papierkorb von selbst anlegen.
+// isSystemName: entries that Windows, the NAS or the recycle bin create on their own.
 func isSystemName(name string) bool {
 	switch strings.ToLower(name) {
 	case "desktop.ini", "thumbs.db", "system volume information":
@@ -213,6 +213,6 @@ func isSystemName(name string) bool {
 
 func randomHex() string {
 	b := make([]byte, 6)
-	_, _ = rand.Read(b) // crypto/rand.Read liefert laut Doku nie einen Fehler
+	_, _ = rand.Read(b) // per the docs, crypto/rand.Read never returns an error
 	return hex.EncodeToString(b)
 }

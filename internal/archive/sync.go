@@ -15,45 +15,45 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// SyncStatus ist der Zustand eines Syncs, den die UI abfragt.
+// SyncStatus is the state of a sync that the UI polls.
 type SyncStatus struct {
 	Running    bool   `json:"running"`
 	Finished   bool   `json:"finished"`
 	Cancelled  bool   `json:"cancelled"`
-	Comparing  bool   `json:"comparing"` // liest noch beide Seiten
-	Total      int    `json:"total"`     // Dateien, die der Sync anfasst
+	Comparing  bool   `json:"comparing"` // still reading both sides
+	Total      int    `json:"total"`     // files the sync touches
 	Done       int    `json:"done"`
-	Bytes      int64  `json:"bytes"` // lokal gelesen (kopieren, prüfen)
+	Bytes      int64  `json:"bytes"` // read locally (copy, verify)
 	TotalBytes int64  `json:"totalBytes"`
 	Current    string `json:"current"`
 	Copied     int    `json:"copied"`
 	Replaced   int    `json:"replaced"`
 	Moved      int    `json:"moved"`
-	Skipped    int    `json:"skipped"` // doppelt, schon gleich auf dem NAS
-	// Löschen (StartDelete) nutzt denselben Job:
+	Skipped    int    `json:"skipped"` // duplicate, already identical on the NAS
+	// Deleting (StartDelete) uses the same job:
 	Deleting       bool `json:"deleting,omitempty"`
 	Deleted        int  `json:"deleted"`
-	Kept           int  `json:"kept"`           // nicht gelöscht, weil sich seit dem Abgleich etwas geändert hat
-	FoldersRemoved int  `json:"foldersRemoved"` // leere Ordner weggeräumt
-	LocalRemoved   int  `json:"localRemoved"`   // davon auch lokal (Fotoordner, die lokal schon leer waren)
-	// Lokal Platz schaffen (StartFree) nutzt ihn auch; Kept zählt dann Ordner:
+	Kept           int  `json:"kept"`           // not deleted because something changed since the comparison
+	FoldersRemoved int  `json:"foldersRemoved"` // empty folders removed
+	LocalRemoved   int  `json:"localRemoved"`   // of those, also locally (photo folders that were already empty locally)
+	// Freeing up local space (StartFree) uses it too; Kept then counts folders:
 	Freeing    bool     `json:"freeing,omitempty"`
-	Freed      int      `json:"freed"`      // Fotoordner lokal gelöscht
-	FreedBytes int64    `json:"freedBytes"` // so viel Platz frei
-	Seconds    float64  `json:"seconds"`    // Laufzeit bisher, nach dem Ende die Dauer
+	Freed      int      `json:"freed"`      // photo folders deleted locally
+	FreedBytes int64    `json:"freedBytes"` // this much space freed
+	Seconds    float64  `json:"seconds"`    // running time so far, after the end the duration
 	Errors     []string `json:"errors,omitempty"`
 }
 
-// SyncJob ist ein laufender oder fertiger Sync.
+// SyncJob is a running or finished sync.
 type SyncJob struct {
 	mu     sync.Mutex
 	st     SyncStatus
 	cancel context.CancelFunc
-	start  time.Time // für SyncStatus.Seconds
-	end    time.Time // null, solange der Sync läuft
+	start  time.Time // for SyncStatus.Seconds
+	end    time.Time // zero while the sync is running
 }
 
-// Status liefert eine Kopie des Zustands.
+// Status returns a copy of the state.
 func (j *SyncJob) Status() SyncStatus {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -63,7 +63,7 @@ func (j *SyncJob) Status() SyncStatus {
 	return st
 }
 
-// Cancel bricht nach der aktuellen Datei ab.
+// Cancel aborts after the current file.
 func (j *SyncJob) Cancel() { j.cancel() }
 
 func (j *SyncJob) update(f func(*SyncStatus)) {
@@ -76,28 +76,28 @@ func (j *SyncJob) fail(format string, args ...any) {
 	j.update(func(s *SyncStatus) { s.Errors = append(s.Errors, i18n.Sprintf(format, args...)) })
 }
 
-// StartSync startet den Sync in einer eigenen Goroutine. folders sind die
-// angehakten Fotoordner (Schlüssel klein geschrieben, wie in der Vorschau);
-// alles andere bleibt, wie es ist. Gelöscht wird auf dem NAS nichts.
+// StartSync starts the sync in its own goroutine. folders are the
+// checked photo folders (keys lowercase, as in the preview);
+// everything else stays as it is. Nothing is deleted on the NAS.
 func StartSync(cfg config.Config, proto *Protocol, folders map[string]bool) *SyncJob {
 	return startJob(SyncStatus{}, func(ctx context.Context, j *SyncJob) { j.run(ctx, cfg, proto, folders) })
 }
 
-// syncTask ist eine Datei, die der Sync anfasst.
+// syncTask is a file the sync touches.
 type syncTask struct {
-	act   Action // ActionCopy, ActionReplace, ActionMove, ActionDuplicate oder "" (nur eintragen)
+	act   Action // ActionCopy, ActionReplace, ActionMove, ActionDuplicate or "" (record only)
 	local FileInfo
-	from  string // verschieben/doppelt: NAS-Pfad
+	from  string // move/duplicate: NAS path
 }
 
 func (j *SyncJob) run(ctx context.Context, cfg config.Config, proto *Protocol, folders map[string]bool) {
-	// Frisch vergleichen – seit der Vorschau kann sich lokal oder auf dem NAS etwas geändert haben.
+	// Compare afresh – something may have changed locally or on the NAS since the preview.
 	c, err := compare(ctx, cfg, proto, nil)
 	if err != nil {
 		j.fail("%v", err)
 		return
 	}
-	// Schreibtest direkt davor: lieber gleich sagen, dass es nicht geht, als mittendrin.
+	// Write test right before: better say right away that it doesn't work than midway.
 	if _, err := Check(ctx, cfg); err != nil {
 		j.fail("%v", err)
 		return
@@ -118,20 +118,20 @@ func (j *SyncJob) run(ctx context.Context, cfg config.Config, proto *Protocol, f
 			j.fail("Sync-Protokoll speichern: %v", err)
 		}
 	}()
-	// Mit welchem Arbeitsordner gesynct wurde: Löschen schlägt nur vor, solange es derselbe ist.
+	// Which working folder was synced: deleting only makes suggestions as long as it's the same one.
 	proto.SetWorkPath(workID, c.dir, filepath.Clean(cfg.WorkDir))
 
-	// Ordner, aus denen verschoben wurde, am Ende wegräumen, wenn sie leer sind
-	// (Ordner umbenannt) – auch nach Abbruch. Nie über den Fotoordner hinaus.
+	// At the end, remove folders that files were moved out of if they're empty
+	// (folder renamed) – even after cancelling. Never beyond the photo folder.
 	nasFolder := map[string]string{}
 	for _, n := range c.nas.Files {
 		nasFolder[strings.ToLower(n.Path)] = n.Folder
 	}
-	renameTo := map[string]string{} // umbenannter NAS-Fotoordner (klein) → neuer Name
+	renameTo := map[string]string{} // renamed NAS photo folder (lowercase) → new name
 	for _, r := range c.preview.Renamed {
 		renameTo[strings.ToLower(r.From)] = r.To
 	}
-	movedFrom := map[string]string{} // Ordner (klein) → [Ordner, Fotoordner]
+	movedFrom := map[string]string{} // folder (lowercase) → [folder, photo folder]
 	var movedDirs [][2]string
 	defer func() {
 		for _, m := range movedDirs {
@@ -148,8 +148,8 @@ func (j *SyncJob) run(ctx context.Context, cfg config.Config, proto *Protocol, f
 	}
 	j.update(func(s *SyncStatus) { s.Comparing, s.Total, s.TotalBytes = false, len(tasks), total })
 
-	// Halbe Kopien eines abgebrochenen Laufs weg – aber nur von Dateien, die der
-	// Sync gebracht hat oder jetzt bringt. Eine fremde .part fasst er nicht an.
+	// Remove partial copies from an aborted run – but only of files the
+	// sync put there or is putting there now. It doesn't touch a foreign .part.
 	ours := map[string]bool{}
 	for k := range c.synced {
 		ours[k] = true
@@ -177,7 +177,7 @@ func (j *SyncJob) run(ctx context.Context, cfg config.Config, proto *Protocol, f
 			j.fail("%s: %v", t.local.Path, err)
 		}
 		if gone != "" {
-			proto.Forget(workID, c.dir, gone) // verschoben: die alte Stelle gibt es nicht mehr
+			proto.Forget(workID, c.dir, gone) // moved: the old location no longer exists
 			if from := nasFolder[strings.ToLower(gone)]; renameTo[strings.ToLower(from)] != "" {
 				proto.RecordRename(workID, c.dir, from, renameTo[strings.ToLower(from)])
 			}
@@ -190,19 +190,19 @@ func (j *SyncJob) run(ctx context.Context, cfg config.Config, proto *Protocol, f
 			proto.Record(workID, c.dir, *rec)
 		}
 		j.update(func(s *SyncStatus) { s.Done++ })
-		if time.Since(saved) > protocolSaveEvery { // falls rawflow mittendrin beendet wird
+		if time.Since(saved) > protocolSaveEvery { // in case rawflow is closed midway
 			_ = proto.Save()
 			saved = time.Now()
 		}
 	}
 }
 
-// protocolSaveEvery: So oft schreibt der Sync das Protokoll zwischendurch.
+// protocolSaveEvery: how often the sync writes the log in between.
 const protocolSaveEvery = 5 * time.Second
 
-// plan macht aus dem Abgleich die Liste der Dateien – nur in angehakten Ordnern.
-// Erst verschieben (macht Platz und spart Kopien), dann ersetzen, kopieren,
-// Doppelte prüfen und zuletzt eintragen, was schon gleich auf dem NAS liegt.
+// plan turns the comparison into the list of files – only in checked folders.
+// First move (frees space and saves copies), then replace, copy,
+// verify duplicates and finally record what's already identical on the NAS.
 func plan(c comparison, folders map[string]bool) []syncTask {
 	localAt := map[string]FileInfo{}
 	for _, f := range c.local.Files {
@@ -219,9 +219,9 @@ func plan(c comparison, folders map[string]bool) []syncTask {
 				syncTask{act: ch.Action, local: localAt[strings.ToLower(ch.Path)], from: ch.From})
 		}
 	}
-	// Gleiche Dateien, die noch nicht (oder anders) im Protokoll stehen: eintragen,
-	// damit der Sync sie später verschieben darf. Ihr Inhalt liegt lokal und auf
-	// dem NAS gleich (Größe + Zeit); gehasht wird nur die lokale Seite.
+	// Identical files not yet in the log (or with a different entry): record them
+	// so the sync may move them later. Their content is the same locally and on
+	// the NAS (size + time); only the local side is hashed.
 	nasAt := map[string]FileInfo{}
 	for _, n := range c.nas.Files {
 		nasAt[strings.ToLower(n.Path)] = n
@@ -233,7 +233,7 @@ func plan(c comparison, folders map[string]bool) []syncTask {
 			continue
 		}
 		if s, ok := c.synced[k]; ok && s.Size == f.Size && sameTime(s.Time, f.ModTime) {
-			continue // steht schon so drin
+			continue // already recorded like this
 		}
 		buckets[4] = append(buckets[4], syncTask{local: f})
 	}
@@ -244,16 +244,16 @@ func plan(c comparison, folders map[string]bool) []syncTask {
 	return tasks
 }
 
-// errMoveTarget: Am Ziel einer Verschiebung liegt schon etwas – nichts angefasst.
+// errMoveTarget: something already exists at the destination of a move – nothing touched.
 var errMoveTarget = i18n.Error("am Ziel liegt schon eine Datei – nicht verschoben")
 
-// do führt eine Aufgabe aus und liefert den Protokolleintrag (nil = keiner) und
-// den NAS-Pfad, der nicht mehr existiert (nur nach einer Verschiebung).
-// Verschieben und "doppelt" prüft es per SHA-256, bevor es sich darauf verlässt;
-// passt der Inhalt nicht, wird stattdessen kopiert.
+// do runs a task and returns the log entry (nil = none) and
+// the NAS path that no longer exists (only after a move).
+// It verifies moves and "duplicate" via SHA-256 before relying on them;
+// if the content doesn't match, it copies instead.
 //
-// yagni: Hängt das NAS mitten in einer Datei, wartet das Kopieren auf Windows'
-// eigene SMB-Zeitgrenze – Abbrechen greift erst danach.
+// yagni: if the NAS hangs in the middle of a file, copying waits for Windows'
+// own SMB timeout – cancelling only takes effect after that.
 func (j *SyncJob) do(root *os.Root, workDir string, synced map[string]Synced, t syncTask, onBytes func(int64)) (*Synced, string, error) {
 	src := filepath.Join(workDir, t.local.Path)
 	rec := func(sum []byte) *Synced {
@@ -273,7 +273,7 @@ func (j *SyncJob) do(root *os.Root, workDir string, synced map[string]Synced, t 
 		})
 		return rec(sum), "", nil
 	}
-	// Muss nach dem Prüfen doch kopiert werden, kommen die Bytes zum Gesamtumfang dazu.
+	// If it has to be copied after all after verifying, the bytes are added to the total.
 	copyAfterAll := func() (*Synced, string, error) {
 		j.update(func(s *SyncStatus) { s.TotalBytes += t.local.Size })
 		return copyTo(false)
@@ -290,7 +290,7 @@ func (j *SyncJob) do(root *os.Root, workDir string, synced map[string]Synced, t 
 			return nil, "", err
 		}
 		if hex.EncodeToString(sum) != synced[strings.ToLower(t.from)].Hash {
-			return copyAfterAll() // lokal anders als das, was damals aufs NAS kam
+			return copyAfterAll() // locally different from what went to the NAS back then
 		}
 		if _, err := root.Lstat(t.local.Path); err == nil {
 			return nil, "", errMoveTarget
@@ -313,11 +313,11 @@ func (j *SyncJob) do(root *os.Root, workDir string, synced map[string]Synced, t 
 			return nil, "", err
 		}
 		if !bytes.Equal(local, nas) {
-			return copyAfterAll() // gleicher Name, Größe und Zeit, aber anderer Inhalt
+			return copyAfterAll() // same name, size and time, but different content
 		}
 		j.update(func(s *SyncStatus) { s.Skipped++ })
-		return nil, "", nil // liegt woanders – nicht unsere Stelle, nichts einzutragen
-	default: // liegt schon gleich auf dem NAS: nur eintragen
+		return nil, "", nil // lives elsewhere – not our location, nothing to record
+	default: // already identical on the NAS: just record
 		sum, err := importer.HashFile(importer.Local, src, onBytes)
 		if err != nil {
 			return nil, "", err

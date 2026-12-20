@@ -10,12 +10,12 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// ExpectedTop liefert, welche Namen oben im NAS-Ordner erwartet sind: alles, was
-// oben im Arbeitsordner liegt (der Sync spiegelt ihn), und je nach Layout die
-// Kameraordner oder Jahre. Groß-/Kleinschreibung zählt nicht – wie unter Windows.
+// ExpectedTop returns which names are expected at the top of the NAS folder: everything
+// at the top of the working folder (the sync mirrors it) and, depending on the layout, the
+// camera folders or years. Case doesn't matter – as on Windows.
 func ExpectedTop(cfg config.Config) func(name string) bool {
 	known := map[string]bool{}
-	// Fehlt der Arbeitsordner, bleibt es bei Kameras bzw. Jahren – es geht nur um eine Warnung.
+	// If the working folder is missing, it's just cameras or years – this is only about a warning.
 	if entries, err := os.ReadDir(cfg.WorkDir); err == nil {
 		for _, e := range entries {
 			known[strings.ToLower(e.Name())] = true
@@ -23,7 +23,7 @@ func ExpectedTop(cfg config.Config) func(name string) bool {
 	}
 	byYear := byYear(cfg)
 	if !byYear {
-		known[strings.ToLower(importer.CameraFolder(cfg, ""))] = true // Fotos ohne Kameramodell
+		known[strings.ToLower(importer.CameraFolder(cfg, ""))] = true // photos without a camera model
 		for model := range cfg.Cameras {
 			known[strings.ToLower(importer.CameraFolder(cfg, model))] = true
 		}
@@ -33,12 +33,12 @@ func ExpectedTop(cfg config.Config) func(name string) bool {
 	}
 }
 
-// withoutCameraFolders nimmt aus foreign die Ordner heraus, die am Inhalt als
-// Kameraordner zu erkennen sind: Sie enthalten einen Jahresordner. So zählt ein
-// Archiv auf dem NAS auch dann, wenn die Kamera (noch) nicht eingetragen ist
-// oder anders heißt. Bleiben: fast gleich geschriebene Namen eingetragener
-// Kameras (dafür gibt es den Hinweis zum Umbenennen) und alles bei Jahr oben,
-// wo Kameraordner nicht nach oben gehören. Nicht lesbar = bleibt fremd.
+// withoutCameraFolders removes from foreign the folders that can be recognized as
+// camera folders by their content: they contain a year folder. This way an
+// archive on the NAS counts even if the camera isn't configured (yet)
+// or is named differently. What stays: names spelled almost like configured
+// cameras (there's the rename hint for those) and everything with year on top,
+// where camera folders don't belong at the top. Not readable = stays foreign.
 func withoutCameraFolders(cfg config.Config, root *os.Root, foreign []string) []string {
 	if byYear(cfg) {
 		return foreign
@@ -50,9 +50,9 @@ func withoutCameraFolders(cfg config.Config, root *os.Root, foreign []string) []
 	})
 }
 
-// hasYearDir meldet, ob im Ordner name ein Jahresordner liegt. Gelesen wird
-// stückweise und nur bis zum ersten Treffer – ein großer fremder Ordner auf
-// einem langsamen NAS soll die Prüfung nicht in den Timeout treiben.
+// hasYearDir reports whether the folder name contains a year folder. It reads
+// in chunks and only up to the first match – a large foreign folder on
+// a slow NAS shouldn't push the check into the timeout.
 func hasYearDir(root *os.Root, name string) bool {
 	d, err := root.Open(name)
 	if err != nil {
@@ -65,28 +65,28 @@ func hasYearDir(root *os.Root, name string) bool {
 			return true
 		}
 		if err != nil {
-			return false // Ende (io.EOF), kein Ordner oder nicht lesbar
+			return false // end (io.EOF), not a folder or not readable
 		}
 	}
 }
 
-// Lookalikes sucht unter den fremden Namen oben im NAS-Ordner solche, die fast
-// wie ein Kameraordner heißen ("Fujifilm XT-2" statt "Fujifilm X-T2"): gleich
-// bis auf Groß-/Kleinschreibung, Leer- und Satzzeichen. Der Sync legte sonst
-// einen zweiten Ordner daneben an. Ergebnis: fremder Name → Kameraordner.
+// Lookalikes finds, among the foreign names at the top of the NAS folder, those named almost
+// like a camera folder ("Fujifilm XT-2" instead of "Fujifilm X-T2"): identical
+// except for case, spaces and punctuation. Otherwise the sync would create
+// a second folder next to it. Result: foreign name → camera folder.
 func Lookalikes(cfg config.Config, foreign []string) map[string]string {
 	if byYear(cfg) {
-		return nil // Kameraordner liegen dann unter den Jahren, nicht oben
+		return nil // camera folders are then below the years, not at the top
 	}
-	// Vereinfachter Name → Kameraordner. Der Ordner für Fotos ohne Modell fehlt
-	// absichtlich: Seinen Namen legt rawflow fest, nicht der Nutzer.
+	// Simplified name → camera folder. The folder for photos without a model is left out
+	// on purpose: rawflow sets its name, not the user.
 	want := map[string]string{}
 	ambiguous := map[string]bool{}
 	for model := range cfg.Cameras {
 		f := importer.CameraFolder(cfg, model)
 		k := squash(f)
 		if prev, ok := want[k]; ok && !strings.EqualFold(prev, f) {
-			ambiguous[k] = true // zwei Kameras, fast gleicher Name: lieber kein Hinweis als ein zufälliger
+			ambiguous[k] = true // two cameras, almost the same name: better no hint than a random one
 		}
 		want[k] = f
 	}
@@ -103,18 +103,18 @@ func Lookalikes(cfg config.Config, foreign []string) map[string]string {
 	return out
 }
 
-// byYear: Bei diesen Layouts liegen oben im Ordner Jahre, keine Kameras.
+// byYear: with these layouts, the top of the folder holds years, not cameras.
 func byYear(cfg config.Config) bool {
 	return cfg.Layout == config.LayoutYearCamera || cfg.Layout == config.LayoutYear || cfg.Layout == config.LayoutYearMonth
 }
 
-// isMonthOf: ein Monatsordner im Jahr year, z. B. "2024-07" in "2024".
+// isMonthOf: a month folder in the year year, e.g. "2024-07" in "2024".
 func isMonthOf(year, name string) bool {
 	digit := func(c byte) bool { return c >= '0' && c <= '9' }
 	return len(name) == 7 && name[:5] == year+"-" && digit(name[5]) && digit(name[6]) && name[5:] >= "01" && name[5:] <= "12"
 }
 
-// squash lässt nur Buchstaben und Ziffern übrig, klein: "Fujifilm XT-2" → "fujifilmxt2".
+// squash keeps only letters and digits, lowercase: "Fujifilm XT-2" → "fujifilmxt2".
 func squash(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -124,7 +124,7 @@ func squash(s string) string {
 	}, s)
 }
 
-// isYear: vier Ziffern, z. B. "2024".
+// isYear: four digits, e.g. "2024".
 func isYear(name string) bool {
 	if len(name) != 4 {
 		return false

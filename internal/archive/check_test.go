@@ -82,7 +82,7 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// Ein hängendes NAS darf die Oberfläche nicht blockieren.
+// A hanging NAS must not block the UI.
 func TestCheckTimeout(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)
@@ -98,8 +98,8 @@ func TestCheckTimeout(t *testing.T) {
 	}
 }
 
-// Darauf verlässt sich der ganze NAS-Sync: Über ein os.Root am eigenen Ordner
-// kommt rawflow nicht an den Ordner daneben heran.
+// The whole NAS sync relies on this: through an os.Root at its own folder,
+// rawflow can't reach the folder next to it.
 func TestRootStaysInside(t *testing.T) {
 	base := t.TempDir()
 	mine, other := filepath.Join(base, "Ich"), filepath.Join(base, "Papa")
@@ -132,9 +132,9 @@ func TestRootStaysInside(t *testing.T) {
 	}
 }
 
-// Der eigentliche Grund für os.Root: Eine Verknüpfung im eigenen Ordner, die auf
-// den Ordner daneben zeigt, darf nicht hinausführen. Unter Windows ohne
-// Symlink-Recht als Junction (mklink /J braucht keine Adminrechte).
+// The actual reason for os.Root: a link in its own folder that points to
+// the folder next to it must not lead out. On Windows without
+// symlink privilege as a junction (mklink /J needs no admin rights).
 func TestRootRefusesLinkOutside(t *testing.T) {
 	base := t.TempDir()
 	mine, other := filepath.Join(base, "Ich"), filepath.Join(base, "Papa")
@@ -180,8 +180,8 @@ func TestRootRefusesLinkOutside(t *testing.T) {
 	}
 }
 
-// Liegt im NAS-Ordner mehr als Kameraordner – etwa weil die ganze Freigabe mit
-// dem Ordner der Familie gewählt wurde –, meldet Check das, ohne abzulehnen.
+// If the NAS folder holds more than camera folders – e.g. because the whole share
+// with the family's folder was selected –, Check reports it without rejecting.
 func TestCheckForeign(t *testing.T) {
 	base := t.TempDir()
 	work, nas := filepath.Join(base, "Fotos"), filepath.Join(base, "NAS")
@@ -220,10 +220,10 @@ func TestExpectedTop(t *testing.T) {
 		want   bool
 	}{
 		{config.LayoutCameraYear, "Fujifilm X-T2", true},
-		{config.LayoutCameraYear, "fujifilm x-t2", true},     // Windows: Schreibweise egal
-		{config.LayoutCameraYear, "Marke_ Modell", true},     // so legt der Import den Ordner an
-		{config.LayoutCameraYear, "Unbekannt", true},         // Fotos ohne Kameramodell
-		{config.LayoutCameraYear, "KAMERA VON FRÜHER", true}, // liegt im Arbeitsordner
+		{config.LayoutCameraYear, "fujifilm x-t2", true},     // Windows: case doesn't matter
+		{config.LayoutCameraYear, "Marke_ Modell", true},     // this is how the import creates the folder
+		{config.LayoutCameraYear, "Unbekannt", true},         // photos without a camera model
+		{config.LayoutCameraYear, "KAMERA VON FRÜHER", true}, // exists in the working folder
 		{config.LayoutCameraYear, "2024", false},
 		{config.LayoutCameraYear, "Papa", false},
 		{config.LayoutYearCamera, "2024", true},
@@ -242,10 +242,10 @@ func TestExpectedTop(t *testing.T) {
 	}
 }
 
-// Die Meldung sagt, ob es an der Verbindung oder am Pfad liegt – auch bei den
-// Fehlercodes, mit denen Windows ein ausgeschaltetes NAS meldet.
+// The message says whether it's the connection or the path – also for the
+// error codes Windows uses to report a switched-off NAS.
 func TestExplainStatErr(t *testing.T) {
-	offline := errors.New("Der Netzwerkpfad wurde nicht gefunden") // ERROR_BAD_NETPATH, kein ErrNotExist
+	offline := errors.New("Der Netzwerkpfad wurde nicht gefunden") // ERROR_BAD_NETPATH, not ErrNotExist
 	up := func(string) error { return nil }
 	down := func(string) error { return offline }
 	cases := []struct {
@@ -271,14 +271,14 @@ func TestExplainStatErr(t *testing.T) {
 			}
 		})
 	}
-	// Echt, ohne Laufwerksbuchstaben: Ordner fehlt in einem vorhandenen Ordner.
+	// Real, without a drive letter: folder missing inside an existing folder.
 	_, err := Check(context.Background(), config.Config{ArchiveDir: filepath.Join(t.TempDir(), "Ich")})
 	if err == nil || !strings.Contains(err.Error(), "stimmt der Pfad") {
 		t.Errorf("Ordner fehlt: %v", err)
 	}
 }
 
-// Events liest die Event-Ordner aus dem NAS-Ordner und sagt, wenn er fehlt.
+// Events reads the event folders from the NAS folder and says when it is missing.
 func TestEvents(t *testing.T) {
 	ctx := context.Background()
 	cfg := config.Default()
@@ -301,7 +301,7 @@ func TestEvents(t *testing.T) {
 	}
 }
 
-// "Fujifilm XT-2" auf dem NAS ist kein fremder Ordner, nur anders geschrieben.
+// "Fujifilm XT-2" on the NAS is not a foreign folder, just spelled differently.
 func TestLookalikes(t *testing.T) {
 	cfg := config.Default()
 	cfg.Cameras = map[string]string{"X-T2": "Fujifilm X-T2"}
@@ -310,7 +310,7 @@ func TestLookalikes(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Errorf("Lookalikes = %v, erwartet %v", got, want)
 	}
-	// Zwei Kameras, die vereinfacht gleich heißen: kein Hinweis statt eines zufälligen.
+	// Two cameras whose simplified names are equal: no hint rather than a random one.
 	two := cfg
 	two.Cameras = map[string]string{"X-T2": "Fujifilm X-T2", "XT2": "Fujifilm XT2"}
 	if got := Lookalikes(two, []string{"Fujifilm XT-2"}); got != nil {
@@ -324,9 +324,9 @@ func TestLookalikes(t *testing.T) {
 	}
 }
 
-// Ohne eingetragene Kamera und mit leerem Arbeitsordner erkennt Check
-// Kameraordner auf dem NAS am Inhalt: Jahresordner darin. Ein fast gleich
-// geschriebener Name einer eingetragenen Kamera bleibt gemeldet (Hinweis zum Umbenennen).
+// With no configured camera and an empty working folder, Check recognizes
+// camera folders on the NAS by their content: year folders inside. A name spelled
+// almost like a configured camera stays reported (hint to rename).
 func TestCheckRecognizesCameraFolders(t *testing.T) {
 	work, nas := t.TempDir(), t.TempDir()
 	for _, d := range []string{
@@ -340,7 +340,7 @@ func TestCheckRecognizesCameraFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{"2024", filepath.Join("Papa", "2019")} { // Dateien, keine Jahresordner
+	for _, f := range []string{"2024", filepath.Join("Papa", "2019")} { // files, not year folders
 		if err := os.WriteFile(filepath.Join(nas, f), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -360,7 +360,7 @@ func TestCheckRecognizesCameraFolders(t *testing.T) {
 	}
 	check(nil, "2024", "Leer", "Papa")
 	check(map[string]string{"X-T2": "Fujifilm X-T2"}, "2024", "Fujifilm XT-2", "Leer", "Papa")
-	// Bei Jahr oben gehört ein Kameraordner nicht nach oben – weiter melden.
+	// With year on top, a camera folder doesn't belong at the top – keep reporting.
 	cfg.Layout = config.LayoutYearCamera
 	check(nil, "Fujifilm X-T2", "Fujifilm XT-2", "Leer", "Meine Kamera", "Papa")
 }

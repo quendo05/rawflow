@@ -14,19 +14,19 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// isJunk: Krümel, die Windows oder macOS von selbst in Ordner legen. Sie halten
-// einen sonst leeren Ordner nicht auf – alles andere schon.
+// isJunk: junk files that Windows or macOS put into folders on their own. They don't
+// keep an otherwise empty folder alive – anything else does.
 func isJunk(name string) bool {
 	switch strings.ToLower(name) {
 	case "thumbs.db", "desktop.ini", ".ds_store":
 		return true
 	}
-	return strings.HasPrefix(name, "._") // macOS-Begleitdateien
+	return strings.HasPrefix(name, "._") // macOS companion files
 }
 
-// emptyish sagt, ob in dir (fs-Pfad mit /) nichts liegt außer leeren
-// Unterordnern und Krümeln (isJunk). Verknüpfungen und alles Unbekannte zählen
-// als Inhalt.
+// emptyish reports whether dir (fs path with /) contains nothing but empty
+// subfolders and junk files (isJunk). Links and anything unknown count
+// as content.
 func emptyish(fsys fs.FS, dir string) (bool, error) {
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
@@ -46,20 +46,20 @@ func emptyish(fsys fs.FS, dir string) (bool, error) {
 	return true, nil
 }
 
-// errNotEmpty: Beim Aufräumen lag doch etwas im Ordner.
+// errNotEmpty: during cleanup, the folder did contain something after all.
 var errNotEmpty = i18n.Error("nicht leer")
 
-// pruneDir entfernt dir samt leeren Unterordnern und Krümeln – aber nur, wenn
-// darin sonst nichts liegt (emptyish). Liefert true, wenn dir danach weg ist.
-// Es löscht nie eine Datei außer Krümeln; Remove auf einen Ordner, in den
-// inzwischen doch etwas gekommen ist, schlägt fehl und lässt ihn stehen.
+// pruneDir removes dir along with empty subfolders and junk files – but only if
+// nothing else is in it (emptyish). Returns true if dir is gone afterwards.
+// It never deletes a file other than junk files; Remove on a folder that
+// has meanwhile received something fails and leaves it in place.
 func pruneDir(root *os.Root, dir string) (bool, error) {
 	info, err := root.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
 	if err != nil || !info.IsDir() {
-		return false, err // keine Verknüpfung, keine Datei
+		return false, err // no link, no file
 	}
 	if ok, err := emptyish(root.FS(), filepath.ToSlash(dir)); !ok || err != nil {
 		return false, err
@@ -67,7 +67,7 @@ func pruneDir(root *os.Root, dir string) (bool, error) {
 	return true, removeEmpty(root, dir)
 }
 
-// removeEmpty räumt einen von emptyish geprüften Ordner von unten nach oben weg.
+// removeEmpty removes a folder checked by emptyish from the bottom up.
 func removeEmpty(root *os.Root, dir string) error {
 	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(dir))
 	if err != nil {
@@ -81,7 +81,7 @@ func removeEmpty(root *os.Root, dir string) error {
 		case e.Type().IsRegular() && isJunk(e.Name()):
 			err = root.Remove(p)
 		default:
-			err = errNotEmpty // seit emptyish dazugekommen
+			err = errNotEmpty // added since emptyish
 		}
 		if err != nil {
 			return err
@@ -90,9 +90,9 @@ func removeEmpty(root *os.Root, dir string) error {
 	return root.Remove(dir)
 }
 
-// pruneUp räumt von dir aus nach oben leere Ordner weg, höchstens bis zum
-// Fotoordner stop (inklusive) – Jahres- und Kameraordner bleiben immer.
-// Liefert, wie viele Ordner weg sind. dir muss in stop liegen.
+// pruneUp removes empty folders upwards from dir, at most up to the
+// photo folder stop (inclusive) – year and camera folders always stay.
+// Returns how many folders are gone. dir must lie inside stop.
 func pruneUp(root *os.Root, dir, stop string) (int, error) {
 	rel, err := filepath.Rel(stop, dir)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -101,7 +101,7 @@ func pruneUp(root *os.Root, dir, stop string) (int, error) {
 	n := 0
 	for dir != "." && dir != "" {
 		_, err := root.Lstat(dir)
-		existed := err == nil // schon weg (von einer Datei davor weggeräumt): nicht nochmal zählen
+		existed := err == nil // already gone (removed by an earlier file): don't count again
 		gone, err := pruneDir(root, dir)
 		if err != nil || !gone {
 			return n, err
@@ -117,11 +117,11 @@ func pruneUp(root *os.Root, dir, stop string) (int, error) {
 	return n, nil
 }
 
-// StartDelete löscht auf dem NAS die angehakten Lösch-Vorschläge (files, NAS-
-// Pfade) und leeren Ordner (folders). Es rechnet den Abgleich selbst neu und
-// nimmt nur, was JETZT noch Vorschlag ist – Pfade aus der Anfrage gehen nie
-// direkt an das Dateisystem. Fortschritt, Abbrechen und "es läuft schon etwas"
-// wie beim Sync (gleicher Job-Typ).
+// StartDelete deletes on the NAS the checked deletion suggestions (files, NAS
+// paths) and empty folders (folders). It recomputes the comparison itself and
+// takes only what is STILL a suggestion NOW – paths from the request never go
+// directly to the file system. Progress, cancelling and "something is already running"
+// work as in the sync (same job type).
 func StartDelete(cfg config.Config, proto *Protocol, files, folders []string) *SyncJob {
 	return startJob(SyncStatus{Deleting: true}, func(ctx context.Context, j *SyncJob) {
 		j.runDelete(ctx, cfg, proto, files, folders)
@@ -181,14 +181,14 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 		}
 	}()
 
-	// Leere Ordner nach den Dateien wegräumen – auch nach Abbruch.
+	// Remove empty folders after the files – even after cancelling.
 	type up struct{ dir, stop string }
 	var prune []up
-	pruned := map[string]bool{}       // jeden Ordner nur einmal
-	emptyLocal := map[string]string{} // lokaler Fotoordner (klein), der lokal schon ganz leer ist → Name
-	// Zu einem lokalen Fotoordner können mehrere NAS-Ordner gehören (der
-	// gleichnamige und, nach Umbenennungen, alte Namen). Lokal weg darf er erst,
-	// wenn sie alle weg sind – sonst fehlt der Anker für die übrigen NAS-Fotos.
+	pruned := map[string]bool{}       // each folder only once
+	emptyLocal := map[string]string{} // local photo folder (lowercase) that is already completely empty locally → name
+	// Several NAS folders can belong to one local photo folder (the one
+	// with the same name and, after renames, old names). It may only go locally
+	// once they are all gone – otherwise the anchor for the remaining NAS photos is missing.
 	nasOf := map[string][]string{}
 	for _, d := range c.preview.Delete {
 		k := strings.ToLower(d.Folder)
@@ -198,7 +198,7 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 		nasOf[k] = append(nasOf[k], d.NASFolder)
 	}
 	defer func() {
-		gone := map[string]bool{} // gezählt werden ganze Fotoordner, nicht RAW\ & Co.
+		gone := map[string]bool{} // whole photo folders are counted, not RAW\ & co.
 		for _, p := range prune {
 			if _, err := pruneUp(root, p.dir, p.stop); err != nil {
 				j.fail("%s aufräumen: %v", p.dir, err)
@@ -256,9 +256,9 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 	}
 }
 
-// tidyLocal entfernt einen lokal schon leeren Fotoordner, nachdem er auch auf
-// dem NAS weg ist – wie dort nur, wenn darin nichts außer leeren Ordnern und
-// Krümeln liegt (pruneDir). Liegt inzwischen wieder etwas darin, bleibt er.
+// tidyLocal removes a photo folder that is already empty locally once it is also
+// gone on the NAS – as there, only if it contains nothing but empty folders and
+// junk files (pruneDir). If something has meanwhile appeared in it again, it stays.
 func (j *SyncJob) tidyLocal(workDir, folder string) {
 	root, err := os.OpenRoot(workDir)
 	if err != nil {
@@ -267,7 +267,7 @@ func (j *SyncJob) tidyLocal(workDir, folder string) {
 	}
 	defer root.Close()
 	if _, err := root.Lstat(folder); err != nil {
-		return // schon weg
+		return // already gone
 	}
 	gone, err := pruneDir(root, folder)
 	if err != nil {
@@ -279,9 +279,9 @@ func (j *SyncJob) tidyLocal(workDir, folder string) {
 	}
 }
 
-// nasGone: Der Ordner ist auf dem NAS weg – sein Elternordner (Jahresordner,
-// den das Aufräumen nie entfernt) aber noch da. Fällt die Freigabe mitten im
-// Löschen weg, meldet Windows sonst für alles "gibt es nicht".
+// nasGone: the folder is gone on the NAS – but its parent folder (year folder,
+// which cleanup never removes) is still there. If the share drops out in the middle
+// of deleting, Windows would otherwise report "does not exist" for everything.
 func nasGone(root *os.Root, dir string) bool {
 	if _, err := root.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return false
@@ -290,28 +290,28 @@ func nasGone(root *os.Root, dir string) bool {
 	return err == nil
 }
 
-// errChanged: Seit dem Abgleich hat sich etwas geändert – nicht gelöscht.
+// errChanged: something changed since the comparison – not deleted.
 var errChanged = i18n.Error("hat sich geändert")
 
-// deleteOne löscht eine NAS-Datei – nach zwei letzten Prüfungen direkt davor:
-// Lokal darf es sie an ihrer Stelle (und im umbenannten Ordner) nicht geben,
-// gefragt wird das lokale Dateisystem selbst (es kennt seine Groß/Klein-Regeln
-// und Verknüpfungen, die der Abgleich überspringt). Und auf dem NAS muss sie
-// noch so liegen, wie der Sync sie gebracht hat.
+// deleteOne deletes a NAS file – after two final checks right before:
+// locally it must not exist at its location (or in the renamed folder);
+// the local file system itself is asked (it knows its own case rules
+// and links, which the comparison skips). And on the NAS it must
+// still be exactly as the sync put it there.
 func deleteOne(root *os.Root, workDir string, s Synced, d DeleteFile) error {
-	mapped := d.Path // wo sie lokal läge – nach einem Umbenennen im neuen Ordner
+	mapped := d.Path // where it would be locally – after a rename, in the new folder
 	if sub, err := filepath.Rel(d.NASFolder, d.Path); err == nil {
 		mapped = filepath.Join(d.Folder, sub)
 	}
-	// Ihr Fotoordner muss lokal noch da sein: Fehlt er, weil die Platte mitten
-	// im Löschen abgesteckt wurde, meldet Windows für die Datei ebenfalls "gibt
-	// es nicht".
+	// Its photo folder must still exist locally: if it's missing because the drive
+	// was unplugged in the middle of deleting, Windows also reports "does not
+	// exist" for the file.
 	if info, err := os.Stat(filepath.Join(workDir, d.Folder)); err != nil || !info.IsDir() {
 		return errChanged
 	}
-	// Darunter darf ihr Unterordner fehlen (lokal ausgeräumt) – ist er aber da,
-	// muss er ein echter Ordner sein. Eine Verknüpfung auf eine abgesteckte
-	// Platte meldet für die Datei sonst ebenfalls "gibt es nicht".
+	// Below it, its subfolder may be missing (cleared out locally) – but if it's there,
+	// it must be a real folder. A link to an unplugged
+	// drive would otherwise also report "does not exist" for the file.
 	if rel, err := filepath.Rel(d.Folder, filepath.Dir(mapped)); err == nil && rel != "." {
 		dir := filepath.Join(workDir, d.Folder)
 		for _, part := range strings.Split(rel, string(filepath.Separator)) {
@@ -327,7 +327,7 @@ func deleteOne(root *os.Root, workDir string, s Synced, d DeleteFile) error {
 	}
 	for _, p := range []string{d.Path, mapped} {
 		if _, err := os.Lstat(filepath.Join(workDir, p)); !errors.Is(err, fs.ErrNotExist) {
-			return errChanged // lokal (wieder) da – oder nicht sicher, dass sie fehlt
+			return errChanged // exists locally (again) – or not certain that it's missing
 		}
 	}
 	info, err := root.Lstat(d.Path)

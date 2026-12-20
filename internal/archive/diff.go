@@ -11,62 +11,62 @@ import (
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
-// FileInfo ist, was der Abgleich über eine Datei weiß: Pfad relativ zum
-// Arbeits- bzw. NAS-Ordner, Größe und Änderungszeit. Inhalte liest er nicht.
+// FileInfo is what the comparison knows about a file: path relative to the
+// working or NAS folder, size and modification time. It doesn't read contents.
 type FileInfo struct {
-	Path    string // z. B. Fujifilm X-T2\2024\2024-07-13 Japan\RAW\DSCF0001.RAF
-	Folder  string // Fotoordner, zu dem die Datei gehört (Event- oder Monatsordner)
+	Path    string // e.g. Fujifilm X-T2\2024\2024-07-13 Japan\RAW\DSCF0001.RAF
+	Folder  string // photo folder the file belongs to (event or month folder)
 	Size    int64
 	ModTime time.Time
 }
 
-// Tree sind alle Dateien in den Fotoordnern eines Ordners (lokal oder NAS).
+// Tree is all files in the photo folders of a folder (local or NAS).
 type Tree struct {
 	Files   []FileInfo
-	Folders []string // alle Fotoordner, auch leere
-	// Partial: halbe Kopien (*.part), die ein abgebrochener Sync oder Import
-	// liegen gelassen hat. Sie zählen nicht als Dateien; der Sync räumt sie weg.
+	Folders []string // all photo folders, including empty ones
+	// Partial: partial copies (*.part) that an aborted sync or import
+	// left behind. They don't count as files; the sync cleans them up.
 	Partial []FileInfo
 }
 
-// Action sagt, was der Sync mit einer Datei tun würde.
+// Action says what the sync would do with a file.
 type Action string
 
 const (
-	ActionCopy      Action = "kopieren"    // fehlt auf dem NAS
-	ActionReplace   Action = "ersetzen"    // lokal geändert (lokal gewinnt)
-	ActionMove      Action = "verschieben" // liegt auf dem NAS an anderer Stelle, lokal nicht mehr dort
-	ActionDuplicate Action = "doppelt"     // liegt auf dem NAS schon woanders – wird nicht nochmal kopiert
+	ActionCopy      Action = "kopieren"    // missing on the NAS
+	ActionReplace   Action = "ersetzen"    // changed locally (local wins)
+	ActionMove      Action = "verschieben" // on the NAS at a different location, no longer there locally
+	ActionDuplicate Action = "doppelt"     // already on the NAS elsewhere – not copied again
 )
 
-// Change ist eine Datei, die der Sync anfassen würde.
+// Change is a file the sync would touch.
 type Change struct {
 	Path   string    `json:"path"`
 	Action Action    `json:"action"`
-	From   string    `json:"from,omitempty"` // verschieben: alter Pfad; doppelt: wo sie schon liegt
+	From   string    `json:"from,omitempty"` // move: old path; duplicate: where it already is
 	Size   int64     `json:"size"`
-	Kind   meta.Kind `json:"kind,omitempty"` // "video": ohne Vorschaubild
+	Kind   meta.Kind `json:"kind,omitempty"` // "video": no thumbnail
 }
 
-// Zustände eines Fotoordners in der Vorschau.
+// States of a photo folder in the preview.
 const (
-	FolderNew       = "neu"      // gibt es auf dem NAS noch nicht
-	FolderChanged   = "geändert" // es gibt etwas zu tun
-	FolderUnchanged = "gleich"   // alles schon auf dem NAS
-	FolderOnlyNAS   = "nur-nas"  // nur auf dem NAS – bleibt, wie er ist
+	FolderNew       = "neu"      // doesn't exist on the NAS yet
+	FolderChanged   = "geändert" // there is something to do
+	FolderUnchanged = "gleich"   // everything already on the NAS
+	FolderOnlyNAS   = "nur-nas"  // only on the NAS – stays as it is
 )
 
-// FolderDiff ist die Vorschau für einen Fotoordner.
+// FolderDiff is the preview for one photo folder.
 type FolderDiff struct {
 	Folder    string   `json:"folder"`
 	State     string   `json:"state"`
 	Changes   []Change `json:"changes,omitempty"`
-	Unchanged int      `json:"unchanged"` // Dateien, die schon gleich auf dem NAS liegen
-	OnlyNAS   int      `json:"onlyNas"`   // Dateien, die nur auf dem NAS liegen – bleiben
-	Bytes     int64    `json:"bytes"`     // zu übertragen (kopieren + ersetzen)
+	Unchanged int      `json:"unchanged"` // files already identical on the NAS
+	OnlyNAS   int      `json:"onlyNas"`   // files only on the NAS – they stay
+	Bytes     int64    `json:"bytes"`     // to transfer (copy + replace)
 }
 
-// Preview ist das Ergebnis von Diff: was ein Sync tun würde.
+// Preview is the result of Diff: what a sync would do.
 type Preview struct {
 	Folders   []FolderDiff `json:"folders"`
 	Copy      int          `json:"copy"`
@@ -74,110 +74,110 @@ type Preview struct {
 	Move      int          `json:"move"`
 	Duplicate int          `json:"duplicate"`
 	Bytes     int64        `json:"bytes"`
-	// Was im Arbeitsordner liegt – für "Alles schon auf dem NAS – 14 Ordner, …".
-	LocalFolders int   `json:"localFolders"` // Fotoordner mit mindestens einer Datei
+	// What's in the working folder – for "Alles schon auf dem NAS – 14 Ordner, …".
+	LocalFolders int   `json:"localFolders"` // photo folders with at least one file
 	LocalFiles   int   `json:"localFiles"`
 	LocalBytes   int64 `json:"localBytes"`
-	// Delete: Dateien, die lokal gelöscht wurden und noch auf dem NAS liegen (siehe
-	// Diff). Der Sync fasst sie nie an – nur das Löschen nach Bestätigung.
+	// Delete: files that were deleted locally and are still on the NAS (see
+	// Diff). The sync never touches them – only deleting after confirmation does.
 	Delete []DeleteFile `json:"delete,omitempty"`
-	// EmptyFolders: Fotoordner, die nur auf dem NAS liegen und dort keine Datei
-	// mehr haben (etwa nach einem Umbenennen). Ob wirklich nichts darin liegt,
-	// prüft compare auf dem NAS selbst.
+	// EmptyFolders: photo folders that exist only on the NAS and no longer have
+	// a file there (e.g. after a rename). Whether there's really nothing inside
+	// is checked by compare on the NAS itself.
 	EmptyFolders []string `json:"emptyFolders,omitempty"`
-	// DeleteBlocked: Warum es keine Lösch-Vorschläge gibt, obwohl es welche geben
-	// könnte (z. B. anderer Arbeitsordner als beim letzten Sync). Leer = kein Grund.
+	// DeleteBlocked: why there are no deletion suggestions although there could
+	// be some (e.g. a different working folder than at the last sync). Empty = no reason.
 	DeleteBlocked string `json:"deleteBlocked,omitempty"`
-	// Renamed: NAS-Fotoordner, die lokal umbenannt wurden (siehe isRename). Der
-	// Sync merkt sie sich im Protokoll, damit Reste im alten Ordner auch nach dem
-	// Verschieben noch als Lösch-Vorschlag erscheinen.
+	// Renamed: NAS photo folders that were renamed locally (see isRename). The
+	// sync records them in the log so that leftovers in the old folder still
+	// show up as deletion suggestions after the move.
 	Renamed []Rename `json:"-"`
-	// Free: Fotoordner, die komplett auf dem NAS liegen und lokal gelöscht werden
-	// dürfen ("Lokal Platz schaffen"), älteste zuerst. Ob darin lokal noch etwas
-	// liegt, das der Abgleich nicht sieht, prüft checkFree (Blocked).
+	// Free: photo folders that are completely on the NAS and may be deleted
+	// locally ("Lokal Platz schaffen"), oldest first. Whether there's still something
+	// inside locally that the comparison doesn't see is checked by checkFree (Blocked).
 	Free []FreeFolder `json:"free,omitempty"`
-	// FreeBlocked: warum es Free gerade gar nicht gibt ("" = kein Grund).
+	// FreeBlocked: why Free isn't available at all right now ("" = no reason).
 	FreeBlocked string `json:"freeBlocked,omitempty"`
 }
 
-// FreeFolder ist ein Fotoordner, der lokal gelöscht werden darf.
+// FreeFolder is a photo folder that may be deleted locally.
 type FreeFolder struct {
 	Folder  string `json:"folder"`
 	Files   int    `json:"files"`
 	Bytes   int64  `json:"bytes"`
-	Blocked string `json:"blocked,omitempty"` // warum doch nicht (z. B. ein versteckter Ordner liegt nicht auf dem NAS)
+	Blocked string `json:"blocked,omitempty"` // why not after all (e.g. a hidden folder is not on the NAS)
 }
 
-// Rename: Fotoordner From (NAS) heißt lokal jetzt To.
+// Rename: photo folder From (NAS) is now called To locally.
 type Rename struct{ From, To string }
 
-// DeleteFile ist eine Datei auf dem NAS, die lokal nicht mehr da ist.
+// DeleteFile is a file on the NAS that no longer exists locally.
 type DeleteFile struct {
-	Path   string    `json:"path"`   // auf dem NAS
-	Folder string    `json:"folder"` // Fotoordner, wie er lokal heißt (nach einem Umbenennen der neue)
+	Path   string    `json:"path"`   // on the NAS
+	Folder string    `json:"folder"` // photo folder as named locally (after a rename, the new name)
 	Size   int64     `json:"size"`
 	Time   time.Time `json:"time"`
-	Kind   meta.Kind `json:"kind"` // "video": ohne Vorschaubild
-	// Elsewhere: Im selben Fotoordner liegt lokal noch eine Datei mit gleichem
-	// Namen (z. B. in einen Unterordner verschoben und bearbeitet). Dann lieber
-	// genau hinsehen. Nur im selben Ordner – die Kamera zählt Namen immer wieder hoch.
+	Kind   meta.Kind `json:"kind"` // "video": no thumbnail
+	// Elsewhere: in the same photo folder there is still a local file with the same
+	// name (e.g. moved into a subfolder and edited). Better take a close
+	// look then. Only in the same folder – the camera keeps reusing names.
 	Elsewhere string `json:"elsewhere,omitempty"`
-	// Emptied: Ihr Unterordner (RAW\, Video\ …) ist lokal leer oder fehlt, der
-	// Fotoordner selbst ist aber da. Meist bewusst ausgeräumt – vielleicht aber
-	// auch nur woandershin verschoben. Deshalb nie vorab angehakt.
+	// Emptied: its subfolder (RAW\, Video\ …) is empty or missing locally, but the
+	// photo folder itself is there. Usually cleared out on purpose – but maybe
+	// just moved somewhere else. Therefore never pre-checked.
 	Emptied bool `json:"emptied,omitempty"`
-	// FolderEmpty: Im ganzen Fotoordner sieht rawflow lokal keine Datei mehr. Ist
-	// er nach dem Löschen auch auf dem NAS weg, räumt rawflow ihn lokal weg – aber
-	// nur, wenn wirklich nichts außer leeren Ordnern und Krümeln darin liegt
-	// (pruneDir); versteckte Ordner oder Verknüpfungen halten ihn.
+	// FolderEmpty: rawflow no longer sees any local file in the whole photo folder. If
+	// it is also gone on the NAS after deleting, rawflow removes it locally – but
+	// only if there's really nothing inside except empty folders and junk files
+	// (pruneDir); hidden folders or links keep it.
 	FolderEmpty bool   `json:"folderEmpty,omitempty"`
-	NASFolder   string `json:"nasFolder"` // Fotoordner auf dem NAS (anders als Folder nach einem Umbenennen); bis hierhin räumt das Löschen leere Ordner weg
+	NASFolder   string `json:"nasFolder"` // photo folder on the NAS (differs from Folder after a rename); deleting removes empty folders up to here
 }
 
-// Diff vergleicht Arbeitsordner und NAS-Ordner und sagt pro Datei, was ein Sync
-// täte. Es liest nichts und schreibt nichts – reine Logik, deshalb tabellengetestet.
+// Diff compares the working folder and the NAS folder and says per file what a sync
+// would do. It reads nothing and writes nothing – pure logic, hence table-tested.
 //
-// Pro lokaler Datei:
-//  1. Gleicher Pfad auf dem NAS: gleich groß und gleich alt → nichts zu tun,
-//     sonst ersetzen (lokal gewinnt; ein Snapshot auf dem NAS hält die alte Version).
-//  2. Sonst eine NAS-Datei mit gleichem Namen, gleicher Größe und Zeit an anderer
-//     Stelle: Hat der letzte Sync sie von lokal dorthin gebracht (synced) und liegt
-//     sie lokal nicht mehr dort, wurde sie verschoben oder ihr Ordner umbenannt →
-//     auf dem NAS verschieben statt neu kopieren. Sonst ist es ein Doppel → nicht
-//     nochmal kopieren, nichts anfassen. Ohne synced (noch kein Sync-Protokoll)
-//     verschiebt Diff nie: Was nur auf dem NAS liegt, kann bewusst archiviert sein.
-//  3. Sonst kopieren.
+// Per local file:
+//  1. Same path on the NAS: same size and same age → nothing to do,
+//     otherwise replace (local wins; a snapshot on the NAS keeps the old version).
+//  2. Otherwise a NAS file with the same name, size and time at a different
+//     location: if the last sync put it there from local (synced) and it's
+//     no longer there locally, it was moved or its folder renamed →
+//     move on the NAS instead of copying anew. Otherwise it's a duplicate → don't
+//     copy again, touch nothing. Without synced (no sync log yet)
+//     Diff never moves: what's only on the NAS may be archived on purpose.
+//  3. Otherwise copy.
 //
-// Was nur auf dem NAS liegt, bleibt. Lösch-Vorschlag (Preview.Delete) wird eine
-// NAS-Datei nur, wenn alles davon gilt:
-//   - Der Sync hat sie gebracht und sie liegt seitdem unverändert da (synced).
-//   - Keine lokale Datei gehört zu ihr (nicht gleich, ersetzt oder verschoben).
-//   - Ihr Fotoordner ist lokal da. Ein lokal ganz fehlender Fotoordner löst nie
-//     Löschungen aus – das kann auch eine abgesteckte Platte sein. Wurde er
-//     umbenannt (siehe renames), zählt der neue.
+// What's only on the NAS stays. A NAS file becomes a deletion suggestion
+// (Preview.Delete) only if all of these hold:
+//   - The sync put it there and it has been unchanged since (synced).
+//   - No local file belongs to it (not identical, replaced or moved).
+//   - Its photo folder exists locally. A photo folder missing entirely locally never
+//     triggers deletions – that could also be an unplugged drive. If it was
+//     renamed (see renames), the new one counts.
 //
-// Ist ihr Unterordner (z. B. RAW\) lokal leer oder fehlt, bleibt sie Vorschlag,
-// aber mit Emptied: eigene Warnung, nie vorab angehakt.
+// If its subfolder (e.g. RAW\) is empty or missing locally, it stays a suggestion,
+// but with Emptied: its own warning, never pre-checked.
 //
-// Ob verschobene oder doppelte Dateien wirklich gleich sind, prüft der Sync
-// selbst per Hash, bevor er etwas tut – die Vorschau liest keine Inhalte.
+// Whether moved or duplicate files are really identical is checked by the sync
+// itself via hash before it does anything – the preview reads no contents.
 func Diff(local, nas Tree, synced map[string]bool) Preview {
 	return diff(local, nas, synced, nil, nil)
 }
 
-// diff ist Diff mit den Umbenennungen, die ein früherer Sync schon ausgeführt
-// hat (renamed: alter NAS-Ordner klein → neuer Name, aus dem Protokoll), und
-// den lokal freigegebenen NAS-Dateien (freed, Pfad klein; siehe Synced.Freed).
-// Freigegebene stehen nicht in synced: Sie werden nie verschoben und nie zum
-// Löschen vorgeschlagen. Sie zählen nur dafür, ob ein Ordner (wieder) komplett
-// auf dem NAS liegt (Preview.Free).
+// diff is Diff with the renames an earlier sync already carried out
+// (renamed: old NAS folder lowercase → new name, from the log), and
+// the NAS files freed locally (freed, path lowercase; see Synced.Freed).
+// Freed files are not in synced: they are never moved and never suggested
+// for deletion. They only count towards whether a folder is (again) completely
+// on the NAS (Preview.Free).
 //
-// Free: Ein Fotoordner darf lokal gelöscht werden, wenn er lokal Dateien hat und
-// jede davon am selben Pfad gleich (Größe + Zeit) auf dem NAS liegt, wie der
-// Sync sie gebracht hat (synced oder freed); außerdem gibt es in ihm nichts zu
-// tun, keinen Lösch-Vorschlag und keine halbe Kopie (.part).
+// Free: a photo folder may be deleted locally if it has local files and
+// each of them is identical (size + time) at the same path on the NAS, as the
+// sync put it there (synced or freed); in addition there's nothing to do
+// in it, no deletion suggestion and no partial copy (.part).
 func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, freed map[string]bool) Preview {
-	nasAt := map[string]FileInfo{} // Pfad (klein) → NAS-Datei
+	nasAt := map[string]FileInfo{} // path (lowercase) → NAS file
 	byKey := map[string][]FileInfo{}
 	for _, f := range nas.Files {
 		nasAt[strings.ToLower(f.Path)] = f
@@ -192,13 +192,13 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, fr
 		return folders[k]
 	}
 	var p Preview
-	used := map[string]bool{}          // NAS-Dateien, die schon zugeordnet sind (gleich, ersetzen, Quelle einer Verschiebung)
-	movedTo := map[string]string{}     // NAS-Pfad (klein) → wohin der Sync ihn verschiebt
-	replaced := map[string]bool{}      // NAS-Dateien, die der Sync überschreibt – kein Beleg für "liegt schon da"
-	movedInto := map[string][]string{} // NAS-Fotoordner (klein) → lokale Fotoordner, in die aus ihm verschoben wird
-	movedFrom := map[string][]string{} // lokaler Fotoordner (klein) → NAS-Fotoordner, aus denen hinein verschoben wird
-	// Erst die Dateien am selben Pfad, dann die übrigen: So nimmt eine Verschiebung
-	// nie eine Datei weg, die an ihrem Platz schon als "gleich" zählt.
+	used := map[string]bool{}          // NAS files already matched (identical, replace, source of a move)
+	movedTo := map[string]string{}     // NAS path (lowercase) → where the sync moves it
+	replaced := map[string]bool{}      // NAS files the sync overwrites – no proof of "already there"
+	movedInto := map[string][]string{} // NAS photo folder (lowercase) → local photo folders it is moved into
+	movedFrom := map[string][]string{} // local photo folder (lowercase) → NAS photo folders moved into it
+	// First the files at the same path, then the rest: this way a move never
+	// takes away a file that already counts as "identical" at its place.
 	var rest []FileInfo
 	withFiles := map[string]bool{}
 	for _, f := range local.Files {
@@ -230,7 +230,7 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, fr
 			if !sameTime(n.ModTime, f.ModTime) || replaced[k] {
 				continue
 			}
-			// used fasst auch alles, was lokal noch am selben Pfad liegt (erste Schleife).
+			// used also covers everything still at the same path locally (first loop).
 			if !used[k] && synced[k] {
 				used[k], movedTo[k] = true, f.Path
 				movedInto[strings.ToLower(n.Folder)] = append(movedInto[strings.ToLower(n.Folder)], f.Folder)
@@ -239,7 +239,7 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, fr
 				break
 			}
 			if c.From == "" {
-				// Liegt schon woanders – nach einer Verschiebung an deren Ziel.
+				// Already elsewhere – after a move, at its destination.
 				c.Action, c.From = ActionDuplicate, cmp.Or(movedTo[k], n.Path)
 			}
 		}
@@ -261,7 +261,7 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, fr
 		nasFolder[strings.ToLower(name)] = true
 		folder(name)
 	}
-	localFolder := map[string]string{} // klein → wie lokal geschrieben
+	localFolder := map[string]string{} // lowercase → as spelled locally
 	for _, name := range local.Folders {
 		localFolder[strings.ToLower(name)] = name
 		folder(name)
@@ -272,7 +272,7 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, fr
 	for _, d := range p.Delete {
 		candidate[strings.ToLower(d.Path)] = true
 	}
-	nasFiles := map[string]bool{} // NAS-Fotoordner (klein) mit mindestens einer Datei, auch halben
+	nasFiles := map[string]bool{} // NAS photo folders (lowercase) with at least one file, partial ones included
 	for _, n := range slices.Concat(nas.Files, nas.Partial) {
 		nasFiles[strings.ToLower(n.Folder)] = true
 		if k := strings.ToLower(n.Path); !used[k] && !candidate[k] && !strings.HasSuffix(k, partSuffix) {
@@ -288,7 +288,7 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, fr
 
 	for k, fd := range folders {
 		if localFolder[k] != "" && !nasFolder[k] && len(fd.Changes) == 0 {
-			continue // leerer neuer Ordner: Der Sync legt keine leeren Ordner an
+			continue // empty new folder: the sync doesn't create empty folders
 		}
 		switch {
 		case localFolder[k] == "":
@@ -308,9 +308,9 @@ func diff(local, nas Tree, synced map[string]bool, renamed map[string]string, fr
 	return p
 }
 
-// freeable sucht die Fotoordner, die lokal gelöscht werden dürfen (Regel siehe diff).
+// freeable finds the photo folders that may be deleted locally (rule: see diff).
 func freeable(local Tree, nasAt map[string]FileInfo, synced, freed map[string]bool, p Preview) []FreeFolder {
-	busy := map[string]bool{} // Fotoordner (klein), in denen es etwas zu tun gibt
+	busy := map[string]bool{} // photo folders (lowercase) with something to do
 	for _, fd := range p.Folders {
 		if len(fd.Changes) > 0 {
 			busy[strings.ToLower(fd.Folder)] = true
@@ -344,23 +344,23 @@ func freeable(local Tree, nasAt map[string]FileInfo, synced, freed map[string]bo
 			out = append(out, *free[k])
 		}
 	}
-	// Älteste zuerst: Event- und Monatsordner beginnen mit dem Datum.
+	// Oldest first: event and month folders start with the date.
 	slices.SortFunc(out, func(a, b FreeFolder) int {
 		return cmp.Or(cmp.Compare(filepath.Base(a.Folder), filepath.Base(b.Folder)), cmp.Compare(a.Folder, b.Folder))
 	})
 	return out
 }
 
-// deletable sucht die Lösch-Vorschläge (Regeln siehe Diff).
-// renames erkennt umbenannte Fotoordner. Ein NAS-Ordner N gilt nur dann als
-// lokal in L umbenannt, wenn alles davon gilt – sonst könnte ein einzelnes in
-// einen anderen Ordner kopiertes Foto einen lokal gelöschten Ordner zum
-// "Umbenannten" machen und all seine Fotos zu Lösch-Vorschlägen:
-//   - N gibt es lokal nicht mehr, L auf dem NAS noch nicht. (Bricht der Sync
-//     mitten im Umbenennen ab, hat er sich die Umbenennung schon gemerkt.)
-//   - Alle Verschiebungen aus N gehen nach L, und alles, was nach L verschoben
-//     wird, kommt aus N.
-//   - Es wird mindestens so viel verschoben, wie in N übrig bliebe.
+// deletable finds the deletion suggestions (rules: see Diff).
+// renames detects renamed photo folders. A NAS folder N only counts as
+// renamed to L locally if all of these hold – otherwise a single photo copied
+// into another folder could turn a locally deleted folder into a
+// "renamed" one and all its photos into deletion suggestions:
+//   - N no longer exists locally, L doesn't exist on the NAS yet. (If the sync
+//     aborts in the middle of renaming, it has already recorded the rename.)
+//   - All moves out of N go to L, and everything moved to L
+//     comes from N.
+//   - At least as much is moved as would remain in N.
 func renames(nas Tree, synced, used map[string]bool, localFolder map[string]string, movedInto, movedFrom map[string][]string) []Rename {
 	distinct := func(names []string) map[string]bool {
 		m := map[string]bool{}
@@ -369,7 +369,7 @@ func renames(nas Tree, synced, used map[string]bool, localFolder map[string]stri
 		}
 		return m
 	}
-	left := map[string]int{} // NAS-Ordner (klein) → vom Sync gebrachte Dateien ohne lokales Gegenstück
+	left := map[string]int{} // NAS folder (lowercase) → files put there by the sync with no local counterpart
 	name := map[string]string{}
 	onNAS := map[string]bool{}
 	for _, f := range nas.Folders {
@@ -398,12 +398,12 @@ func renames(nas Tree, synced, used map[string]bool, localFolder map[string]stri
 }
 
 func deletable(local, nas Tree, synced, used map[string]bool, localFolder map[string]string, now []Rename, before map[string]string) []DeleteFile {
-	renamedTo := map[string]string{} // alter NAS-Ordner (klein) → lokaler Ordner
+	renamedTo := map[string]string{} // old NAS folder (lowercase) → local folder
 	for _, r := range now {
 		renamedTo[strings.ToLower(r.From)] = r.To
 	}
-	filesIn := map[string]bool{}  // lokale Ordner (klein, z. B. …\Japan\RAW) mit mindestens einer Datei, auch tiefer
-	byName := map[string]string{} // Fotoordner + Dateiname (klein) → wo er lokal liegt
+	filesIn := map[string]bool{}  // local folders (lowercase, e.g. …\Japan\RAW) with at least one file, also deeper down
+	byName := map[string]string{} // photo folder + file name (lowercase) → where it is locally
 	for _, f := range local.Files {
 		for d := filepath.Dir(f.Path); len(d) >= len(f.Folder) && !filesIn[strings.ToLower(d)]; d = filepath.Dir(d) {
 			filesIn[strings.ToLower(d)] = true
@@ -416,19 +416,19 @@ func deletable(local, nas Tree, synced, used map[string]bool, localFolder map[st
 		if used[k] || !synced[k] {
 			continue
 		}
-		// Zu welchem lokalen Fotoordner gehört sie? Zum gleichnamigen – oder, wenn
-		// er umbenannt wurde (jetzt oder bei einem früheren Sync), zum neuen.
+		// Which local photo folder does it belong to? The one with the same name – or, if
+		// it was renamed (now or in an earlier sync), the new one.
 		target := cmp.Or(localFolder[strings.ToLower(n.Folder)], renamedTo[strings.ToLower(n.Folder)])
 		for k, hops := strings.ToLower(n.Folder), 0; target == "" && before[k] != "" && hops < 10; hops++ {
-			k = strings.ToLower(before[k]) // auch mehrfach umbenannt: Japan → Tokio → Tokio Reise
+			k = strings.ToLower(before[k]) // also renamed several times: Japan → Tokio → Tokio Reise
 			target = localFolder[k]
 		}
 		if target == "" {
-			continue // Fotoordner lokal weg (Platte ab? aufgeteilt?): bleibt
+			continue // photo folder gone locally (drive unplugged? split up?): stays
 		}
-		// Hat ihr Unterordner (RAW\, Video\ …) lokal keine Datei mehr, ist sie ein
-		// Vorschlag mit Warnung. Eine abgesteckte Platte lässt den ganzen Fotoordner
-		// fehlen, nicht nur den Inhalt – deshalb reicht hier, dass er da ist.
+		// If its subfolder (RAW\, Video\ …) has no local file anymore, it's a
+		// suggestion with a warning. An unplugged drive makes the whole photo folder
+		// go missing, not just its content – so here it's enough that it exists.
 		sub, err := filepath.Rel(n.Folder, filepath.Dir(n.Path))
 		if err != nil {
 			continue
@@ -441,12 +441,12 @@ func deletable(local, nas Tree, synced, used map[string]bool, localFolder map[st
 	return out
 }
 
-// sameKey: Name (ohne Groß/Klein) + Größe. Zusammen mit gleicher Zeit (sameTime)
-// sieht so dieselbe Datei an anderer Stelle aus; die Zeit setzt rawflow beim
-// Kopieren aufs Original.
+// sameKey: name (case-insensitive) + size. Together with the same time (sameTime),
+// this is what the same file at a different location looks like; rawflow sets the
+// time to the original's when copying.
 func sameKey(f FileInfo) string {
 	return strings.ToLower(filepath.Base(f.Path)) + "|" + strconv.FormatInt(f.Size, 10)
 }
 
-// sameTime vergleicht Änderungszeiten auf 2 s genau (FAT/exFAT speichern nur gerade Sekunden).
+// sameTime compares modification times to within 2 s (FAT/exFAT only store even seconds).
 func sameTime(a, b time.Time) bool { return a.Sub(b).Abs() < 2*time.Second }

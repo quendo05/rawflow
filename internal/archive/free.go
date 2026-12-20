@@ -15,18 +15,18 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// "Lokal Platz schaffen": Fotoordner, die komplett auf dem NAS liegen, lokal
-// löschen. Danach liegen die Fotos nur noch auf dem NAS – darum prüft der Job
-// direkt davor jede Datei auf beiden Seiten per SHA-256 gegen das Protokoll und
-// löscht endgültig (der Windows-Papierkorb hat ein Größenlimit; ein großes Event
-// passt oft nicht hinein).
+// "Lokal Platz schaffen" (free up local space): delete photo folders locally that are
+// completely on the NAS. Afterwards the photos exist only on the NAS – that's why the job,
+// right before, checks every file on both sides via SHA-256 against the log and
+// deletes permanently (the Windows recycle bin has a size limit; a large event
+// often doesn't fit).
 
-// checkFree prüft für jeden freigebbaren Ordner, ob lokal noch etwas darin
-// liegt, das der Abgleich nicht sieht (versteckte Ordner wie #Auswahl,
-// Verknüpfungen) – das läge nicht auf dem NAS. Dann bleibt er in der Liste, aber
-// gesperrt. Liest nur lokal; Sync und Löschen brauchen das nicht.
-// Ohne gespeichertes Protokoll gibt es nichts: Die Markierung "freigegeben"
-// ginge sonst beim nächsten Start verloren (siehe Synced.Freed).
+// checkFree checks for every freeable folder whether there's still something inside
+// locally that the comparison doesn't see (hidden folders like #Auswahl,
+// links) – that wouldn't be on the NAS. Then it stays in the list, but
+// blocked. Reads only locally; sync and delete don't need this.
+// Without a saved log there's nothing: the "freed" mark would
+// otherwise be lost at the next start (see Synced.Freed).
 func (c *comparison) checkFree(workDir string, proto *Protocol) {
 	if len(c.preview.Free) > 0 && !proto.Persistent() {
 		c.preview.Free = nil
@@ -38,7 +38,7 @@ func (c *comparison) checkFree(workDir string, proto *Protocol) {
 	}
 }
 
-// filesIn: die lokalen Dateien eines Fotoordners (Pfad klein → Datei).
+// filesIn: the local files of a photo folder (path lowercase → file).
 func (c *comparison) filesIn(folder string) map[string]FileInfo {
 	m := map[string]FileInfo{}
 	for _, f := range c.local.Files {
@@ -49,10 +49,10 @@ func (c *comparison) filesIn(folder string) map[string]FileInfo {
 	return m
 }
 
-// extraContent sagt, was im lokalen Fotoordner folder liegt, aber nicht in
-// known (Pfad relativ zum Arbeitsordner, klein) und kein Krümel (isJunk) ist.
-// "" = nichts. Verknüpfungen und Junctions zählen immer: Was dahinter liegt,
-// weiß rawflow nicht.
+// extraContent says what is in the local photo folder folder but not in
+// known (path relative to the working folder, lowercase) and isn't a junk file (isJunk).
+// "" = nothing. Links and junctions always count: rawflow doesn't know
+// what lies behind them.
 func extraContent(workDir, folder string, known map[string]FileInfo) string {
 	top := filepath.Join(workDir, folder)
 	var found string
@@ -82,25 +82,25 @@ func extraContent(workDir, folder string, known map[string]FileInfo) string {
 	return found
 }
 
-// StartFree löscht die Fotoordner folders (wie in Preview.Free) lokal –
-// endgültig –, nachdem jede Datei darin geprüft ist (siehe runFree).
+// StartFree deletes the photo folders folders (as in Preview.Free) locally –
+// permanently – after every file in them has been verified (see runFree).
 func StartFree(cfg config.Config, proto *Protocol, folders []string) *SyncJob {
 	return startJob(SyncStatus{Freeing: true}, func(ctx context.Context, j *SyncJob) {
 		j.runFree(ctx, cfg, proto, folders)
 	})
 }
 
-// runFree: Nur Ordner, die ein frischer Abgleich als freigebbar und nicht
-// gesperrt sieht – Pfade kommen nie aus der Anfrage. Pro Ordner:
-//  1. Jede Datei lokal und auf dem NAS: gleich groß und alt wie im Protokoll,
-//     nicht dieselbe Datei (NAS-Pfad, der auf den Arbeitsordner zeigt), und beide
-//     Inhalte per SHA-256 gleich dem Protokoll-Hash.
-//  2. Direkt davor nochmal: keine neue oder veränderte Datei (Lightroom kann
-//     während des Prüfens schreiben), nichts Verstecktes, keine Verknüpfung.
-//  3. Im Protokoll als freigegeben merken und speichern – erst dann löschen. So
-//     bleibt der Schutz auch, wenn das Löschen mittendrin scheitert.
+// runFree: only folders that a fresh comparison sees as freeable and not
+// blocked – paths never come from the request. Per folder:
+//  1. Every file locally and on the NAS: same size and age as in the log,
+//     not the same file (a NAS path pointing to the working folder), and both
+//     contents equal to the log hash via SHA-256.
+//  2. Once more right before: no new or changed file (Lightroom may
+//     write during the check), nothing hidden, no link.
+//  3. Mark as freed in the log and save – only then delete. This way
+//     the protection holds even if deleting fails midway.
 //
-// Scheitert etwas, bleibt der Ordner, und es geht mit dem nächsten weiter.
+// If something fails, the folder stays, and it continues with the next one.
 func (j *SyncJob) runFree(ctx context.Context, cfg config.Config, proto *Protocol, folders []string) {
 	c, err := compare(ctx, cfg, proto, nil)
 	if err != nil {
@@ -139,7 +139,7 @@ func (j *SyncJob) runFree(ctx context.Context, cfg config.Config, proto *Protoco
 			continue
 		}
 		tasks = append(tasks, ff)
-		total += 2 * ff.Bytes // beide Seiten werden gelesen
+		total += 2 * ff.Bytes // both sides are read
 	}
 	workID := importer.ReadFolderID(work)
 	if workID == "" {
@@ -176,19 +176,19 @@ func (j *SyncJob) runFree(ctx context.Context, cfg config.Config, proto *Protoco
 		}
 		if err := j.verifyFree(ctx, nas, local, c, work, files, countBytes); err != nil {
 			if ctx.Err() != nil {
-				return // abgebrochen: kein Fehler, der Ordner bleibt einfach
+				return // cancelled: not an error, the folder simply stays
 			}
 			keep(err)
 			continue
 		}
-		// Ab hier ist ein Abbruch zu spät: Der Ordner ist geprüft.
+		// From here on, cancelling is too late: the folder has been verified.
 		paths := make([]string, 0, len(files))
 		for _, f := range files {
 			paths = append(paths, f.Path)
 		}
-		// Erst merken und speichern, dann ganz zuletzt nochmal prüfen und löschen.
-		// Geht etwas davon schief, wird die Markierung zurückgenommen – ein lokal
-		// noch vorhandener Ordner soll sich normal verhalten.
+		// First mark and save, then at the very end check once more and delete.
+		// If any of that goes wrong, the mark is reverted – a folder that still
+		// exists locally should behave normally.
 		proto.SetFreed(workID, c.dir, true, paths...)
 		err := proto.Save()
 		if err == nil {
@@ -210,7 +210,7 @@ func (j *SyncJob) runFree(ctx context.Context, cfg config.Config, proto *Protoco
 	}
 }
 
-// verifyFree prüft die Dateien eines Ordners (Schritt 1 von runFree).
+// verifyFree verifies the files of a folder (step 1 of runFree).
 func (j *SyncJob) verifyFree(ctx context.Context, nas, local *os.Root, c comparison, work string, files map[string]FileInfo, onBytes func(int64)) error {
 	for k, f := range files {
 		if ctx.Err() != nil {
@@ -235,9 +235,9 @@ func (j *SyncJob) verifyFree(ctx context.Context, nas, local *os.Root, c compari
 		if err := sameAs(ni, s); err != nil {
 			return i18n.Errorf("%s auf dem NAS: %w", f.Path, err)
 		}
-		// Zeigt der NAS-Pfad in Wahrheit auf den Arbeitsordner (Freigabe auf diesem
-		// PC), wäre die "Kopie" dieselbe Datei – und nach dem Löschen alles weg.
-		// os.Stat statt der Roots: os.SameFile braucht Infos von os.Stat.
+		// If the NAS path actually points to the working folder (a share on this
+		// PC), the "copy" would be the same file – and after deleting everything would be gone.
+		// os.Stat instead of the roots: os.SameFile needs info from os.Stat.
 		lp, _ := os.Stat(filepath.Join(work, f.Path))
 		np, _ := os.Stat(filepath.Join(c.dir, f.Path))
 		if lp == nil || np == nil || os.SameFile(lp, np) {
@@ -259,7 +259,7 @@ func (j *SyncJob) verifyFree(ctx context.Context, nas, local *os.Root, c compari
 	return nil
 }
 
-// recheck: direkt vor dem Löschen nichts Neues und nichts verändert (Schritt 2).
+// recheck: right before deleting, nothing new and nothing changed (step 2).
 func recheck(local *os.Root, work, folder string, files map[string]FileInfo, synced map[string]Synced) error {
 	if extra := extraContent(work, folder, files); extra != "" {
 		return fmt.Errorf("%s", extra)
@@ -276,7 +276,7 @@ func recheck(local *os.Root, work, folder string, files map[string]FileInfo, syn
 	return nil
 }
 
-// sameAs: fi ist eine normale Datei, so groß und so alt wie im Protokoll.
+// sameAs: fi is a regular file with the same size and age as in the log.
 func sameAs(fi os.FileInfo, s Synced) error {
 	switch {
 	case !fi.Mode().IsRegular():
@@ -287,8 +287,8 @@ func sameAs(fi os.FileInfo, s Synced) error {
 	return nil
 }
 
-// startJob startet run in einer eigenen Goroutine; st ist der Anfangszustand
-// (Running und Comparing setzt startJob selbst). Abbrechen über Cancel.
+// startJob starts run in its own goroutine; st is the initial state
+// (startJob sets Running and Comparing itself). Cancel via Cancel.
 func startJob(st SyncStatus, run func(context.Context, *SyncJob)) *SyncJob {
 	ctx, cancel := context.WithCancel(context.Background())
 	st.Running, st.Comparing = true, true
@@ -297,7 +297,7 @@ func startJob(st SyncStatus, run func(context.Context, *SyncJob)) *SyncJob {
 		defer cancel()
 		defer j.update(func(s *SyncStatus) {
 			s.Running, s.Finished, s.Comparing, s.Current = false, true, false, ""
-			j.end = time.Now() // update hält j.mu
+			j.end = time.Now() // update holds j.mu
 		})
 		run(ctx, j)
 		if ctx.Err() != nil {

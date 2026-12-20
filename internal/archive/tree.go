@@ -9,8 +9,8 @@ import (
 	"github.com/quendo05/rawflow/internal/config"
 )
 
-// photoDepth: auf welcher Ebene die Fotoordner (Event- und Monatsordner) liegen.
-// Kamera\Jahr\Ordner, Jahr\Kamera\Ordner und Jahr\Monat\Ordner: 3; Jahr\Ordner: 2.
+// photoDepth: the level at which the photo folders (event and month folders) are.
+// Camera\Year\Folder, Year\Camera\Folder and Year\Month\Folder: 3; Year\Folder: 2.
 func photoDepth(cfg config.Config) int {
 	if cfg.Layout == config.LayoutYear {
 		return 2
@@ -18,31 +18,31 @@ func photoDepth(cfg config.Config) int {
 	return 3
 }
 
-// partSuffix: So heißen halbe Kopien von importer.CopyVerified.
+// partSuffix: the name suffix of partial copies from importer.CopyVerified.
 const partSuffix = ".part"
 
-// ReadTree liest alle Dateien in den Fotoordnern unter root: nur Namen, Größen
-// und Änderungszeiten, keine Inhalte. Lose Dateien in Kamera- und Jahresordnern
-// zählen nicht mit – der Sync fasst nur Fotoordner an. Systemdateien
-// (desktop.ini, Thumbs.db, .rawflow-check-…, @eaDir, #recycle) auch nicht.
+// ReadTree reads all files in the photo folders under root: only names, sizes
+// and modification times, no contents. Loose files in camera and year folders
+// don't count – the sync only touches photo folders. Neither do system files
+// (desktop.ini, Thumbs.db, .rawflow-check-…, @eaDir, #recycle).
 //
-// Die Jahresebene muss wie ein Jahr aussehen ("2024"): So landet ein fremder
-// Ordner oben (etwa "Papa\Urlaub\…") nicht im Abgleich. ReadTree prüft ctx
-// zwischen den Einträgen – übers Netz kann das Durchlaufen dauern.
+// The year level must look like a year ("2024"): this way a foreign
+// folder at the top (e.g. "Papa\Urlaub\…") doesn't end up in the comparison. ReadTree checks ctx
+// between entries – walking over the network can take a while.
 //
-// top (nil = alle) wählt die Ordner ganz oben aus: Auf dem NAS nur die, die auch
-// lokal oder als Kamera/Jahr erwartet sind (ExpectedTop) – ein fremder Ordner
-// wie "Papa\2023\…" zählt dann nicht mit und kann den Abgleich nicht stören.
+// top (nil = all) selects the folders at the very top: on the NAS only those that are
+// also expected locally or as camera/year (ExpectedTop) – a foreign folder
+// like "Papa\2023\…" then doesn't count and can't disturb the comparison.
 //
-// seen (darf nil sein) wird für jeden gelesenen Eintrag aufgerufen, mit true bei
-// einem Fotoordner – für Fortschrittsanzeige und Stillstand-Erkennung.
+// seen (may be nil) is called for every entry read, with true for
+// a photo folder – for the progress display and stall detection.
 func ReadTree(ctx context.Context, root string, cfg config.Config, top func(string) bool, seen func(photoFolder bool)) (Tree, error) {
 	if seen == nil {
 		seen = func(bool) {}
 	}
 	var t Tree
 	depth := photoDepth(cfg)
-	yearLevel := 2 // Kamera\Jahr
+	yearLevel := 2 // Camera\Year
 	if byYear(cfg) {
 		yearLevel = 1
 	}
@@ -52,7 +52,7 @@ func ReadTree(ctx context.Context, root string, cfg config.Config, top func(stri
 			return err
 		}
 		if path == root {
-			return err // root selbst nicht lesbar: das ist ein echter Fehler
+			return err // root itself not readable: that's a real error
 		}
 		if isSystemName(d.Name()) {
 			if d.IsDir() {
@@ -61,32 +61,32 @@ func ReadTree(ctx context.Context, root string, cfg config.Config, top func(stri
 			return nil
 		}
 		if err != nil {
-			return err // ein Ordner mitten im Baum nicht lesbar: lieber abbrechen als unvollständig vergleichen
+			return err // a folder in the middle of the tree not readable: better abort than compare incompletely
 		}
 		rel, _ := filepath.Rel(root, path)
 		parts := strings.Split(rel, string(filepath.Separator))
 		level := len(parts)
 		seen(level == depth && d.IsDir())
 		switch {
-		case level < depth: // Kamera- oder Jahresebene
+		case level < depth: // camera or year level
 			if !d.IsDir() || level == yearLevel && !isYear(d.Name()) || level == 1 && top != nil && !top(d.Name()) ||
 				byMonth && level == 2 && !isMonthOf(parts[0], d.Name()) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}
-				return nil // lose Datei – nicht unsere
+				return nil // loose file – not ours
 			}
 		case level == depth:
 			if !d.IsDir() {
-				return nil // lose Datei im Jahresordner
+				return nil // loose file in the year folder
 			}
 			t.Folders = append(t.Folders, rel)
 		default:
 			if d.IsDir() {
-				return nil // Unterordner (RAW\, Video\, Export\) durchlaufen
+				return nil // walk subfolders (RAW\, Video\, Export\)
 			}
 			if !d.Type().IsRegular() {
-				return nil // Verknüpfungen, Junctions u. Ä. nie
+				return nil // never links, junctions and the like
 			}
 			info, err := d.Info()
 			if err != nil {

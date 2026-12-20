@@ -18,14 +18,14 @@ func TestProtocol(t *testing.T) {
 	a := Synced{Path: `Fuji\2024\Japan\RAW\A.RAF`, Size: 10, Time: t0, Hash: "aa"}
 	b := Synced{Path: `Fuji\2024\Japan\RAW\B.RAF`, Size: 20, Time: t0, Hash: "bb"}
 	p.Record("w1", `X:\NAS`, a, b)
-	p.Record("w1", `X:\NAS`, Synced{Path: a.Path, Size: 11, Time: t0, Hash: "a2"}) // ersetzt
+	p.Record("w1", `X:\NAS`, Synced{Path: a.Path, Size: 11, Time: t0, Hash: "a2"}) // replaced
 	moved := b
 	moved.Path = `Fuji\2024\Japan 2024\RAW\B.RAF`
 	p.Forget("w1", `X:\NAS`, b.Path)
 	p.Record("w1", `X:\NAS`, moved)
-	p.Record("", `X:\NAS`, a)                                                                      // ohne Kennung: nichts
-	p.SetFreed("w1", `X:\NAS`, true, strings.ToUpper(moved.Path), `Fuji\2024\Japan\RAW\Fehlt.RAF`) // Groß/Klein egal, Unbekanntes ignoriert
-	p.SetFreed("w2", `X:\NAS`, true, a.Path)                                                       // anderes Paar: nichts
+	p.Record("", `X:\NAS`, a)                                                                      // without an ID: nothing
+	p.SetFreed("w1", `X:\NAS`, true, strings.ToUpper(moved.Path), `Fuji\2024\Japan\RAW\Fehlt.RAF`) // case doesn't matter, unknown ignored
+	p.SetFreed("w2", `X:\NAS`, true, a.Path)                                                       // different pair: nothing
 
 	if err := p.Save(); err != nil {
 		t.Fatal(err)
@@ -34,12 +34,12 @@ func TestProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := p.Files("w1", `x:\nas`+string(filepath.Separator)) // Groß/Klein und Schrägstrich am Ende egal (auf dem Mac ist \ ein normales Zeichen)
+	f := p.Files("w1", `x:\nas`+string(filepath.Separator)) // case and trailing slash don't matter (on the Mac, \ is a regular character)
 	if len(f) != 2 || f[`fuji\2024\japan\raw\a.raf`].Hash != "a2" || f[`fuji\2024\japan 2024\raw\b.raf`].Size != 20 ||
 		f[`fuji\2024\japan\raw\a.raf`].Freed || !f[`fuji\2024\japan 2024\raw\b.raf`].Freed {
 		t.Errorf("nach Neuladen: %+v", f)
 	}
-	p.Record("w1", `X:\NAS`, moved) // neu eingetragen (Sync): wieder normal
+	p.Record("w1", `X:\NAS`, moved) // recorded anew (sync): back to normal
 	if p.Files("w1", `X:\NAS`)[strings.ToLower(moved.Path)].Freed {
 		t.Error("neuer Eintrag bleibt freigegeben")
 	}

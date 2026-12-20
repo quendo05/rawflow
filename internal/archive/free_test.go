@@ -24,7 +24,7 @@ func runFree(t *testing.T, cfg config.Config, proto *Protocol, folders ...string
 	return j.Status()
 }
 
-// link legt dir als Verknüpfung auf target an (ohne Admin-Rechte als Junction).
+// link creates dir as a link to target (as a junction without admin rights).
 func link(t *testing.T, target, dir string) {
 	t.Helper()
 	if err := os.Symlink(target, dir); err != nil {
@@ -54,10 +54,10 @@ func TestFree(t *testing.T) {
 	raw := func(folder, name string) string { return filepath.Join(folder, "RAW", name) }
 	put(t, filepath.Join(work, raw(japan, "A.RAF")), "aaa", t0)
 	put(t, filepath.Join(work, raw(japan, "B.JPG")), "bb", t0)
-	put(t, filepath.Join(work, japan, "RAW", "Thumbs.db"), "x", t0) // Krümel halten nicht auf
+	put(t, filepath.Join(work, japan, "RAW", "Thumbs.db"), "x", t0) // junk files don't keep it
 	put(t, filepath.Join(work, raw(herbst, "H.RAF")), "hhh", t0)
 	put(t, filepath.Join(work, raw(hidden, "V.RAF")), "vvv", t0)
-	put(t, filepath.Join(work, hidden, "#Auswahl", "V.JPG"), "nur lokal", t0) // sieht der Abgleich nicht
+	put(t, filepath.Join(work, hidden, "#Auswahl", "V.JPG"), "nur lokal", t0) // the comparison doesn't see this
 	if st := runSync(t, cfg, proto, japan, herbst, hidden); len(st.Errors) > 0 || st.Copied != 4 {
 		t.Fatalf("Sync: %+v", st)
 	}
@@ -76,7 +76,7 @@ func TestFree(t *testing.T) {
 		t.Errorf("gesperrt: %q", blocked)
 	}
 
-	// Auf dem NAS verdorben (gleich groß und alt, anderer Inhalt): bleibt lokal.
+	// Corrupted on the NAS (same size and age, different content): stays locally.
 	put(t, filepath.Join(nas, raw(herbst, "H.RAF")), "XXX", t0)
 	st := runFree(t, cfg, proto, herbst, hidden, filepath.Join("..", "..", "Windows"))
 	if st.Freed != 0 || st.Kept != 3 || !exists(filepath.Join(work, raw(herbst, "H.RAF"))) || !exists(filepath.Join(work, hidden)) {
@@ -99,7 +99,7 @@ func TestFree(t *testing.T) {
 		t.Errorf("Protokoll: %+v", files)
 	}
 
-	// Neuer Import ins freigegebene Event: A und B auf dem NAS sind kein Lösch-Vorschlag.
+	// New import into the freed event: A and B on the NAS are not deletion suggestions.
 	put(t, filepath.Join(work, raw(japan, "N.RAF")), "neu", t0)
 	p = preview(t, cfg, proto)
 	if len(p.Delete) > 0 {
@@ -111,8 +111,8 @@ func TestFree(t *testing.T) {
 		}
 	}
 
-	// Ein Foto genau so zurückgeholt, gesynct und dann lokal wieder gelöscht: Es
-	// bleibt freigegeben, der Sync setzt die Markierung nicht zurück.
+	// A photo restored exactly as it was, synced and then deleted locally again: it
+	// stays freed, the sync doesn't reset the mark.
 	put(t, filepath.Join(work, raw(japan, "A.RAF")), "aaa", t0)
 	if st := runSync(t, cfg, proto, japan); len(st.Errors) > 0 || st.Copied != 1 {
 		t.Fatalf("Sync nach dem Zurückholen: %+v", st)
@@ -124,12 +124,12 @@ func TestFree(t *testing.T) {
 		t.Errorf("zurückgeholtes und wieder gelöschtes Foto als Lösch-Vorschlag: %+v", p.Delete)
 	}
 
-	// Kopierter Arbeitsordner (gleiche Kennung, anderer Pfad): nichts freigeben.
+	// Copied working folder (same ID, different path): free nothing.
 	clone := t.TempDir()
 	if err := os.CopyFS(clone, os.DirFS(work)); err != nil {
 		t.Fatal(err)
 	}
-	_ = filepath.WalkDir(clone, func(path string, d fs.DirEntry, err error) error { // CopyFS übernimmt die Zeiten nicht
+	_ = filepath.WalkDir(clone, func(path string, d fs.DirEntry, err error) error { // CopyFS doesn't preserve the times
 		if err == nil && !d.IsDir() {
 			err = os.Chtimes(path, t0, t0)
 		}
@@ -145,13 +145,13 @@ func TestFree(t *testing.T) {
 	}
 }
 
-// Ließ sich das Protokoll beim Start nicht lesen, wird nichts gespeichert – dann
-// ginge die Markierung "freigegeben" verloren. Also wird nichts freigegeben.
+// If the log couldn't be read at startup, nothing is saved – then
+// the "freed" mark would be lost. So nothing gets freed.
 func TestFreeNeedsSavedProtocol(t *testing.T) {
 	work, nas := t.TempDir(), t.TempDir()
 	cfg := config.Default()
 	cfg.WorkDir, cfg.ArchiveDir = work, nas
-	proto := new(Protocol) // wie nach einem Lesefehler: nur im Speicher
+	proto := new(Protocol) // as after a read error: only in memory
 	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
 	put(t, filepath.Join(work, japan, "RAW", "A.RAF"), "aaa", t0)
 	runSync(t, cfg, proto, japan)
@@ -163,7 +163,7 @@ func TestFreeNeedsSavedProtocol(t *testing.T) {
 	}
 }
 
-// Alles freigegeben: Der leere Arbeitsordner ist kein Irrtum, der Abgleich geht weiter.
+// Everything freed: the empty working folder is not a mistake, the comparison goes on.
 func TestFreeLastFolder(t *testing.T) {
 	work, nas := t.TempDir(), t.TempDir()
 	cfg := config.Default()
@@ -178,16 +178,16 @@ func TestFreeLastFolder(t *testing.T) {
 	if p := preview(t, cfg, proto); len(p.Delete) > 0 || len(p.Free) > 0 {
 		t.Errorf("nach dem Freigeben: %+v", p)
 	}
-	// Ein anderer, leerer Arbeitsordner bleibt verdächtig.
+	// A different, empty working folder stays suspicious.
 	cfg.WorkDir = t.TempDir()
 	if _, err := SyncPreview(context.Background(), cfg, proto, nil); err != ErrNoPhotos {
 		t.Errorf("anderer leerer Arbeitsordner: %v, erwartet ErrNoPhotos", err)
 	}
 }
 
-// Ist die NAS-Datei in Wahrheit dieselbe Datei wie die lokale (z. B. der
-// NAS-Ordner ist eine Freigabe auf diesem PC; im Test ein Hardlink), wird nichts
-// gelöscht – sonst wäre danach alles weg.
+// If the NAS file is actually the same file as the local one (e.g. the
+// NAS folder is a share on this PC; in the test a hard link), nothing gets
+// deleted – otherwise everything would be gone afterwards.
 func TestFreeSameFile(t *testing.T) {
 	work, nas := t.TempDir(), t.TempDir()
 	cfg := config.Default()
@@ -202,7 +202,7 @@ func TestFreeSameFile(t *testing.T) {
 	if err := os.Link(filepath.Join(work, a), filepath.Join(nas, a)); err != nil {
 		t.Skipf("Hardlink geht hier nicht: %v", err)
 	}
-	if st := runSync(t, cfg, proto, japan); len(st.Errors) > 0 || st.Skipped != 1 { // "liegt schon gleich da" – trägt ein
+	if st := runSync(t, cfg, proto, japan); len(st.Errors) > 0 || st.Skipped != 1 { // "already identical there" – records it
 		t.Fatalf("Sync: %+v", st)
 	}
 	if p := preview(t, cfg, proto); len(p.Free) != 1 {
@@ -233,7 +233,7 @@ func TestExtraContentAndRecheck(t *testing.T) {
 	if err := recheck(root, work, event, known, synced); err != nil {
 		t.Errorf("unverändert: %v", err)
 	}
-	put(t, filepath.Join(work, a), "anders", t0.Add(time.Minute)) // Lightroom schreibt gerade
+	put(t, filepath.Join(work, a), "anders", t0.Add(time.Minute)) // Lightroom is writing right now
 	if err := recheck(root, work, event, known, synced); err == nil {
 		t.Error("veränderte Datei nicht bemerkt")
 	}

@@ -15,48 +15,48 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// ProtocolFile ist das Sync-Protokoll. Es liegt wie die Import-Historie neben
-// der Config und ist per .gitignore aus dem Repo ausgeschlossen.
+// ProtocolFile is the sync log. Like the import history, it sits next to
+// the config and is excluded from the repo via .gitignore.
 const ProtocolFile = "rawflow.sync.json"
 
-// Synced ist eine Datei, die der Sync aufs NAS gebracht (oder dort als gleich
-// vorgefunden) hat – so, wie sie lokal war.
+// Synced is a file the sync put on the NAS (or found there as identical)
+// – as it was locally.
 type Synced struct {
-	Path string    `json:"path"` // relativ zum NAS-Ordner, wie lokal geschrieben
+	Path string    `json:"path"` // relative to the NAS folder, spelled as locally
 	Size int64     `json:"size"`
 	Time time.Time `json:"time"`
 	Hash string    `json:"sha256"`
-	// Freed: Lokal freigegeben ("Lokal Platz schaffen") – liegt nur noch auf dem
-	// NAS. Solche Dateien schlägt der Abgleich nie zum Löschen vor und verschiebt
-	// sie nie, auch wenn ihr Ordner lokal wieder auftaucht (neuer Import in dasselbe
-	// Event, ein paar Fotos zurückgeholt). Ein neuer Eintrag (Sync) setzt es zurück.
+	// Freed: freed locally ("Lokal Platz schaffen") – now only on the
+	// NAS. The comparison never suggests such files for deletion and never moves
+	// them, even if their folder reappears locally (new import into the same
+	// event, a few photos restored). A new entry (sync) resets it.
 	Freed bool `json:"freed,omitempty"`
 }
 
-// protocolPair: alles, was zwischen einem Arbeitsordner (Kennung, siehe
-// importer.FolderIDFile) und einem NAS-Ordner gesynct wurde. Wechselt einer der
-// beiden, gilt ein anderes Paar – das alte sagt über die neuen Ordner nichts.
+// protocolPair: everything synced between a working folder (ID, see
+// importer.FolderIDFile) and a NAS folder. If either of the two changes,
+// a different pair applies – the old one says nothing about the new folders.
 type protocolPair struct {
 	WorkDir string `json:"workDir"`
 	NAS     string `json:"nas"`
-	// WorkPath: Pfad des Arbeitsordners beim letzten Sync. Die Kennung reist mit,
-	// wenn jemand den Ordner kopiert – ein alter Klon sähe sonst alles Neuere als
-	// "lokal gelöscht". Leer bei Protokollen von vor Phase 5.
+	// WorkPath: path of the working folder at the last sync. The ID travels along
+	// when someone copies the folder – otherwise an old clone would see everything newer as
+	// "deleted locally". Empty for logs from before phase 5.
 	WorkPath string `json:"workPath,omitempty"`
-	// Renamed: NAS-Fotoordner, die der Sync wegen einer lokalen Umbenennung
-	// verschoben hat (alter Name klein → neuer Name). Damit bleiben Reste im
-	// alten Ordner Lösch-Vorschläge, auch wenn nichts mehr zu verschieben ist.
+	// Renamed: NAS photo folders the sync moved because of a local rename
+	// (old name lowercase → new name). This keeps leftovers in the
+	// old folder as deletion suggestions, even when there's nothing left to move.
 	Renamed map[string]string `json:"renamed,omitempty"`
-	Files   []Synced          `json:"files"` // nur in der Datei; im Speicher steht alles in byPath
-	byPath  map[string]Synced // Pfad klein → Eintrag (schnell bei vielen Dateien)
+	Files   []Synced          `json:"files"` // only in the file; in memory everything is in byPath
+	byPath  map[string]Synced // path lowercase → entry (fast with many files)
 }
 
-// Protocol merkt sich, was der Sync aufs NAS gebracht hat. Damit darf er dort
-// verschieben (Phase 4) und später löschen (Phase 5) – aber nur, was er selbst
-// gebracht hat. Was sonst auf dem NAS liegt, fasst er nie an.
+// Protocol remembers what the sync put on the NAS. This allows it to
+// move there (phase 4) and later delete (phase 5) – but only what it put there
+// itself. It never touches anything else on the NAS.
 //
-// Der Mutex schützt die Liste: Der Sync (Goroutine) trägt ein, während
-// HTTP-Handler für die Vorschau lesen.
+// The mutex protects the list: the sync (goroutine) records entries while
+// HTTP handlers read for the preview.
 type Protocol struct {
 	mu     sync.Mutex
 	saveMu sync.Mutex
@@ -69,9 +69,9 @@ type protocolData struct {
 	Pairs   []*protocolPair `json:"pairs"`
 }
 
-// LoadProtocol liest das Protokoll. Fehlt die Datei, startet es leer. Ist sie
-// kaputt, wird sie zur Seite gelegt (*.kaputt) – wie bei der Historie. Dann
-// verschiebt der Sync nichts, bis er die Dateien neu eingetragen hat.
+// LoadProtocol reads the log. If the file is missing, it starts empty. If it's
+// broken, it is set aside (*.kaputt) – as with the history. Then
+// the sync moves nothing until it has recorded the files anew.
 func LoadProtocol(path string) (*Protocol, error) {
 	p := &Protocol{path: path}
 	data, err := os.ReadFile(path)
@@ -79,8 +79,8 @@ func LoadProtocol(path string) (*Protocol, error) {
 		return p, nil
 	}
 	if err != nil {
-		// Nicht lesbar (z. B. gesperrt): nicht speichern, sonst überschriebe das
-		// leere Protokoll das echte. Bis zum Neustart wird nichts eingetragen.
+		// Not readable (e.g. locked): don't save, otherwise the empty log would
+		// overwrite the real one. Nothing is recorded until the next restart.
 		p.path = ""
 		return p, i18n.Errorf("Sync-Protokoll lesen: %w", err)
 	}
@@ -101,8 +101,8 @@ func LoadProtocol(path string) (*Protocol, error) {
 	return p, nil
 }
 
-// pair liefert das Paar für Arbeitsordner-Kennung + NAS-Ordner, mit create auch
-// neu angelegt (sonst nil). Der NAS-Ordner zählt ohne Groß/Klein, wie unter Windows.
+// pair returns the pair for working folder ID + NAS folder, with create also
+// newly created (otherwise nil). The NAS folder is compared case-insensitively, as on Windows.
 func (p *Protocol) pair(workID, nasDir string, create bool) *protocolPair {
 	nasDir = filepath.Clean(nasDir)
 	for _, pr := range p.pairs {
@@ -118,8 +118,8 @@ func (p *Protocol) pair(workID, nasDir string, create bool) *protocolPair {
 	return pr
 }
 
-// Files liefert eine Kopie der gesyncten Dateien, Schlüssel ist der Pfad klein
-// geschrieben (wie im Abgleich). Ohne Kennung oder ohne Protokoll: leer.
+// Files returns a copy of the synced files, keyed by the lowercase
+// path (as in the comparison). Without an ID or without a log: empty.
 func (p *Protocol) Files(workID, nasDir string) map[string]Synced {
 	m := map[string]Synced{}
 	if p == nil || workID == "" {
@@ -133,13 +133,13 @@ func (p *Protocol) Files(workID, nasDir string) map[string]Synced {
 	return m
 }
 
-// Record trägt Dateien ein (oder ersetzt ihren Eintrag), die jetzt so auf dem NAS liegen.
+// Record records files (or replaces their entry) that are now on the NAS like this.
 func (p *Protocol) Record(workID, nasDir string, files ...Synced) {
 	p.change(workID, nasDir, files, nil)
 }
 
-// Forget streicht Pfade, die auf dem NAS nicht mehr so liegen (z. B. die alte
-// Stelle nach einer Verschiebung).
+// Forget removes paths that are no longer on the NAS like this (e.g. the old
+// location after a move).
 func (p *Protocol) Forget(workID, nasDir string, paths ...string) {
 	p.change(workID, nasDir, nil, paths)
 }
@@ -155,15 +155,15 @@ func (p *Protocol) change(workID, nasDir string, add []Synced, drop []string) {
 		delete(pr.byPath, strings.ToLower(d))
 	}
 	for _, f := range add {
-		pr.byPath[strings.ToLower(f.Path)] = f // ersetzt einen alten Eintrag
+		pr.byPath[strings.ToLower(f.Path)] = f // replaces an old entry
 	}
 }
 
-// Persistent: Das Protokoll wird gespeichert. Ließ es sich beim Start nicht
-// lesen, lebt es nur im Speicher (siehe LoadProtocol).
+// Persistent: the log is saved. If it couldn't be read at startup,
+// it lives only in memory (see LoadProtocol).
 func (p *Protocol) Persistent() bool { return p != nil && p.path != "" }
 
-// SetFreed setzt oder nimmt die Markierung "lokal freigegeben" (Synced.Freed).
+// SetFreed sets or clears the "freed locally" mark (Synced.Freed).
 func (p *Protocol) SetFreed(workID, nasDir string, freed bool, paths ...string) {
 	if p == nil || workID == "" {
 		return
@@ -182,7 +182,7 @@ func (p *Protocol) SetFreed(workID, nasDir string, freed bool, paths ...string) 
 	}
 }
 
-// anyFreed: Wurde aus diesem Paar schon etwas lokal freigegeben?
+// anyFreed: has anything from this pair already been freed locally?
 func (p *Protocol) anyFreed(workID, nasDir string) bool {
 	if p == nil || workID == "" {
 		return false
@@ -199,7 +199,7 @@ func (p *Protocol) anyFreed(workID, nasDir string) bool {
 	return false
 }
 
-// WorkPath liefert den Pfad des Arbeitsordners beim letzten Sync ("" = unbekannt).
+// WorkPath returns the path of the working folder at the last sync ("" = unknown).
 func (p *Protocol) WorkPath(workID, nasDir string) string {
 	if p == nil || workID == "" {
 		return ""
@@ -212,7 +212,7 @@ func (p *Protocol) WorkPath(workID, nasDir string) string {
 	return ""
 }
 
-// SetWorkPath merkt sich, mit welchem Arbeitsordner gerade gesynct wird.
+// SetWorkPath remembers which working folder is currently being synced.
 func (p *Protocol) SetWorkPath(workID, nasDir, path string) {
 	if p == nil || workID == "" {
 		return
@@ -222,7 +222,7 @@ func (p *Protocol) SetWorkPath(workID, nasDir, path string) {
 	p.pair(workID, nasDir, true).WorkPath = path
 }
 
-// Renames liefert eine Kopie der gemerkten Umbenennungen (siehe protocolPair.Renamed).
+// Renames returns a copy of the recorded renames (see protocolPair.Renamed).
 func (p *Protocol) Renames(workID, nasDir string) map[string]string {
 	m := map[string]string{}
 	if p == nil || workID == "" {
@@ -236,7 +236,7 @@ func (p *Protocol) Renames(workID, nasDir string) map[string]string {
 	return m
 }
 
-// RecordRename merkt sich, dass der NAS-Ordner from lokal jetzt to heißt.
+// RecordRename remembers that the NAS folder from is now called to locally.
 func (p *Protocol) RecordRename(workID, nasDir, from, to string) {
 	if p == nil || workID == "" {
 		return
@@ -250,7 +250,7 @@ func (p *Protocol) RecordRename(workID, nasDir, from, to string) {
 	pr.Renamed[strings.ToLower(from)] = to
 }
 
-// Save schreibt das Protokoll sicher (importer.WriteFileAtomic).
+// Save writes the log safely (importer.WriteFileAtomic).
 func (p *Protocol) Save() error {
 	if p == nil || p.path == "" {
 		return nil
@@ -258,7 +258,7 @@ func (p *Protocol) Save() error {
 	p.saveMu.Lock()
 	defer p.saveMu.Unlock()
 	p.mu.Lock()
-	// Sortiert speichern, damit die Datei stabil bleibt und sich gut vergleichen lässt.
+	// Save sorted so the file stays stable and is easy to compare.
 	out := make([]*protocolPair, len(p.pairs))
 	for i, pr := range p.pairs {
 		out[i] = &protocolPair{WorkDir: pr.WorkDir, NAS: pr.NAS, WorkPath: pr.WorkPath, Renamed: maps.Clone(pr.Renamed), Files: slices.SortedFunc(maps.Values(pr.byPath),

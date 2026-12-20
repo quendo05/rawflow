@@ -17,7 +17,7 @@ import (
 
 var t0 = time.Date(2024, 7, 13, 12, 0, 0, 0, time.UTC)
 
-// f baut eine Datei im Fotoordner folder.
+// f builds a file in the photo folder folder.
 func f(folder, name string, size int64, mod time.Time) FileInfo {
 	return FileInfo{Path: filepath.Join(folder, "RAW", name), Folder: folder, Size: size, ModTime: mod}
 }
@@ -35,9 +35,9 @@ func TestDiff(t *testing.T) {
 		name    string
 		local   Tree
 		nas     Tree
-		synced  []string // NAS-Pfade, die der letzte Sync von lokal gebracht hat
+		synced  []string // NAS paths the last sync brought over from local
 		changes []want
-		states  map[string]string // Ordner → Zustand
+		states  map[string]string // folder → state
 	}{
 		{
 			name:    "neuer Ordner wird kopiert",
@@ -168,7 +168,7 @@ func TestDiffCounts(t *testing.T) {
 	if p.LocalFolders != 1 || p.LocalFiles != 3 || p.LocalBytes != 35 {
 		t.Errorf("Arbeitsordner: %d Ordner, %d Dateien, %d Byte", p.LocalFolders, p.LocalFiles, p.LocalBytes)
 	}
-	// Ein leerer neuer Ordner taucht nicht auf: Der Sync legt keine leeren Ordner an.
+	// An empty new folder doesn't show up: the sync doesn't create empty folders.
 	local.Folders = append(local.Folders, filepath.Join("Fuji", "2024", "2024-08"))
 	if q := Diff(local, nas, nil); len(q.Folders) != 1 || q.LocalFolders != 1 {
 		t.Errorf("leerer Ordner aufgeführt: %+v, %d Ordner", q.Folders, q.LocalFolders)
@@ -178,7 +178,7 @@ func TestDiffCounts(t *testing.T) {
 	}
 }
 
-// write legt eine winzige Datei an (keine echten Fotos in Tests).
+// write creates a tiny file (no real photos in tests).
 func write(t *testing.T, path string, mod time.Time) {
 	t.Helper()
 	put(t, path, "x", mod)
@@ -191,10 +191,10 @@ func TestReadTree(t *testing.T) {
 	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
 	write(t, filepath.Join(root, japan, "RAW", "A.RAF"), t0)
 	write(t, filepath.Join(root, japan, "Export", "A.jpg"), t0)
-	write(t, filepath.Join(root, japan, "desktop.ini"), t0)                  // Systemdatei
-	write(t, filepath.Join(root, "Fuji", "2024", "lose.txt"), t0)            // lose im Jahresordner
-	write(t, filepath.Join(root, "Fuji", "Alben", "2024-01 X", "B.RAF"), t0) // kein Jahr
-	write(t, filepath.Join(root, "#recycle", "2024", "x", "C.RAF"), t0)      // Papierkorb des NAS
+	write(t, filepath.Join(root, japan, "desktop.ini"), t0)                  // system file
+	write(t, filepath.Join(root, "Fuji", "2024", "lose.txt"), t0)            // loose in the year folder
+	write(t, filepath.Join(root, "Fuji", "Alben", "2024-01 X", "B.RAF"), t0) // no year
+	write(t, filepath.Join(root, "#recycle", "2024", "x", "C.RAF"), t0)      // the NAS's recycle bin
 	if err := os.MkdirAll(filepath.Join(root, "Fuji", "2024", "2024-08"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -221,14 +221,14 @@ func TestReadTree(t *testing.T) {
 		t.Errorf("Ordner %v, erwartet %v", tr.Folders, wantFolders)
 	}
 
-	// Ein fremder Ordner oben ("Papa\2023\…") zählt nicht, wenn top ihn nicht kennt.
+	// A foreign folder at the top ("Papa\2023\…") doesn't count if top doesn't know it.
 	write(t, filepath.Join(root, "Papa", "2023", "2023-05 Urlaub", "D.JPG"), t0)
 	onlyFuji := func(name string) bool { return name == "Fuji" }
 	if tr, err := ReadTree(context.Background(), root, cfg, onlyFuji, nil); err != nil || len(tr.Files) != 2 {
 		t.Errorf("fremder Ordner mitgelesen: %+v, %v", tr.Files, err)
 	}
 
-	// Jahr\Ordner: Fotoordner liegen eine Ebene höher.
+	// Year\Folder: photo folders are one level higher.
 	cfg.Layout = config.LayoutYear
 	yr := t.TempDir()
 	write(t, filepath.Join(yr, "2024", "2024-07-13 Japan", "RAW", "A.RAF"), t0)
@@ -236,15 +236,15 @@ func TestReadTree(t *testing.T) {
 		t.Errorf("Jahr-Layout: %+v, %v", tr, err)
 	}
 
-	// Jahr\Monat\Ordner: Die Monatsebene muss ein Monat dieses Jahres sein –
-	// ein Kameraordner oder ein Monat aus einem anderen Jahr zählt nicht.
+	// Year\Month\Folder: the month level must be a month of this year –
+	// a camera folder or a month from another year doesn't count.
 	cfg.Layout = config.LayoutYearMonth
 	ym := t.TempDir()
 	write(t, filepath.Join(ym, "2024", "2024-07", "2024-07-13 Japan", "A.RAF"), t0)
 	write(t, filepath.Join(ym, "2024", "Fujifilm X-T2", "2024-07-13 Japan", "B.RAF"), t0)
 	write(t, filepath.Join(ym, "2024", "2023-07", "2023-07-01", "C.RAF"), t0)
 	write(t, filepath.Join(ym, "2024", "2024-13", "2024-13-01", "D.RAF"), t0)
-	write(t, filepath.Join(ym, "2024", "2024-07-13 Japan", "E.RAF"), t0) // Jahr\Ordner-Struktur
+	write(t, filepath.Join(ym, "2024", "2024-07-13 Japan", "E.RAF"), t0) // Year\Folder structure
 	if tr, err := ReadTree(context.Background(), ym, cfg, nil, nil); err != nil || len(tr.Files) != 1 || tr.Files[0].Folder != filepath.Join("2024", "2024-07", "2024-07-13 Japan") {
 		t.Errorf("Jahr\\Monat-Layout: %+v, %v", tr.Files, err)
 	}
@@ -293,7 +293,7 @@ func TestUntilStalled(t *testing.T) {
 	const stall = 50 * time.Millisecond
 	var seen atomic.Int64
 
-	// Hängt (wie ein eingeschlafenes NAS): Abbruch nach etwa stall, f bekommt ctx.Done.
+	// Hangs (like a NAS that went to sleep): abort after about stall, f gets ctx.Done.
 	stopped := make(chan struct{})
 	start := time.Now()
 	_, err := untilStalled(context.Background(), &seen, stall, func(ctx context.Context) (int, error) {
@@ -310,7 +310,7 @@ func TestUntilStalled(t *testing.T) {
 		t.Error("f wurde nach dem Abbruch nicht beendet")
 	}
 
-	// Langsam, aber es geht voran: läuft weit über stall hinaus durch.
+	// Slow, but making progress: runs to completion well beyond stall.
 	v, err := untilStalled(context.Background(), &seen, stall, func(ctx context.Context) (int, error) {
 		for range 10 {
 			time.Sleep(stall / 2)
@@ -322,8 +322,8 @@ func TestUntilStalled(t *testing.T) {
 		t.Errorf("langsam, aber voran: %d, %v", v, err)
 	}
 
-	// Seite geschlossen: ctx des Aufrufers abgebrochen. f ignoriert ctx (steckt
-	// wie in einem hängenden Netzwerkzugriff) – untilStalled kehrt trotzdem sofort zurück.
+	// Page closed: caller's ctx cancelled. f ignores ctx (stuck as
+	// in a hanging network access) – untilStalled still returns immediately.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	stuck := make(chan struct{})
@@ -348,14 +348,14 @@ func TestDauer(t *testing.T) {
 	}
 }
 
-// Lösch-Vorschläge: nur, was der Sync gebracht hat, lokal fehlt und dessen
-// Ordner lokal noch Dateien hat. Jeder Fall, der hier "nichts" erwartet, ist ein
-// Foto, das sonst vom NAS verschwände.
+// Deletion suggestions: only what the sync put there, is missing locally and whose
+// folder still has files locally. Every case here that expects "nothing" is a
+// photo that would otherwise vanish from the NAS.
 func TestDiffDelete(t *testing.T) {
 	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
 	tokio := filepath.Join("Fuji", "2024", "2024-07-13 Tokio")
 	kyoto := filepath.Join("Fuji", "2024", "2024-07-14 Kyoto")
-	at := func(folder string, parts ...string) FileInfo { // Datei in einem beliebigen Unterordner
+	at := func(folder string, parts ...string) FileInfo { // file in any subfolder
 		return FileInfo{Path: filepath.Join(append([]string{folder}, parts...)...), Folder: folder, Size: 10, ModTime: t0}
 	}
 	tests := []struct {
@@ -363,12 +363,12 @@ func TestDiffDelete(t *testing.T) {
 		local     Tree
 		nas       Tree
 		synced    []string
-		delete    []string // NAS-Pfade
-		folder    string   // erwarteter Fotoordner des ersten Vorschlags ("" = wie der NAS-Ordner)
+		delete    []string // NAS paths
+		folder    string   // expected photo folder of the first suggestion ("" = same as the NAS folder)
 		elsewhere string
 		empty     []string
-		renamed   map[string]string // vom Sync gemerkte Umbenennungen
-		emptied   bool              // erster Vorschlag: Unterordner lokal leer
+		renamed   map[string]string // renames recorded by the sync
+		emptied   bool              // first suggestion: subfolder empty locally
 	}{
 		{
 			name:   "lokal gelöscht, Ordner hat noch Fotos",
@@ -548,7 +548,7 @@ func TestDiffDelete(t *testing.T) {
 	}
 }
 
-// Emptied gilt pro Unterordner: RAW lokal leer, JPG nicht.
+// Emptied applies per subfolder: RAW empty locally, JPG not.
 func TestDiffDeleteEmptiedPerSubfolder(t *testing.T) {
 	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
 	at := func(parts ...string) FileInfo {
@@ -578,9 +578,9 @@ func TestDiffFree(t *testing.T) {
 		name   string
 		local  Tree
 		nas    Tree
-		synced []string // vom Sync gebracht (klein egal)
-		freed  []string // schon einmal freigegeben
-		want   []string // freigebbare Ordner, in dieser Reihenfolge
+		synced []string // put there by the sync (case doesn't matter)
+		freed  []string // already freed once
+		want   []string // freeable folders, in this order
 	}{
 		{name: "alles gesynct, älteste zuerst", local: both, nas: both, synced: all, want: []string{herbst, japan}},
 		{name: "eine Datei nicht vom Sync", local: both, nas: both, synced: []string{a.Path, h.Path}, want: []string{herbst}},
@@ -621,9 +621,9 @@ func TestDiffFree(t *testing.T) {
 	}
 }
 
-// Freigegebene NAS-Dateien bleiben unangetastet, auch wenn ihr Ordner lokal
-// wieder auftaucht – sonst würde ein neuer Import in dasselbe Event oder ein
-// paar zurückgeholte Fotos den Rest auf dem NAS zum Löschen vorschlagen.
+// Freed NAS files stay untouched, even if their folder reappears
+// locally – otherwise a new import into the same event or a
+// few restored photos would suggest the rest on the NAS for deletion.
 func TestDiffFreedStaysOnNAS(t *testing.T) {
 	japan := filepath.Join("Fuji", "2024", "2024-07-13 Japan")
 	other := filepath.Join("Fuji", "2024", "2024-07-20 Japan Teil 2")
