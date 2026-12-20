@@ -6,23 +6,23 @@ import (
 	"strings"
 )
 
-// AppDir heißt der Ordner von rawflow im Benutzerordner.
+// AppDir is the name of rawflow's folder in the user folder.
 const AppDir = "rawflow"
 
-// DefaultPath liefert, wo die Config liegt – und mit ihr Historie und
-// Sync-Protokoll. Wie bei anderen Programmen im Benutzerordner:
-// %APPDATA%\rawflow, unter macOS ~/Library/Application Support/rawflow. Die
-// Exe kann dann irgendwo liegen, etwa im Download-Ordner, ohne ihn vollzumüllen.
+// DefaultPath returns where the config lives – and with it the history and
+// sync log. Like other programs, in the user folder:
+// %APPDATA%\rawflow, on macOS ~/Library/Application Support/rawflow. The
+// exe can then live anywhere, say in the Downloads folder, without cluttering it.
 //
-// Portabel: Liegt neben der Exe schon eine Config (so lief rawflow bis 0.7,
-// oder es läuft vom USB-Stick), bleibt alles dort – nichts zieht von selbst um.
+// Portable: if there already is a config next to the exe (that's how rawflow ran up to 0.7,
+// or it runs from a USB stick), everything stays there – nothing moves on its own.
 func DefaultPath() string {
 	exe, _ := os.Executable()
 	conf, _ := os.UserConfigDir()
 	return defaultPath(exe, conf)
 }
 
-// defaultPath ist DefaultPath mit festen Ordnern für den Test; "" = unbekannt.
+// defaultPath is DefaultPath with fixed folders for the test; "" = unknown.
 func defaultPath(exe, userConfig string) string {
 	if exe != "" {
 		if p := filepath.Join(filepath.Dir(exe), FileName); exists(p) {
@@ -38,9 +38,9 @@ func defaultPath(exe, userConfig string) string {
 	return FileName
 }
 
-// CacheDir liefert den Ordner für Log und Browser-Cache der Desktop-App. Liegt
-// die Config im Benutzerordner, ist das der Cache-Ordner (%LOCALAPPDATA%\rawflow,
-// ~/Library/Caches/rawflow) – sonst (portabel, -config) der Ordner der Config.
+// CacheDir returns the folder for the desktop app's log and browser cache. If
+// the config is in the user folder, that's the cache folder (%LOCALAPPDATA%\rawflow,
+// ~/Library/Caches/rawflow) – otherwise (portable, -config) the config's folder.
 func CacheDir(cfgPath string) string {
 	conf, _ := os.UserConfigDir()
 	cache, _ := os.UserCacheDir()
@@ -60,16 +60,16 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// ExpandHome ersetzt ein führendes ~ durch den Benutzerordner, wie es das
-// Terminal tut: "~/Desktop/DCIM" → "/Users/name/Desktop/DCIM". Unter Windows
-// geht auch ~\. Andere Pfade, auch "~name/…", bleiben, wie sie sind.
+// ExpandHome replaces a leading ~ with the user folder, as the
+// terminal does: "~/Desktop/DCIM" → "/Users/name/Desktop/DCIM". On Windows
+// ~\ works too. Other paths, including "~name/…", stay as they are.
 func ExpandHome(p string) string {
 	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, "~"+string(filepath.Separator)) {
 		return p
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return p // dann meldet die Prüfung danach den Pfad, wie er dasteht
+		return p // then the check after this reports the path as written
 	}
 	return filepath.Join(home, p[1:])
 }

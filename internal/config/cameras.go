@@ -1,14 +1,14 @@
 package config
 
-// Camera ist ein Kameramodell aus der eingebauten Liste.
+// Camera is a camera model from the built-in list.
 type Camera struct {
-	Model string `json:"model"` // genau so, wie es im EXIF steht, z. B. "X-T2"
-	Name  string `json:"name"`  // Vorschlag für den Ordnernamen, z. B. "Fujifilm X-T2"
+	Model string `json:"model"` // exactly as it appears in EXIF, e.g. "X-T2"
+	Name  string `json:"name"`  // suggested folder name, e.g. "Fujifilm X-T2"
 }
 
-// KnownCameras ist die Auswahl in den Einstellungen. Sie muss nicht vollständig
-// sein: Ein Modell, das hier fehlt, erkennt rawflow beim Einlesen der Karte und
-// schlägt es dann selbst vor. Die Modellnamen stammen aus dem EXIF-Feld "Model".
+// KnownCameras is the selection in the settings. It does not have to be
+// complete: rawflow detects a model missing here when reading the card and
+// then suggests it itself. The model names come from the EXIF field "Model".
 var KnownCameras = []Camera{
 	// Fujifilm
 	{"X-T1", "Fujifilm X-T1"}, {"X-T2", "Fujifilm X-T2"}, {"X-T3", "Fujifilm X-T3"},
@@ -61,8 +61,8 @@ var KnownCameras = []Camera{
 	{"RICOH GR III", "Ricoh GR III"}, {"RICOH GR IIIx", "Ricoh GR IIIx"},
 }
 
-// SuggestName schlägt einen Ordnernamen für ein Modell vor: aus der eingebauten
-// Liste, sonst das Modell selbst.
+// SuggestName suggests a folder name for a model: from the built-in
+// list, otherwise the model itself.
 func SuggestName(model string) string {
 	for _, c := range KnownCameras {
 		if c.Model == model {
@@ -72,8 +72,8 @@ func SuggestName(model string) string {
 	return model
 }
 
-// HasCamera meldet, ob das Modell in den Einstellungen steht – nur dann darf es
-// importiert werden (siehe importer.Plan.UnknownCameras).
+// HasCamera reports whether the model is in the settings – only then may it
+// be imported (see importer.Plan.UnknownCameras).
 func (c Config) HasCamera(model string) bool {
 	_, ok := c.Cameras[model]
 	return ok

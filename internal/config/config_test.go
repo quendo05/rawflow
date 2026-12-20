@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Gelöschte Kameras dürfen nach einem Neustart nicht zurückkommen.
+// Deleted cameras must not come back after a restart.
 func TestCamerasSurviveReload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), FileName)
 	s, err := Load(path)
@@ -44,8 +44,8 @@ func TestKnownCameras(t *testing.T) {
 	}
 }
 
-// Ältere Einstellungsdateien ohne "nasSync" behalten den NAS-Abgleich;
-// ausgeschaltet bleibt er aus.
+// Older settings files without "nasSync" keep NAS syncing;
+// once turned off, it stays off.
 func TestNASSyncDefault(t *testing.T) {
 	for _, c := range []struct {
 		json string

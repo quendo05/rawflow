@@ -1,8 +1,8 @@
-// Package config lädt und speichert die Einstellungen von rawflow.
+// Package config loads and saves rawflow's settings.
 //
-// Die Datei (rawflow.config.json) liegt im Benutzerordner oder portabel neben
-// der Programmdatei (siehe DefaultPath) und ist per .gitignore aus dem Repo
-// ausgeschlossen, weil sie persönliche Pfade enthält.
+// The file (rawflow.config.json) lives in the user folder or, when portable, next to
+// the executable (see DefaultPath) and is excluded from the repo via .gitignore
+// because it contains personal paths.
 package config
 
 import (
@@ -15,58 +15,58 @@ import (
 	"sync"
 )
 
-// FileName ist der Name der Konfigurationsdatei.
+// FileName is the name of the config file.
 const FileName = "rawflow.config.json"
 
-// Config enthält alle Einstellungen. Die `json:"..."`-Tags sagen dem
-// encoding/json-Paket, wie die Felder in der Datei heißen.
+// Config holds all settings. The `json:"..."` tags tell the
+// encoding/json package what the fields are called in the file.
 type Config struct {
-	// Source ist das Quelllaufwerk/-verzeichnis, z. B. "F:\" (SD-Karte).
+	// Source is the source drive/directory, e.g. "F:\" (SD card).
 	Source string `json:"source"`
-	// WorkDir ist der lokale Arbeitsordner, z. B. "E:\Fotos".
+	// WorkDir is the local working folder, e.g. "E:\Fotos".
 	WorkDir string `json:"workDir"`
-	// Layout bestimmt die oberen Ordnerebenen (siehe Layout-Konstanten).
-	// Die unterste Ebene ergibt sich immer aus der Event-Logik:
-	// "2024-07-13 Italien" für Events (nur Starttag), "2024-07" bzw. "2024-07-13" ohne Event.
+	// Layout determines the upper folder levels (see the Layout constants).
+	// The lowest level always follows from the event logic:
+	// "2024-07-13 Italien" for events (start day only), "2024-07" or "2024-07-13" without an event.
 	Layout string `json:"layout"`
-	// PhotoFolder: Unterordner im Event-Ordner für Fotos (RAW + JPG). Leer = direkt hinein.
+	// PhotoFolder: subfolder in the event folder for photos (RAW + JPG). Empty = directly into it.
 	PhotoFolder string `json:"photoFolder"`
-	// VideoFolder: Unterordner für Videos. Leer = zu den Fotos.
+	// VideoFolder: subfolder for videos. Empty = with the photos.
 	VideoFolder string `json:"videoFolder"`
-	// ExportFolder wird leer im Event-Ordner angelegt (Ziel für Lightroom-Exporte).
-	// Leer = keinen Ordner anlegen.
+	// ExportFolder is created empty in the event folder (target for Lightroom exports).
+	// Empty = don't create a folder.
 	ExportFolder string `json:"exportFolder"`
-	// NoEventGrouping: Tage ohne Event landen pro Monat ("month", Standard) oder
-	// pro Tag ("day"). Beim Layout Jahr\Monat immer pro Tag (siehe DayFolders).
+	// NoEventGrouping: days without an event are grouped per month ("month", default) or
+	// per day ("day"). With the Year\Month layout always per day (see DayFolders).
 	NoEventGrouping string `json:"noEventGrouping"`
-	// Cameras sind die Kameras des Nutzers: EXIF-Modell → Ordnername ("X-T2" →
-	// "Fujifilm X-T2"). Nur Fotos dieser Modelle werden importiert.
+	// Cameras are the user's cameras: EXIF model → folder name ("X-T2" →
+	// "Fujifilm X-T2"). Only photos from these models are imported.
 	Cameras map[string]string `json:"cameras"`
-	// ArchiveDir ist der eigene Ordner auf dem NAS, z. B. Z:\Fotos\Ich (leer = noch nicht eingerichtet).
+	// ArchiveDir is the user's own folder on the NAS, e.g. Z:\Fotos\Ich (empty = not set up yet).
 	ArchiveDir string `json:"archiveDir"`
-	// NASSync schaltet den Abgleich mit dem NAS an (Standard) oder aus. Aus:
-	// rawflow greift nicht aufs NAS zu, ArchiveDir bleibt aber gespeichert.
+	// NASSync turns syncing with the NAS on (default) or off. Off:
+	// rawflow doesn't access the NAS, but ArchiveDir stays saved.
 	NASSync bool `json:"nasSync"`
-	// DeletePreselect: In der Liste "Auf dem NAS löschen" ist alles vorab
-	// angehakt. Aus (Standard): Jeder hakt selbst an, was weg soll.
+	// DeletePreselect: in the "Delete on the NAS" list everything is checked
+	// in advance. Off (default): users check what should go themselves.
 	DeletePreselect bool `json:"deletePreselect"`
-	// UIScale: Größe der Oberfläche, "small" oder "large" ("" = normal). Nur die
-	// Oberfläche liest den Wert; Unbekanntes gilt dort als normal.
+	// UIScale: size of the UI, "small" or "large" ("" = normal). Only the
+	// UI reads the value; it treats unknown values as normal.
 	UIScale string `json:"uiScale,omitempty"`
-	// Theme: Farben "light" oder "dark" ("" = wie das Betriebssystem).
+	// Theme: colors "light" or "dark" ("" = follow the operating system).
 	Theme string `json:"theme,omitempty"`
-	// Language: Sprache der Oberfläche, "de" oder "en" ("" = wie das System).
-	// Ordnernamen hängen nicht davon ab.
+	// Language: UI language, "de" or "en" ("" = follow the system).
+	// Folder names don't depend on it.
 	Language string `json:"language,omitempty"`
 }
 
-// Werte für NoEventGrouping.
+// Values for NoEventGrouping.
 const (
 	GroupByMonth = "month"
 	GroupByDay   = "day"
 )
 
-// Werte für Layout: die Ordnerebenen über dem Event-/Monatsordner.
+// Values for Layout: the folder levels above the event/month folder.
 const (
 	LayoutCameraYear = "camera-year" // Fujifilm X-T2\2024\…
 	LayoutYearCamera = "year-camera" // 2024\Fujifilm X-T2\…
@@ -74,14 +74,14 @@ const (
 	LayoutYearMonth  = "year-month"  // 2024\2024-07\…
 )
 
-// DayFolders: Tage ohne Event bekommen je einen eigenen Ordner ("2024-07-13")
-// statt eines Monatsordners. Bei Jahr\Monat immer – ein Monatsordner im
-// Monatsordner wäre doppelt.
+// DayFolders: days without an event each get their own folder ("2024-07-13")
+// instead of a month folder. Always with Year\Month – a month folder inside the
+// month folder would be redundant.
 func (c Config) DayFolders() bool {
 	return c.NoEventGrouping == GroupByDay || c.Layout == LayoutYearMonth
 }
 
-// Default liefert sinnvolle Startwerte.
+// Default returns sensible initial values.
 func Default() Config {
 	work := `E:\Fotos`
 	if runtime.GOOS != "windows" {
@@ -95,25 +95,25 @@ func Default() Config {
 		VideoFolder:     "Video",
 		ExportFolder:    "Export",
 		NoEventGrouping: GroupByMonth,
-		// Keine Kameras vorgegeben: Der Nutzer wählt seine eigenen aus. Vorgaben
-		// hier kämen nach dem Löschen wieder, weil json.Unmarshal in eine
-		// bestehende Map hineinmischt, statt sie zu ersetzen.
+		// No preset cameras: the user picks their own. Presets
+		// here would come back after being deleted, because json.Unmarshal merges into an
+		// existing map instead of replacing it.
 		Cameras: map[string]string{},
-		// An: Ältere Einstellungsdateien ohne "nasSync" behalten den NAS-Abgleich,
-		// weil Load sie über diese Standardwerte liest.
+		// On: older settings files without "nasSync" keep NAS syncing,
+		// because Load reads them on top of these defaults.
 		NASSync: true,
 	}
 }
 
-// Store kapselt Config + Dateipfad und schützt beides mit einem Mutex,
-// weil HTTP-Handler in Go parallel (in eigenen Goroutines) laufen.
+// Store wraps Config + file path and guards both with a mutex,
+// because HTTP handlers in Go run in parallel (in their own goroutines).
 type Store struct {
 	mu   sync.RWMutex
 	path string
 	cfg  Config
 }
 
-// Load liest die Datei; fehlt sie, werden Standardwerte verwendet.
+// Load reads the file; if it is missing, defaults are used.
 func Load(path string) (*Store, error) {
 	s := &Store{path: path, cfg: Default()}
 	data, err := os.ReadFile(path)
@@ -132,17 +132,17 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
-// Get gibt eine Kopie der aktuellen Einstellungen zurück.
+// Get returns a copy of the current settings.
 func (s *Store) Get() Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	c := s.cfg
-	c.Cameras = maps.Clone(s.cfg.Cameras) // eine Map ist ein Verweis – ohne Kopie teilten sich alle Aufrufer dieselbe
+	c.Cameras = maps.Clone(s.cfg.Cameras) // a map is a reference – without a copy all callers would share the same one
 	return c
 }
 
-// Save übernimmt neue Einstellungen und schreibt sie atomar
-// (erst in eine Temp-Datei, dann umbenennen – so bleibt nie eine halbe Datei liegen).
+// Save applies new settings and writes them atomically
+// (first to a temp file, then rename – so a half-written file is never left behind).
 func (s *Store) Save(c Config) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,7 +162,7 @@ func (s *Store) Save(c Config) error {
 	return nil
 }
 
-// CameraName wendet das Mapping an; unbekannte Modelle bleiben unverändert.
+// CameraName applies the mapping; unknown models stay unchanged.
 func (c Config) CameraName(model string) string {
 	if model == "" {
 		return "Unbekannt"

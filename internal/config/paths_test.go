@@ -17,7 +17,7 @@ func TestDefaultPath(t *testing.T) {
 	if got := defaultPath(exe, conf); got != inAppData {
 		t.Errorf("ohne Config neben der Exe: %s, erwartet %s", got, inAppData)
 	}
-	// Portabel: Eine vorhandene Config neben der Exe gewinnt.
+	// Portable: an existing config next to the exe wins.
 	portable := filepath.Join(exeDir, FileName)
 	if err := os.WriteFile(portable, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
@@ -37,8 +37,8 @@ func TestCacheDir(t *testing.T) {
 	conf, cache := filepath.Join(`X:\`, "AppData", "Roaming"), filepath.Join(`X:\`, "AppData", "Local")
 	cases := []struct{ cfg, want string }{
 		{filepath.Join(conf, AppDir, FileName), filepath.Join(cache, AppDir)},
-		{filepath.Join(conf, "RAWFLOW", FileName), filepath.Join(cache, AppDir)}, // Windows: Schreibweise egal
-		{filepath.Join(`X:\`, "Tools", FileName), filepath.Join(`X:\`, "Tools")}, // portabel
+		{filepath.Join(conf, "RAWFLOW", FileName), filepath.Join(cache, AppDir)}, // Windows: case doesn't matter
+		{filepath.Join(`X:\`, "Tools", FileName), filepath.Join(`X:\`, "Tools")}, // portable
 		{filepath.Join(conf, "anders", FileName), filepath.Join(conf, "anders")},
 	}
 	for _, c := range cases {
