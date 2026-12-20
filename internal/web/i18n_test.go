@@ -10,7 +10,7 @@ import (
 	"github.com/quendo05/rawflow/internal/i18n"
 )
 
-// Texte von app.js: t('…'), tn(n, '…', '…') und plural(n, '…', '…') als Paar "…|…".
+// Texts from app.js: t('…'), tn(n, '…', '…') and plural(n, '…', '…') as a pair "…|…".
 var (
 	jsStr    = `'((?:[^'\\]|\\.)*)'`
 	jsT      = regexp.MustCompile(`\bt\(` + jsStr)
@@ -18,7 +18,7 @@ var (
 	jsPlural = regexp.MustCompile(`\bplural\([^']*?, ` + jsStr + `, ` + jsStr + `\)`)
 )
 
-// jsUnquote: '…' aus app.js als Go-Text (\\ → \, \' → ').
+// jsUnquote: '…' from app.js as Go text (\\ → \, \' → ').
 func jsUnquote(s string) string {
 	s = strings.ReplaceAll(s, `\'`, `'`)
 	u, err := strconv.Unquote(`"` + strings.ReplaceAll(s, `"`, `\"`) + `"`)
@@ -47,8 +47,8 @@ func jsKeys(t *testing.T) []string {
 	if len(keys) < 200 {
 		t.Fatalf("nur %d Texte in app.js gefunden – stimmen die Muster noch?", len(keys))
 	}
-	// Jeder Aufruf muss zu einem Muster passen – sonst fehlt er hier still, z. B.
-	// t(`…`), t("…") oder t(name). Ausgenommen: die Definitionen oben in app.js.
+	// Every call must match a pattern – otherwise it is silently missing here, e.g.
+	// t(`…`), t("…") or t(name). Excluded: the definitions at the top of app.js.
 	calls := map[string]struct {
 		all   *regexp.Regexp
 		found int
@@ -57,7 +57,7 @@ func jsKeys(t *testing.T) []string {
 		"tn":     {regexp.MustCompile(`\btn\(`), len(jsTn.FindAll(src, -1))},
 		"plural": {regexp.MustCompile(`\bplural\(`), len(jsPlural.FindAll(src, -1))},
 	}
-	defs := map[string]int{"t": 2, "tn": 0, "plural": 0} // "// … t() übersetzt" und t(…) in tn
+	defs := map[string]int{"t": 2, "tn": 0, "plural": 0} // "// … t() translates" and t(…) in tn
 	for name, c := range calls {
 		if all := len(c.all.FindAll(src, -1)) - defs[name]; all != c.found {
 			t.Errorf("app.js: %d Aufrufe von %s(, aber nur %d mit festem Text – Übersetzung nicht prüfbar", all, name, c.found)
@@ -66,13 +66,13 @@ func jsKeys(t *testing.T) []string {
 	return keys
 }
 
-// Texte der Seite, die auf Englisch gleich bleiben.
+// Texts on the page that stay the same in English.
 var sameInEnglish = map[string]bool{
 	"rawflow": true, "NAS": true, "Import": true, "Normal": true, "System": true,
 	"Deutsch": true, "English": true, "Shift": true, "F:\\": true,
 }
 
-// TestUICatalogComplete: Jeder Text der Oberfläche steht in der englischen Tabelle.
+// TestUICatalogComplete: every UI text is in the English table.
 func TestUICatalogComplete(t *testing.T) {
 	en := i18n.Catalog()
 	for _, k := range jsKeys(t) {
@@ -91,10 +91,10 @@ func TestUICatalogComplete(t *testing.T) {
 	}
 }
 
-// TestIndexEnglish: Auf Englisch kommt die Seite übersetzt, mit lang="en" und
-// der Tabelle für app.js; auf Deutsch unverändert.
+// TestIndexEnglish: in English the page is served translated, with lang="en" and
+// the table for app.js; in German unchanged.
 func TestIndexEnglish(t *testing.T) {
-	defer i18n.Set(i18n.German) // die übrigen Tests erwarten Deutsch
+	defer i18n.Set(i18n.German) // the other tests expect German
 	s := newServer(t, Options{})
 	get := func(lang string) string {
 		req := httptest.NewRequest("GET", "/", nil)

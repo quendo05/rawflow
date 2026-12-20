@@ -28,15 +28,15 @@ func newTestServer(t *testing.T) http.Handler {
 	return New(store, nil, nil, Options{})
 }
 
-// httptest.NewRecorder spielt den Browser: kein echter Port, kein Netzwerk.
+// httptest.NewRecorder plays the browser: no real port, no network.
 func TestRequests(t *testing.T) {
 	h := newTestServer(t)
 	const local = "127.0.0.1:8080"
 	cases := []struct {
 		name, method, url, body string
-		host, origin, ctype     string // leer = Standard: lokal, kein Origin, JSON bei POST
+		host, origin, ctype     string // empty = default: local, no Origin, JSON for POST
 		code                    int
-		errPart                 string // erwarteter Teil der Fehlermeldung
+		errPart                 string // expected part of the error message
 	}{
 		{name: "kaputtes JSON", method: "POST", url: "/api/scan", body: "{kaputt", code: 400, errPart: "Ungültige Anfrage"},
 		{name: "leerer Body ist ok", method: "POST", url: "/api/scan", code: 400, errPart: "Quelle nicht gefunden"},
@@ -45,13 +45,13 @@ func TestRequests(t *testing.T) {
 		{name: "localhost per Name", method: "GET", url: "/api/config", host: "localhost:8080", code: 200},
 		{name: "IPv6-Loopback", method: "GET", url: "/api/config", host: "[::1]:8080", code: 200},
 
-		// Schutz vor fremden Webseiten
+		// Protection against foreign websites
 		{name: "fremder Host (DNS-Rebinding)", method: "GET", url: "/api/config", host: "boese.example:8080", code: 403},
 		{name: "fremde Seite", method: "POST", url: "/api/import", body: "{}", origin: "https://boese.example", code: 403},
 		{name: "Sandbox-Seite", method: "POST", url: "/api/import", body: "{}", origin: "null", code: 403},
 		{name: "Formular statt JSON", method: "POST", url: "/api/config", body: "{}", ctype: "text/plain", code: 415},
 
-		// Vorschaubilder gibt es nur per Scan-Nummer, nie per Pfad.
+		// Thumbnails are only available by scan number, never by path.
 		{name: "Vorschau ohne Scan", method: "GET", url: "/api/thumb?scan=1&i=0", code: 404},
 		{name: "Vorschau per Pfad", method: "GET", url: "/api/thumb?path=C:/Windows/win.ini", code: 404},
 	}
@@ -83,7 +83,7 @@ func TestRequests(t *testing.T) {
 	}
 }
 
-// Der NAS-Ordner wird beim Speichern geprüft; die Prüfung selbst antwortet immer mit 200.
+// The NAS folder is checked on save; the check itself always answers with 200.
 func TestArchiveSettings(t *testing.T) {
 	h := newTestServer(t)
 	work := t.TempDir()
@@ -103,7 +103,7 @@ func TestArchiveSettings(t *testing.T) {
 	if rec := post("/api/config", map[string]string{"workDir": work, "archiveDir": nas}); rec.Code != 200 {
 		t.Fatalf("gültiger NAS-Ordner abgelehnt: %d %s", rec.Code, rec.Body)
 	}
-	// Geprüft wird gegen den gespeicherten Arbeitsordner: Ein Ordner darin ist ein Fehler.
+	// The check is against the saved working folder: a folder inside it is an error.
 	if err := os.Mkdir(filepath.Join(nas, "Papa"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +120,8 @@ func TestArchiveSettings(t *testing.T) {
 	}
 }
 
-// Der Plan bekommt die Event-Ordner vom NAS – gelesen beim Einlesen der Karte
-// (fresh), sonst aus dem Merker. Fehlt der NAS-Ordner, steht es in NASError.
+// The plan gets the event folders from the NAS – read when the card is scanned
+// (fresh), otherwise from the cache. If the NAS folder is missing, NASError says so.
 func TestPlanWithNAS(t *testing.T) {
 	cfg := config.Default()
 	cfg.WorkDir = t.TempDir()
@@ -160,20 +160,20 @@ func TestPlanWithNAS(t *testing.T) {
 	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, false); !strings.Contains(p.NASError, "stimmt der Pfad") {
 		t.Errorf("anderer NAS-Ordner, der fehlt: NASError %q", p.NASError)
 	}
-	// Abgleich aus: kein Zugriff, kein Hinweis – auch wenn der Ordner fehlt.
+	// Sync off: no access, no notice – even if the folder is missing.
 	off := cfg
 	off.NASSync = false
 	if p := s.planWithNAS(ctx, items, off, planRequest{}, true); p.NASError != "" || p.NASDir != "" || nasEvents(p) != 0 {
 		t.Errorf("Abgleich aus: %+v, %q", p.Existing, p.NASError)
 	}
-	// Wieder an: frisch lesen statt des gemerkten Fehlers von vorhin.
+	// On again: read fresh instead of using the cached error from before.
 	if err := os.MkdirAll(filepath.Join(cfg.ArchiveDir, "Fujifilm X-T2", "2024", "2024-07-20 Rom"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if p := s.planWithNAS(ctx, items, cfg, planRequest{}, false); p.NASError != "" || nasEvents(p) != 1 {
 		t.Errorf("nach Wiedereinschalten: %+v, %q – Merker nicht geleert?", p.Existing, p.NASError)
 	}
-	// An, aber noch kein Ordner eingestellt: kein Hinweis beim Import.
+	// On, but no folder set yet: no notice on import.
 	unset := cfg
 	unset.ArchiveDir = ""
 	if p := s.planWithNAS(ctx, items, unset, planRequest{}, true); p.NASError != "" || p.NASDir != "" {
@@ -181,7 +181,7 @@ func TestPlanWithNAS(t *testing.T) {
 	}
 }
 
-// Eine Anfrage ohne "nasSync" (ältere Oberfläche) schaltet den Abgleich nicht aus.
+// A request without "nasSync" (older UI) doesn't turn sync off.
 func TestSaveKeepsNASSync(t *testing.T) {
 	h := newTestServer(t)
 	body, _ := json.Marshal(map[string]string{"workDir": t.TempDir()})
@@ -196,8 +196,8 @@ func TestSaveKeepsNASSync(t *testing.T) {
 	}
 }
 
-// previewJSON startet eine Vorschau und fragt nach wie die Oberfläche, bis sie
-// fertig ist. Zurück kommt die letzte Antwort (das Ergebnis).
+// previewJSON starts a preview and polls like the UI until it is done.
+// It returns the last response (the result).
 func previewJSON(t *testing.T, h http.Handler) []byte {
 	t.Helper()
 	var st struct {
@@ -245,8 +245,8 @@ func TestSyncPreviewEndpoint(t *testing.T) {
 		t.Errorf("Vorschau: %v", m)
 	}
 
-	// Solange sie läuft, gibt es einen Zwischenstand. Ein neuer Start bricht die
-	// alte ab; der Status gehört dann zur neuen.
+	// While it runs, there is an interim progress. A new start cancels the old
+	// one; the status then belongs to the new one.
 	for i := range 300 {
 		dir := filepath.Join(work, "Unbekannt", "2024", fmt.Sprintf("2024-01-%03d", i), "RAW")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -320,8 +320,8 @@ func TestSyncEndpoint(t *testing.T) {
 		t.Errorf("nicht aufs NAS kopiert: %v", err)
 	}
 
-	// Ein langer Sync (viele Dateien): kein zweiter Sync und kein Import daneben,
-	// Abbrechen hält ihn an.
+	// A long sync (many files): no second sync and no import alongside it,
+	// canceling stops it.
 	big := filepath.Join("Unbekannt", "2024", "2024-08-01 Viele")
 	for i := range 200 {
 		p := filepath.Join(work, big, "RAW", fmt.Sprintf("B%03d.RAF", i))
@@ -356,8 +356,8 @@ func TestSyncEndpoint(t *testing.T) {
 	}
 }
 
-// Löschen über den Server: Vorschau liefert Vorschläge + Nummer, Vorschaubilder
-// nur per gültiger Nummer, gelöscht wird als Job.
+// Deleting via the server: the preview returns suggestions + a number, thumbnails
+// only with a valid number, deletion runs as a job.
 func TestDeleteEndpoint(t *testing.T) {
 	store, err := config.Load(filepath.Join(t.TempDir(), config.FileName))
 	if err != nil {
@@ -415,8 +415,8 @@ func TestDeleteEndpoint(t *testing.T) {
 	if err := os.Remove(filepath.Join(work, b)); err != nil {
 		t.Fatal(err)
 	}
-	thumb := append(append([]byte{0xFF, 0xD8}, bytes.Repeat([]byte{0xAB}, 200)...), 0xFF, 0xD9)                    // mind. 128 Byte, sonst kein Vorschaubild
-	if err := os.WriteFile(filepath.Join(work, folder, "RAW", "C.JPG"), jpegWithThumb(thumb), 0o644); err != nil { // neu: der Sync würde sie kopieren
+	thumb := append(append([]byte{0xFF, 0xD8}, bytes.Repeat([]byte{0xAB}, 200)...), 0xFF, 0xD9)                    // at least 128 bytes, otherwise no thumbnail
+	if err := os.WriteFile(filepath.Join(work, folder, "RAW", "C.JPG"), jpegWithThumb(thumb), 0o644); err != nil { // new: the sync would copy it
 		t.Fatal(err)
 	}
 	var p struct {
@@ -433,7 +433,7 @@ func TestDeleteEndpoint(t *testing.T) {
 			t.Errorf("Vorschaubild %s: %d, erwartet 404", q, code)
 		}
 	}
-	// Vorschaubild einer Datei, die der Sync kopieren würde – nur per Nummer.
+	// Thumbnail of a file the sync would copy – only by number.
 	if rec := call("GET", fmt.Sprintf("/api/archive/thumb?p=%d&i=0&side=local", p.PreviewID), nil); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), thumb) {
 		t.Errorf("lokales Vorschaubild: %d, %d Byte", rec.Code, rec.Body.Len())
 	}
@@ -443,7 +443,7 @@ func TestDeleteEndpoint(t *testing.T) {
 	if code := call("GET", "/api/archive/thumb?p=999&i=0&side=local", nil).Code; code != 404 {
 		t.Errorf("lokales Vorschaubild einer fremden Vorschau: %d, erwartet 404", code)
 	}
-	// Arbeitsordner nach der Vorschau geändert: Die alte Liste gilt nicht mehr.
+	// Working folder changed after the preview: the old list is no longer valid.
 	call("POST", "/api/config", map[string]any{"workDir": t.TempDir(), "archiveDir": nas, "nasSync": true})
 	if code := call("GET", fmt.Sprintf("/api/archive/thumb?p=%d&i=0&side=local", p.PreviewID), nil).Code; code != 404 {
 		t.Errorf("lokales Vorschaubild nach Wechsel des Arbeitsordners: %d, erwartet 404", code)
@@ -462,7 +462,7 @@ func TestDeleteEndpoint(t *testing.T) {
 		t.Errorf("A wurde gelöscht: %v", err)
 	}
 
-	// Lokal Platz schaffen: Japan liegt jetzt komplett auf dem NAS (A, C).
+	// Free up local space: Japan is now completely on the NAS (A, C).
 	call("POST", "/api/archive/sync", map[string]any{"folders": []string{folder}})
 	status()
 	if code := call("POST", "/api/archive/free", map[string]any{"folders": []string{}}).Code; code != 400 {
@@ -482,7 +482,7 @@ func TestDeleteEndpoint(t *testing.T) {
 	}
 }
 
-// jpegWithThumb baut ein JPEG, dessen EXIF ein Vorschaubild (thumb) enthält.
+// jpegWithThumb builds a JPEG whose EXIF contains a thumbnail (thumb).
 func jpegWithThumb(thumb []byte) []byte {
 	bo := binary.LittleEndian
 	var t bytes.Buffer
@@ -492,7 +492,7 @@ func jpegWithThumb(thumb []byte) []byte {
 		binary.Write(&t, bo, count)
 		binary.Write(&t, bo, val)
 	}
-	ifd1 := uint32(8 + 2 + 12 + 4) // nach IFD0 mit einem Eintrag
+	ifd1 := uint32(8 + 2 + 12 + 4) // after IFD0 with one entry
 	t.WriteString("II")
 	binary.Write(&t, bo, uint16(42))
 	binary.Write(&t, bo, uint32(8))
@@ -500,7 +500,7 @@ func jpegWithThumb(thumb []byte) []byte {
 	entry(0x0112, 3, 1, 1) // Orientation: normal
 	binary.Write(&t, bo, ifd1)
 	binary.Write(&t, bo, uint16(2))
-	entry(0x0201, 4, 1, ifd1+2+2*12+4) // Offset des Vorschaubilds
+	entry(0x0201, 4, 1, ifd1+2+2*12+4) // offset of the thumbnail
 	entry(0x0202, 4, 1, uint32(len(thumb)))
 	binary.Write(&t, bo, uint32(0))
 	t.Write(thumb)

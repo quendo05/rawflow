@@ -10,7 +10,7 @@ import (
 	"unsafe"
 )
 
-// Windows-Funktionen direkt aus kernel32.dll – so braucht rawflow kein Zusatzpaket.
+// Windows functions straight from kernel32.dll – so rawflow needs no extra package.
 var (
 	kernel32          = syscall.NewLazyDLL("kernel32.dll")
 	procVolumeInfo    = kernel32.NewProc("GetVolumeInformationW")
@@ -18,11 +18,11 @@ var (
 	procVolumePath    = kernel32.NewProc("GetVolumePathNameW")
 )
 
-// cardID erkennt eine Karte wieder, egal unter welchem Laufwerksbuchstaben sie
-// steckt: Seriennummer des Dateisystems + Pfad der Quelle darauf, z. B. "1A2B-3C4D:\"
-// für die ganze Karte. Formatieren erzeugt eine neue Seriennummer – für rawflow ist
-// es dann eine neue Karte. Der Pfad unterscheidet zwei Quellordner auf derselben Platte.
-// Leer, wenn Windows die Angaben nicht liefert.
+// cardID recognizes a card again, no matter which drive letter it is mounted
+// under: file system serial number + path of the source on it, e.g. "1A2B-3C4D:\"
+// for the whole card. Formatting creates a new serial number – for rawflow it is
+// then a new card. The path distinguishes two source folders on the same disk.
+// Empty if Windows doesn't provide the information.
 func cardID(src string) string {
 	abs, err := filepath.Abs(src)
 	if err != nil {
@@ -36,7 +36,7 @@ func cardID(src string) string {
 	if ok, _, _ := procVolumePath.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&root[0])), uintptr(len(root))); ok == 0 {
 		return ""
 	}
-	r := syscall.UTF16ToString(root[:]) // z. B. "D:\"
+	r := syscall.UTF16ToString(root[:]) // e.g. "D:\"
 	rp, err := syscall.UTF16PtrFromString(r)
 	if err != nil {
 		return ""
@@ -45,10 +45,10 @@ func cardID(src string) string {
 	if ok, _, _ := procVolumeInfo.Call(uintptr(unsafe.Pointer(rp)), 0, 0, uintptr(unsafe.Pointer(&serial)), 0, 0, 0, 0); ok == 0 {
 		return ""
 	}
-	// Manche Kameras (z. B. die Fujifilm X-T2) schreiben beim Formatieren gar keine
-	// Seriennummer: Jede Karte hat dann 0000-0000. Das unterscheidet keine Karten –
-	// rawflow würde beim Einlesen von Karte A die Einträge von Karte B löschen.
-	// Also lieber "unbekannt": Dann räumt die Historie nur nach Alter auf.
+	// Some cameras (e.g. the Fujifilm X-T2) write no serial number at all when
+	// formatting: every card then has 0000-0000. That doesn't tell cards apart –
+	// rawflow would delete card B's entries when importing card A.
+	// So rather "unknown": then the history is cleaned up by age only.
 	if serial == 0 {
 		return ""
 	}
@@ -56,8 +56,8 @@ func cardID(src string) string {
 	return fmt.Sprintf("%04X-%04X:\\%s", serial>>16, serial&0xFFFF, rel)
 }
 
-// volumeInfo liefert Name, Dateisystem, Größe und freien Platz eines Laufwerks (z. B. `D:\`).
-// Felder, die Windows nicht liefert, bleiben leer bzw. 0.
+// volumeInfo returns the name, file system, size and free space of a drive (e.g. `D:\`).
+// Fields that Windows doesn't provide stay empty or 0.
 func volumeInfo(root string) (label, fs string, size, free int64) {
 	p, err := syscall.UTF16PtrFromString(root)
 	if err != nil {
@@ -67,7 +67,7 @@ func volumeInfo(root string) (label, fs string, size, free int64) {
 	ok, _, _ := procVolumeInfo.Call(
 		uintptr(unsafe.Pointer(p)),
 		uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)),
-		0, 0, 0, // Seriennummer, max. Namenslänge, Flags: brauchen wir nicht
+		0, 0, 0, // serial number, max. name length, flags: we don't need them
 		uintptr(unsafe.Pointer(&fsName[0])), uintptr(len(fsName)),
 	)
 	if ok != 0 {

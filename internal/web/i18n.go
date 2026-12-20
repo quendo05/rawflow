@@ -8,21 +8,21 @@ import (
 	"github.com/quendo05/rawflow/internal/i18n"
 )
 
-// index.html übersetzen: Text zwischen Tags und die Attribute, die man sieht
-// oder vorgelesen bekommt. index.html ist unsere eigene, schlichte Datei (keine
-// Skripte darin, Kommentare ohne < und >) – dafür reicht ein regulärer Ausdruck.
+// Translating index.html: text between tags and the attributes that are shown
+// or read aloud. index.html is our own simple file (no scripts in it, comments
+// without < and >) – a regular expression is enough for that.
 var (
 	pageText = regexp.MustCompile(`>([^<]+)<`)
-	pageAttr = regexp.MustCompile(`(\s)(title|placeholder|aria-label)="([^"]*)"`) // nicht data-title=…
+	pageAttr = regexp.MustCompile(`(\s)(title|placeholder|aria-label)="([^"]*)"`) // not data-title=…
 )
 
-// pageKey: der Text so, wie er in der Tabelle steht – ohne Zeilenumbrüche und Einrückung.
+// pageKey: the text as it appears in the table – without line breaks and indentation.
 func pageKey(s []byte) string {
 	return strings.Join(strings.Fields(html.UnescapeString(string(s))), " ")
 }
 
-// translatePage ersetzt jeden Text der Seite, den die englische Tabelle kennt.
-// Leerraum davor und dahinter bleibt, wie er ist.
+// translatePage replaces every text on the page that the English table knows.
+// Leading and trailing whitespace stays as it is.
 func translatePage(page []byte) []byte {
 	page = pageText.ReplaceAllFunc(page, func(m []byte) []byte {
 		inner := m[1 : len(m)-1]
@@ -44,7 +44,7 @@ func translatePage(page []byte) []byte {
 	})
 }
 
-// pageTexts: alle Texte der Seite mit Buchstaben – die, die übersetzt werden müssen.
+// pageTexts: all texts on the page containing letters – the ones that need translating.
 func pageTexts(page []byte) []string {
 	var out []string
 	add := func(s []byte) {

@@ -7,8 +7,8 @@ import (
 	"syscall"
 )
 
-// volumeInfo: auf macOS/Linux ist der Name einfach der Ordnername unter /Volumes.
-// Das Dateisystem lassen wir hier leer – das ist nur eine Zusatzinfo.
+// volumeInfo: on macOS/Linux the name is simply the folder name under /Volumes.
+// We leave the file system empty here – it's only extra information.
 func volumeInfo(root string) (label, fs string, size, free int64) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(root, &st); err == nil {
@@ -18,6 +18,6 @@ func volumeInfo(root string) (label, fs string, size, free int64) {
 	return filepath.Base(root), "", size, free
 }
 
-// cardID: Eine Seriennummer wie unter Windows gibt es hier nicht ohne Weiteres.
-// Leer heißt: Die Historie räumt nur nach Alter auf, nicht pro Karte.
+// cardID: a serial number like on Windows isn't readily available here.
+// Empty means: the history is cleaned up by age only, not per card.
 func cardID(src string) string { return "" }

@@ -20,7 +20,7 @@ import (
 	"github.com/quendo05/rawflow/internal/importer"
 )
 
-// call schickt eine Anfrage wie die Oberfläche (lokaler Host, JSON).
+// call sends a request the way the UI does (local host, JSON).
 func call(h http.Handler, method, url string, body any) *httptest.ResponseRecorder {
 	var b []byte
 	if body != nil {
@@ -45,8 +45,8 @@ func newServer(t *testing.T, opts Options) *Server {
 	return New(store, nil, nil, opts)
 }
 
-// Die Oberfläche zeigt die "Wählen…"-Knöpfe nur in der Desktop-App – auch
-// nach dem Speichern, das die Einstellungen neu zurückgibt.
+// The UI shows the "Wählen…" buttons only in the desktop app – also after
+// saving, which returns the settings again.
 func TestDesktopFlag(t *testing.T) {
 	pick := func(string, string) (string, error) { return "", nil }
 	for _, c := range []struct {
@@ -74,11 +74,11 @@ func TestBusyAndCancelAllIdle(t *testing.T) {
 	if b := s.Busy(); b != "" {
 		t.Errorf("Busy ohne Jobs: %q", b)
 	}
-	s.CancelAll() // ohne Jobs: nichts passiert
+	s.CancelAll() // without jobs: nothing happens
 }
 
-// Der Ordner-Dialog: Titel und Startordner je Feld, nur in der Desktop-App,
-// einer zur Zeit. Die Anfrage nennt nur das Feld, nie einen Pfad.
+// The folder dialog: title and start folder per field, only in the desktop app,
+// one at a time. The request names only the field, never a path.
 func TestPickFolder(t *testing.T) {
 	work := t.TempDir()
 	type got struct{ title, start string }
@@ -98,8 +98,8 @@ func TestPickFolder(t *testing.T) {
 	close(release)
 	for _, c := range []struct{ field, title, start string }{
 		{"workDir", "Arbeitsordner wählen", work},
-		{"source", "Standard-Quelle (SD-Karte) wählen", ""}, // gibt es nicht → ohne Startordner
-		{"archiveDir", "NAS-Ordner wählen", ""},             // leer
+		{"source", "Standard-Quelle (SD-Karte) wählen", ""}, // doesn't exist → no start folder
+		{"archiveDir", "NAS-Ordner wählen", ""},             // empty
 	} {
 		rec := pick(c.field)
 		var res struct{ Path string }
@@ -110,7 +110,7 @@ func TestPickFolder(t *testing.T) {
 			t.Errorf("%s: Dialog %+v, erwartet %q ab %q", c.field, g, c.title, c.start)
 		}
 	}
-	// Was gerade im Feld steht (noch nicht gespeichert), gewinnt als Startordner.
+	// Whatever is currently in the field (not saved yet) wins as the start folder.
 	typed := t.TempDir()
 	call(s, "POST", "/api/pick-folder", map[string]string{"field": "workDir", "start": typed})
 	if g := <-calls; g.start != typed {
@@ -123,12 +123,12 @@ func TestPickFolder(t *testing.T) {
 		t.Errorf("im Browser: %d", rec.Code)
 	}
 
-	// Ein Dialog zur Zeit: Solange einer offen ist, gibt es 409.
+	// One dialog at a time: while one is open, the answer is 409.
 	block := make(chan struct{})
 	s2 := newServer(t, Options{PickFolder: func(string, string) (string, error) { <-block; return "", nil }})
 	first := make(chan *httptest.ResponseRecorder)
 	go func() { first <- call(s2, "POST", "/api/pick-folder", map[string]string{"field": "workDir"}) }()
-	for s2.pickMu.TryLock() { // warten, bis der erste Dialog offen ist
+	for s2.pickMu.TryLock() { // wait until the first dialog is open
 		s2.pickMu.Unlock()
 		time.Sleep(time.Millisecond)
 	}
@@ -141,7 +141,7 @@ func TestPickFolder(t *testing.T) {
 	}
 }
 
-// In der Desktop-App kommt die Seite von "wails.localhost" – nur dort erlaubt.
+// In the desktop app the page comes from "wails.localhost" – allowed only there.
 func TestAllowHost(t *testing.T) {
 	desk, browser := newServer(t, Options{AllowHost: "wails.localhost"}), newServer(t, Options{})
 	for _, c := range []struct {
@@ -151,7 +151,7 @@ func TestAllowHost(t *testing.T) {
 	}{
 		{desk, "wails.localhost", "", 200},
 		{desk, "WAILS.localhost:80", "http://wails.localhost", 200},
-		{desk, "127.0.0.1:8080", "", 200}, // localhost bleibt erlaubt
+		{desk, "127.0.0.1:8080", "", 200}, // localhost stays allowed
 		{desk, "wails.localhost", "https://boese.example", 403},
 		{desk, "evil.wails.localhost", "", 403},
 		{browser, "wails.localhost", "", 403},
@@ -170,8 +170,8 @@ func TestAllowHost(t *testing.T) {
 	}
 }
 
-// blockPreview ersetzt den Vergleich durch einen, der wartet, bis er abgebrochen
-// oder freigegeben wird – so lässt sich prüfen, was währenddessen passiert.
+// blockPreview replaces the comparison with one that waits until it is canceled
+// or released – so we can check what happens in the meantime.
 func blockPreview(t *testing.T) (release chan archive.Preview) {
 	release = make(chan archive.Preview, 4)
 	old := syncPreviewFunc
@@ -198,8 +198,8 @@ func waitDone(t *testing.T, j *previewJob) previewStatus {
 	return previewStatus{}
 }
 
-// Eine neue Vorschau bricht die alte ab; nur die neue bekommt eine
-// Vorschau-Nummer, und nur deren Vorschaubilder gibt es.
+// A new preview cancels the old one; only the new one gets a preview
+// number, and only its thumbnails are available.
 func TestPreviewSuperseded(t *testing.T) {
 	release := blockPreview(t)
 	s := newServer(t, Options{})
@@ -230,7 +230,7 @@ func TestPreviewSuperseded(t *testing.T) {
 	}
 }
 
-// Beim Schließen der Desktop-App bricht CancelAll auch eine laufende Vorschau ab.
+// When the desktop app closes, CancelAll also cancels a running preview.
 func TestCancelAllStopsPreview(t *testing.T) {
 	blockPreview(t)
 	s := newServer(t, Options{})
@@ -245,8 +245,8 @@ func TestCancelAllStopsPreview(t *testing.T) {
 	}
 }
 
-// Wird die alte Vorschau trotz Abbruch noch fertig (Dateizugriffe lassen sich
-// nicht unterbrechen), dürfen ihre Dateilisten die der neuen nicht ersetzen.
+// If the old preview still finishes despite being canceled (file access can't
+// be interrupted), its file lists must not replace those of the new one.
 func TestPreviewLateResultIgnored(t *testing.T) {
 	results := []chan archive.Preview{make(chan archive.Preview, 1), make(chan archive.Preview, 1)}
 	var n atomic.Int32
@@ -255,7 +255,7 @@ func TestPreviewLateResultIgnored(t *testing.T) {
 	syncPreviewFunc = func(context.Context, config.Config, *archive.Protocol, *archive.Progress) (archive.Preview, error) {
 		i := n.Add(1) - 1
 		started <- struct{}{}
-		return <-results[i], nil // hört absichtlich nicht auf ctx
+		return <-results[i], nil // deliberately ignores ctx
 	}
 	t.Cleanup(func() { syncPreviewFunc = old })
 	s := newServer(t, Options{})
@@ -265,7 +265,7 @@ func TestPreviewLateResultIgnored(t *testing.T) {
 	s.mu.Lock()
 	a := s.prev
 	s.mu.Unlock()
-	<-started // sonst holt sich womöglich die zweite Vorschau das Ergebnis der ersten
+	<-started // otherwise the second preview might take the result of the first
 	call(s, "POST", "/api/archive/preview", struct{}{})
 	results[0] <- archive.Preview{Delete: []archive.DeleteFile{{Path: "alt.RAF"}}}
 	if st := waitDone(t, a); st.PreviewID != 0 {
@@ -281,11 +281,11 @@ func TestPreviewLateResultIgnored(t *testing.T) {
 	s.mu.Lock()
 	b := s.prev
 	s.mu.Unlock()
-	waitDone(t, b) // erst dann den echten Vergleich zurücksetzen (Cleanup)
+	waitDone(t, b) // only then restore the real comparison (Cleanup)
 }
 
-// Die Titelleiste der Desktop-App folgt den gespeicherten Farben – nach jedem
-// Speichern, aber nicht, wenn das Speichern scheitert.
+// The desktop app's title bar follows the saved colors – after every save,
+// but not when saving fails.
 func TestSetThemeOnSave(t *testing.T) {
 	var got []string
 	s := newServer(t, Options{SetTheme: func(theme string) { got = append(got, theme) }})
@@ -294,7 +294,7 @@ func TestSetThemeOnSave(t *testing.T) {
 			t.Fatalf("Speichern mit %q: %d %s", theme, rec.Code, rec.Body)
 		}
 	}
-	work := t.TempDir() // NAS-Ordner im Arbeitsordner: abgelehnt
+	work := t.TempDir() // NAS folder inside the working folder: rejected
 	if rec := call(s, "POST", "/api/config", map[string]any{"workDir": work, "archiveDir": filepath.Join(work, "NAS"), "theme": "dark"}); rec.Code != 400 {
 		t.Fatalf("ungültige Einstellungen: %d", rec.Code)
 	}
@@ -303,7 +303,7 @@ func TestSetThemeOnSave(t *testing.T) {
 	}
 }
 
-// Die Seite kommt mit Größe und Farben im <html>-Tag – kein Aufblitzen beim Start.
+// The page comes with size and colors in the <html> tag – no flash on startup.
 func TestIndexCarriesLook(t *testing.T) {
 	s := newServer(t, Options{})
 	page := func() string {
@@ -330,7 +330,7 @@ func TestIndexCarriesLook(t *testing.T) {
 	}
 }
 
-// "imported" sagt der Oberfläche, ob sie vor einer neuen Ordnerstruktur warnen soll.
+// "imported" tells the UI whether to warn before a new folder structure.
 func TestConfigImported(t *testing.T) {
 	store, err := config.Load(filepath.Join(t.TempDir(), config.FileName))
 	if err != nil {
@@ -357,7 +357,7 @@ func TestConfigImported(t *testing.T) {
 	}
 }
 
-// ~ wird beim Speichern zum Benutzerordner – so wie man es im Terminal tippt.
+// ~ becomes the home folder on save – just as you'd type it in a terminal.
 func TestConfigExpandsHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)        // macOS, Linux
@@ -379,8 +379,8 @@ func TestConfigExpandsHome(t *testing.T) {
 	}
 }
 
-// Sperrt das System den Quellordner, sagt der Scan das, statt "0 Fotos" zu melden.
-// Läuft auf macOS und Linux (chmod); unter Windows gibt es keine so einfache Sperre.
+// If the system blocks the source folder, the scan says so instead of reporting "0 Fotos".
+// Runs on macOS and Linux (chmod); Windows has no such simple lock.
 func TestScanNoAccess(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("chmod sperrt unter Windows keinen Ordner")
@@ -392,7 +392,7 @@ func TestScanNoAccess(t *testing.T) {
 	if err := os.Chmod(src, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(src, 0o755) }) // sonst kann TempDir ihn nicht löschen
+	t.Cleanup(func() { _ = os.Chmod(src, 0o755) }) // otherwise TempDir can't delete it
 	if _, err := os.ReadDir(src); err == nil {
 		t.Skip("Ordner trotz chmod 0 lesbar (root?)")
 	}

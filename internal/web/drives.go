@@ -13,22 +13,22 @@ import (
 	"github.com/quendo05/rawflow/internal/meta"
 )
 
-// driveInfo ist eine gefundene Kamerakarte mit dem, was man ohne langes Einlesen
-// über sie weiß. Marke und Modell der Karte ("SanDisk Extreme") gehören nicht dazu:
-// Über einen USB-Kartenleser meldet Windows nur den Leser, nicht die Karte.
+// driveInfo is a detected camera card with what can be known about it without a
+// long scan. The card's brand and model ("SanDisk Extreme") are not included:
+// through a USB card reader, Windows reports only the reader, not the card.
 type driveInfo struct {
 	Path   string `json:"path"`
-	Label  string `json:"label"` // Laufwerksname, bei Karten aus der Kamera oft leer
-	FS     string `json:"fs"`    // z. B. "exFAT"
+	Label  string `json:"label"` // volume name, often empty for cards formatted in the camera
+	FS     string `json:"fs"`    // e.g. "exFAT"
 	Size   int64  `json:"size"`
 	Free   int64  `json:"free"`
-	Files  int    `json:"files"`  // Fotos und Videos unter DCIM
-	First  string `json:"first"`  // ältestes Dateidatum (YYYY-MM-DD), leer ohne Dateien
-	Last   string `json:"last"`   // neuestes Dateidatum
-	Camera string `json:"camera"` // Kamera des ersten Fotos, mit Namens-Mapping
+	Files  int    `json:"files"`  // photos and videos under DCIM
+	First  string `json:"first"`  // oldest file date (YYYY-MM-DD), empty without files
+	Last   string `json:"last"`   // newest file date
+	Camera string `json:"camera"` // camera of the first photo, with name mapping
 }
 
-// findDrives sucht Laufwerke/Volumes mit DCIM-Ordner – so legt jede Kamera ihre Fotos ab.
+// findDrives looks for drives/volumes with a DCIM folder – that's where every camera stores its photos.
 func findDrives(cfg config.Config) []driveInfo {
 	var roots []string
 	if runtime.GOOS == "windows" {
@@ -53,9 +53,9 @@ func findDrives(cfg config.Config) []driveInfo {
 	return drives
 }
 
-// cardStats zählt die Fotos und Videos unter DCIM und merkt sich ältestes und neuestes
-// Dateidatum. Gelesen werden nur Verzeichnisse – bis auf ein einziges Foto, aus dem
-// das Kameramodell kommt. Deshalb ist das auch bei tausenden Dateien schnell.
+// cardStats counts the photos and videos under DCIM and records the oldest and newest
+// file date. Only directories are read – except for a single photo, which provides
+// the camera model. That's why this is fast even with thousands of files.
 func cardStats(root string, cfg config.Config) driveInfo {
 	d := driveInfo{Path: root}
 	var lo, hi time.Time
@@ -98,16 +98,16 @@ func cardStats(root string, cfg config.Config) driveInfo {
 		if m, err := meta.Read(firstPhoto); err == nil && m.Model != "" {
 			d.Camera = cfg.CameraName(m.Model)
 			if !cfg.HasCamera(m.Model) {
-				d.Camera = config.SuggestName(m.Model) // noch nicht hinzugefügt: wenigstens ein lesbarer Name
+				d.Camera = config.SuggestName(m.Model) // not added yet: at least a readable name
 			}
 		}
 	}
 	return d
 }
 
-// noAccess: Das System verweigert das Lesen von dir. Unter macOS liegt das fast
-// immer am Datenschutz (Schreibtisch, Dokumente, Wechseldatenträger), und man
-// kann es selbst freigeben – also sagen, wo.
+// noAccess: the system refuses to read dir. On macOS this is almost always due
+// to privacy protection (Desktop, Documents, removable volumes), and the user
+// can grant access themselves – so tell them where.
 func noAccess(dir string) string {
 	if runtime.GOOS == "darwin" {
 		return i18n.Sprintf("Kein Zugriff auf %s – macOS sperrt den Ordner. Freigeben unter Systemeinstellungen → Datenschutz & Sicherheit → Dateien und Ordner (bei rawflow, oder beim Terminal, wenn du rawflow dort startest).", dir)

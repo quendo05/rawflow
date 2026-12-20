@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// cardID: Seriennummer im Windows-Format + Pfad auf dem Laufwerk, klein geschrieben.
+// cardID: serial number in Windows format + path on the drive, lowercased.
 func TestCardID(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Karte")
 	if err := os.Mkdir(dir, 0o755); err != nil {
