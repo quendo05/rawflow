@@ -1,19 +1,19 @@
-﻿; Installer für rawflow (Inno Setup 6) – baut build.ps1 nach dist\rawflow-<Version>-setup.exe.
-; Version und Icon kommen von build.ps1 (/DAppVersion, /DIconFile): Die Version steht nur in
-; winres\winres.json, das Icon nur in winres\icon.png.
+﻿; Installer for rawflow (Inno Setup 6) – build.ps1 builds it into dist\rawflow-<Version>-setup.exe.
+; Version and icon come from build.ps1 (/DAppVersion, /DIconFile): the version lives only in
+; winres\winres.json, the icon only in winres\icon.png.
 ;
-; Installiert pro Benutzer ohne Admin-Rechte nach %LOCALAPPDATA%\Programs\rawflow, mit
-; Startmenü-Eintrag „rawflow“ und Eintrag unter „Apps“ zum Deinstallieren. Die Sprache folgt
-; Windows (Deutsch, sonst Englisch). Beim Deinstallieren fragt rawflow, ob auch Einstellungen,
-; Historie und Sync-Protokoll (%APPDATA%\rawflow) und der Cache (%LOCALAPPDATA%\rawflow) weg
-; sollen – Standard ist Nein, dann findet eine neue Installation alles wieder.
+; Installs per user without admin rights to %LOCALAPPDATA%\Programs\rawflow, with a
+; Start menu entry “rawflow” and an entry under “Apps” for uninstalling. The language follows
+; Windows (German, otherwise English). When uninstalling, rawflow asks whether settings,
+; history and sync log (%APPDATA%\rawflow) and the cache (%LOCALAPPDATA%\rawflow) should be
+; removed too – default is No, so a new installation finds everything again.
 
 #ifndef AppVersion
   #error AppVersion fehlt – den Installer über build.ps1 bauen
 #endif
 
 [Setup]
-; Fest: Daran erkennt Windows Updates und Deinstallation. Nie ändern.
+; Fixed: Windows uses this to recognize updates and uninstallation. Never change it.
 AppId={{4F4AF9A0-845A-4BCB-A641-88115FF7421A}
 AppName=rawflow
 AppVersion={#AppVersion}
@@ -34,15 +34,15 @@ UninstallDisplayName=rawflow
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
-; Läuft rawflow beim Update noch, schließt der Installer es (und startet es danach wieder).
+; If rawflow is still running during an update, the installer closes it (and restarts it afterwards).
 CloseApplications=yes
 RestartApplications=yes
-; Name der Einmal-Sperre von Wails: "wails-app-" + UniqueId (run_desktop.go) + "sim", siehe
-; SetupSingleInstance in Wails v2. Läuft rawflow noch, sagen Setup und Deinstallation Bescheid –
-; sonst löscht die Deinstallation Ordner, die das Programm noch offen hat.
+; Name of the Wails single-instance lock: "wails-app-" + UniqueId (run_desktop.go) + "sim", see
+; SetupSingleInstance in Wails v2. If rawflow is still running, setup and uninstall say so –
+; otherwise uninstall would delete folders the program still has open.
 AppMutex=wails-app-rawflow-6f0c1d2e-desktopsim
 
-; Kein Auswahl-Dialog: Setup nimmt die Sprache von Windows. Passt keine, gilt die erste – Englisch.
+; No selection dialog: setup uses the Windows language. If none matches, the first one applies – English.
 ShowLanguageDialog=no
 
 [Languages]
@@ -67,17 +67,17 @@ Name: "{autodesktop}\rawflow"; Filename: "{app}\rawflow.exe"; Tasks: desktopicon
 Filename: "{app}\rawflow.exe"; Description: "{cm:LaunchProgram,rawflow}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// Ordner im Benutzerprofil löschen – nie, wenn der Basisordner leer wäre (dann hieße der
-// Pfad "\rawflow" auf dem aktuellen Laufwerk).
+// Delete a folder in the user profile – never if the base folder were empty (then the
+// path would be "\rawflow" on the current drive).
 procedure DeleteDataDir(Base: String);
 begin
   if Base <> '' then
     DelTree(AddBackslash(Base) + 'rawflow', True, True, True);
 end;
 
-// Nach dem Deinstallieren: Auf Wunsch auch die Daten von rawflow löschen. Ein Update
-// deinstalliert nicht, fragt also nie. Still (/SILENT, /VERYSILENT) wird nicht gefragt,
-// die Daten bleiben.
+// After uninstalling: on request, delete rawflow's data too. An update
+// doesn't uninstall, so it never asks. When silent (/SILENT, /VERYSILENT) it doesn't ask,
+// the data stays.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent then

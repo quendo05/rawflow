@@ -1,6 +1,6 @@
-# Baut rawflow.app auf einem Mac von GitHub (build-mac.sh) – von Windows aus geht das nicht.
-# - Von Hand (Actions → macOS app → Run workflow): Die ZIP liegt danach als Artefakt am Lauf.
-# - Bei einem veröffentlichten Release (auch Vorab-Release): Die ZIP kommt mit ans Release.
+# Builds rawflow.app on a GitHub Mac (build-mac.sh) – that can't be done from Windows.
+# - Manually (Actions → macOS app → Run workflow): the ZIP is then attached to the run as an artifact.
+# - On a published release (including pre-releases): the ZIP is attached to the release.
 name: macOS app
 
 on:
@@ -15,7 +15,7 @@ jobs:
   app:
     runs-on: macos-latest
     permissions:
-      contents: write # für das Hochladen ans Release
+      contents: write # for uploading to the release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -34,12 +34,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          # Das Tag muss zur Version in winres/winres.json passen, sonst hinge eine falsch benannte ZIP am Release.
+          # The tag must match the version in winres/winres.json, otherwise a misnamed ZIP would end up on the release.
           zip=$(ls dist/rawflow-*-macos.zip)
           [ "$zip" = "dist/rawflow-${TAG#v}-macos.zip" ] || { echo "Tag $TAG passt nicht zu $zip" >&2; exit 1; }
           gh release upload "$TAG" "$zip" --clobber
 
-  # Die Tests einmal auf macOS – eigener Job, damit ein Mac-Fehler den App-Bau nicht aufhält.
+  # Run the tests once on macOS – a separate job, so a Mac failure doesn't hold up the app build.
   test:
     runs-on: macos-latest
     steps:
