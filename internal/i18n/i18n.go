@@ -1,5 +1,5 @@
-// Package i18n translates rawflow's texts into English. The code is still
-// written in German: the German text doubles as the key in the
+// Package i18n translates rawflow's texts into English. The texts are still
+// written in German in the code: the German text doubles as the key in the
 // English table (en.go). If an entry is missing there, it stays German – that
 // is caught by TestCatalogComplete.
 //

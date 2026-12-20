@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// goKeys: all texts the Go code has translated – i18n.T, Errorf,
+// goKeys: all texts the Go code passes for translation – i18n.T, Errorf,
 // Sprintf, Error and the jobs' error messages (j.fail translates itself).
 var goCall = regexp.MustCompile(`(?:\bi18n\.(?:T|Errorf|Sprintf|Error)|\.fail)\(("(?:[^"\\]|\\.)*")`)
 
@@ -67,7 +67,7 @@ func isLetter(r rune) bool {
 	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || strings.ContainsRune("äöüÄÖÜß", r)
 }
 
-// TestCatalogComplete: every text the Go code has translated is in the table.
+// TestCatalogComplete: every text the Go code passes for translation is in the table.
 func TestCatalogComplete(t *testing.T) {
 	for k, file := range goKeys(t) {
 		if _, ok := en[k]; !ok {
