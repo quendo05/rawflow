@@ -74,7 +74,7 @@ func TestDeletedOnlyInSameWorkDir(t *testing.T) {
 	if ReadFolderID(cfg.WorkDir) == "" || h.Len() != 1 {
 		t.Fatalf("Import hat keine Kennung angelegt oder nichts eingetragen: %d", h.Len())
 	}
-	if err := os.Remove(p.Items[0].Dest); err != nil { // reject deleted
+	if err := os.Remove(p.Items[0].Dest); err != nil { // rejected photo deleted
 		t.Fatal(err)
 	}
 	if p := BuildPlan(items, cfg, Options{History: h}); p.Items[0].Status != StatusDeleted {

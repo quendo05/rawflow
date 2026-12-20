@@ -68,7 +68,7 @@ func TestCopyNeverOverwrites(t *testing.T) {
 	}
 }
 
-// Via an os.Root (this is how the NAS sync writes): copy, replace with replace,
+// Via an os.Root (this is how the NAS sync writes): copy, overwrite with replace=true,
 // and nothing gets out of the root.
 func TestCopyVerifiedRoot(t *testing.T) {
 	base := t.TempDir()

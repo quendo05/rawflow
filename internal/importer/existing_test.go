@@ -366,7 +366,7 @@ func TestNASEventSuggested(t *testing.T) {
 }
 
 // Days with only locally deleted photos don't get a NAS folder suggested,
-// but a local one they do (there "deleted" is correct).
+// but they do get a local one (there "deleted" is correct).
 func TestSuggestSkipsDeletedOnlyForNAS(t *testing.T) {
 	parent := filepath.Join("Fujifilm X-T2", "2026")
 	items := []Item{

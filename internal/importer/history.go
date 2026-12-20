@@ -151,8 +151,8 @@ func (h *History) adopt(id string) int {
 	return n
 }
 
-// Add records files (or refreshes them) that are currently on the card card
-// and in the working folder with the ID workDir.
+// Add records files (or refreshes them) that are currently on the card identified by card
+// and in the working folder identified by workDir.
 func (h *History) Add(workDir, card string, now time.Time, items ...Item) {
 	if h == nil {
 		return

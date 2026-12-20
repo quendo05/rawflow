@@ -54,7 +54,7 @@ func readFolderID(workDir string) (string, error) {
 
 // EnsureFolderID returns the ID of the working folder and creates it the first
 // time (the import creates the folder anyway). If the file is broken, it is
-// replaced by a new one – with it the folder couldn't be recognized anyway.
+// replaced by a new one – the broken file couldn't identify the folder anyway.
 func EnsureFolderID(workDir string) (string, error) {
 	// Import and scan can land here at the same time – without a lock both
 	// would create their own ID, and the second would overwrite the first.
