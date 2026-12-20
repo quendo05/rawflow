@@ -25,7 +25,7 @@ import (
 // locally that the comparison doesn't see (hidden folders like #Auswahl,
 // links) – that wouldn't be on the NAS. Then it stays in the list, but
 // blocked. Reads only locally; sync and delete don't need this.
-// Without a saved log there's nothing: the "freed" mark would
+// Without a saved log, no folder is offered for freeing: the "freed" mark would
 // otherwise be lost at the next start (see Synced.Freed).
 func (c *comparison) checkFree(workDir string, proto *Protocol) {
 	if len(c.preview.Free) > 0 && !proto.Persistent() {
@@ -92,7 +92,7 @@ func StartFree(cfg config.Config, proto *Protocol, folders []string) *SyncJob {
 
 // runFree: only folders that a fresh comparison sees as freeable and not
 // blocked – paths never come from the request. Per folder:
-//  1. Every file locally and on the NAS: same size and age as in the log,
+//  1. Every file locally and on the NAS: same size and modification time as in the log,
 //     not the same file (a NAS path pointing to the working folder), and both
 //     contents equal to the log hash via SHA-256.
 //  2. Once more right before: no new or changed file (Lightroom may
@@ -276,7 +276,7 @@ func recheck(local *os.Root, work, folder string, files map[string]FileInfo, syn
 	return nil
 }
 
-// sameAs: fi is a regular file with the same size and age as in the log.
+// sameAs: fi is a regular file with the same size and modification time as in the log.
 func sameAs(fi os.FileInfo, s Synced) error {
 	switch {
 	case !fi.Mode().IsRegular():

@@ -101,8 +101,8 @@ func LoadProtocol(path string) (*Protocol, error) {
 	return p, nil
 }
 
-// pair returns the pair for working folder ID + NAS folder, with create also
-// newly created (otherwise nil). The NAS folder is compared case-insensitively, as on Windows.
+// pair returns the pair for working folder ID + NAS folder; if there is none, it
+// creates one when create is set, otherwise it returns nil. The NAS folder is compared case-insensitively, as on Windows.
 func (p *Protocol) pair(workID, nasDir string, create bool) *protocolPair {
 	nasDir = filepath.Clean(nasDir)
 	for _, pr := range p.pairs {
@@ -133,12 +133,12 @@ func (p *Protocol) Files(workID, nasDir string) map[string]Synced {
 	return m
 }
 
-// Record records files (or replaces their entry) that are now on the NAS like this.
+// Record adds (or replaces) entries for files as they are now on the NAS.
 func (p *Protocol) Record(workID, nasDir string, files ...Synced) {
 	p.change(workID, nasDir, files, nil)
 }
 
-// Forget removes paths that are no longer on the NAS like this (e.g. the old
+// Forget removes paths that no longer match what is on the NAS (e.g. the old
 // location after a move).
 func (p *Protocol) Forget(workID, nasDir string, paths ...string) {
 	p.change(workID, nasDir, nil, paths)

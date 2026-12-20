@@ -138,7 +138,7 @@ type DeleteFile struct {
 // would do. It reads nothing and writes nothing – pure logic, hence table-tested.
 //
 // Per local file:
-//  1. Same path on the NAS: same size and same age → nothing to do,
+//  1. Same path on the NAS: same size and modification time → nothing to do,
 //     otherwise replace (local wins; a snapshot on the NAS keeps the old version).
 //  2. Otherwise a NAS file with the same name, size and time at a different
 //     location: if the last sync put it there from local (synced) and it's

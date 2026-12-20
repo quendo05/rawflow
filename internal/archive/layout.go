@@ -37,7 +37,7 @@ func ExpectedTop(cfg config.Config) func(name string) bool {
 // camera folders by their content: they contain a year folder. This way an
 // archive on the NAS counts even if the camera isn't configured (yet)
 // or is named differently. What stays: names spelled almost like configured
-// cameras (there's the rename hint for those) and everything with year on top,
+// cameras (there's the rename hint for those) and everything in year-first layouts,
 // where camera folders don't belong at the top. Not readable = stays foreign.
 func withoutCameraFolders(cfg config.Config, root *os.Root, foreign []string) []string {
 	if byYear(cfg) {

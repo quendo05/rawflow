@@ -54,7 +54,7 @@ func TestFree(t *testing.T) {
 	raw := func(folder, name string) string { return filepath.Join(folder, "RAW", name) }
 	put(t, filepath.Join(work, raw(japan, "A.RAF")), "aaa", t0)
 	put(t, filepath.Join(work, raw(japan, "B.JPG")), "bb", t0)
-	put(t, filepath.Join(work, japan, "RAW", "Thumbs.db"), "x", t0) // junk files don't keep it
+	put(t, filepath.Join(work, japan, "RAW", "Thumbs.db"), "x", t0) // junk files don't block freeing
 	put(t, filepath.Join(work, raw(herbst, "H.RAF")), "hhh", t0)
 	put(t, filepath.Join(work, raw(hidden, "V.RAF")), "vvv", t0)
 	put(t, filepath.Join(work, hidden, "#Auswahl", "V.JPG"), "nur lokal", t0) // the comparison doesn't see this
@@ -76,7 +76,7 @@ func TestFree(t *testing.T) {
 		t.Errorf("gesperrt: %q", blocked)
 	}
 
-	// Corrupted on the NAS (same size and age, different content): stays locally.
+	// Corrupted on the NAS (same size and modification time, different content): stays locally.
 	put(t, filepath.Join(nas, raw(herbst, "H.RAF")), "XXX", t0)
 	st := runFree(t, cfg, proto, herbst, hidden, filepath.Join("..", "..", "Windows"))
 	if st.Freed != 0 || st.Kept != 3 || !exists(filepath.Join(work, raw(herbst, "H.RAF"))) || !exists(filepath.Join(work, hidden)) {

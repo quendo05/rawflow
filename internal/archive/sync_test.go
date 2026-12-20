@@ -111,7 +111,7 @@ func TestSync(t *testing.T) {
 		t.Fatalf("Protokoll: %+v", files)
 	}
 
-	// Right away again: nothing left to do.
+	// Run again right away: nothing left to do.
 	if st := runSync(t, cfg, proto, japan); st.Total != 0 || len(st.Errors) > 0 {
 		t.Errorf("zweiter Sync hat noch etwas zu tun: %+v", st)
 	}

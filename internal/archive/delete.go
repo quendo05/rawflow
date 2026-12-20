@@ -81,7 +81,7 @@ func removeEmpty(root *os.Root, dir string) error {
 		case e.Type().IsRegular() && isJunk(e.Name()):
 			err = root.Remove(p)
 		default:
-			err = errNotEmpty // added since emptyish
+			err = errNotEmpty // something was added since emptyish ran
 		}
 		if err != nil {
 			return err
@@ -187,7 +187,7 @@ func (j *SyncJob) runDelete(ctx context.Context, cfg config.Config, proto *Proto
 	pruned := map[string]bool{}       // each folder only once
 	emptyLocal := map[string]string{} // local photo folder (lowercase) that is already completely empty locally → name
 	// Several NAS folders can belong to one local photo folder (the one
-	// with the same name and, after renames, old names). It may only go locally
+	// with the same name and, after renames, old names). It may only be removed locally
 	// once they are all gone – otherwise the anchor for the remaining NAS photos is missing.
 	nasOf := map[string][]string{}
 	for _, d := range c.preview.Delete {

@@ -133,8 +133,8 @@ func TestRootStaysInside(t *testing.T) {
 }
 
 // The actual reason for os.Root: a link in its own folder that points to
-// the folder next to it must not lead out. On Windows without
-// symlink privilege as a junction (mklink /J needs no admin rights).
+// the folder next to it must not lead out. On Windows without the
+// symlink privilege it is created as a junction (mklink /J needs no admin rights).
 func TestRootRefusesLinkOutside(t *testing.T) {
 	base := t.TempDir()
 	mine, other := filepath.Join(base, "Ich"), filepath.Join(base, "Papa")
@@ -181,7 +181,7 @@ func TestRootRefusesLinkOutside(t *testing.T) {
 }
 
 // If the NAS folder holds more than camera folders – e.g. because the whole share
-// with the family's folder was selected –, Check reports it without rejecting.
+// with the family's folder was selected – Check reports it without rejecting.
 func TestCheckForeign(t *testing.T) {
 	base := t.TempDir()
 	work, nas := filepath.Join(base, "Fotos"), filepath.Join(base, "NAS")
@@ -271,7 +271,7 @@ func TestExplainStatErr(t *testing.T) {
 			}
 		})
 	}
-	// Real, without a drive letter: folder missing inside an existing folder.
+	// Real check (no fake stat), without a drive letter: folder missing inside an existing folder.
 	_, err := Check(context.Background(), config.Config{ArchiveDir: filepath.Join(t.TempDir(), "Ich")})
 	if err == nil || !strings.Contains(err.Error(), "stimmt der Pfad") {
 		t.Errorf("Ordner fehlt: %v", err)
@@ -360,7 +360,7 @@ func TestCheckRecognizesCameraFolders(t *testing.T) {
 	}
 	check(nil, "2024", "Leer", "Papa")
 	check(map[string]string{"X-T2": "Fujifilm X-T2"}, "2024", "Fujifilm XT-2", "Leer", "Papa")
-	// With year on top, a camera folder doesn't belong at the top – keep reporting.
+	// With a year-first layout, a camera folder doesn't belong at the top – keep reporting.
 	cfg.Layout = config.LayoutYearCamera
 	check(nil, "Fujifilm X-T2", "Fujifilm XT-2", "Leer", "Meine Kamera", "Papa")
 }

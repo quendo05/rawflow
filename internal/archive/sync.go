@@ -273,7 +273,7 @@ func (j *SyncJob) do(root *os.Root, workDir string, synced map[string]Synced, t 
 		})
 		return rec(sum), "", nil
 	}
-	// If it has to be copied after all after verifying, the bytes are added to the total.
+	// If verification shows the file must be copied after all, its bytes are added to the total.
 	copyAfterAll := func() (*Synced, string, error) {
 		j.update(func(s *SyncStatus) { s.TotalBytes += t.local.Size })
 		return copyTo(false)
